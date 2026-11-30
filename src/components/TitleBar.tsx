@@ -1,0 +1,473 @@
+import React, { useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  ChevronDown,
+  Clock,
+  Columns2,
+  Download,
+  FolderOpen,
+  Grid3X3,
+  HardDrive,
+  HelpCircle,
+  Info,
+  Maximize2,
+  MemoryStick,
+  Minus,
+  RefreshCw,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  Square,
+  X,
+} from "lucide-react";
+import {
+  selectFilteredAssets,
+  assetCounts,
+  usePhotoStore,
+} from "../store/usePhotoStore";
+import { formatBytes } from "../types/media";
+import { BrandIcon } from "./BrandIcon";
+
+export const TitleBar: React.FC = () => {
+  const store = usePhotoStore();
+  const { pickedCount } = assetCounts(store.assets);
+  const filtered = selectFilteredAssets(store);
+  const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const exportBadgeCount =
+    pickedCount > 0 ? pickedCount : store.selectedIds.length;
+  const hasSelectedPhoto = Boolean(
+    store.activeAssetId &&
+    (store.viewMode !== "grid" || store.selectedIds.length > 0),
+  );
+
+  useEffect(() => {
+    const win = getCurrentWindow();
+    void win
+      .isMaximized()
+      .then(setIsMaximized)
+      .catch(() => {});
+    const onResize = () => {
+      void win
+        .isMaximized()
+        .then(setIsMaximized)
+        .catch(() => {});
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!sourceMenuOpen) return;
+    const onClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setSourceMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onClickOutside);
+    return () => window.removeEventListener("mousedown", onClickOutside);
+  }, [sourceMenuOpen]);
+
+  useEffect(() => {
+    if (searchOpen) {
+      searchInputRef.current?.focus();
+    }
+  }, [searchOpen]);
+
+  const handleMinimize = () => {
+    void getCurrentWindow()
+      .minimize()
+      .catch(() => {});
+  };
+
+  const handleToggleMaximize = () => {
+    void getCurrentWindow()
+      .toggleMaximize()
+      .then(() => getCurrentWindow().isMaximized().then(setIsMaximized))
+      .catch(() => {});
+  };
+
+  const handleClose = () => {
+    void getCurrentWindow()
+      .close()
+      .catch(() => {});
+  };
+
+  const folderDisplay = store.rootPath
+    ? store.rootPath.split(/[\\/]/).filter(Boolean).pop() || store.rootPath
+    : "选择存储卡 / 目录";
+
+  return (
+    <header
+      data-tauri-drag-region
+      onDoubleClick={(e) => {
+        if (
+          (e.target as HTMLElement).closest("button, input, [data-no-drag]")
+        ) {
+          return;
+        }
+        handleToggleMaximize();
+      }}
+      className="h-11 shrink-0 bg-[var(--pv-topbar)] border-b border-white/[0.07] pl-3.5 pr-1 flex items-center justify-between gap-3 relative z-40"
+    >
+      {/* Left: Brand mark + Source Switcher Popover */}
+      <div
+        className="flex items-center gap-2.5 min-w-0"
+        ref={menuRef}
+        data-no-drag
+      >
+        <div className="flex shrink-0 items-center gap-2">
+          <BrandIcon className="w-6 h-6" />
+          <span className="hidden text-xs font-semibold whitespace-nowrap min-[1200px]:inline">
+            Koma 拾帧
+          </span>
+        </div>
+
+        <div className="relative">
+          <button
+            onClick={() => {
+              setSourceMenuOpen((v) => !v);
+              if (!sourceMenuOpen) void store.refreshDrives();
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs text-zinc-100 transition max-w-[240px]"
+          >
+            {store.isSonyCard ? (
+              <MemoryStick className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            ) : (
+              <FolderOpen className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            )}
+            <span className="font-medium truncate">{folderDisplay}</span>
+            {store.isSonyCard && (
+              <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 shrink-0">
+                SONY
+              </span>
+            )}
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform duration-150 ${
+                sourceMenuOpen ? "rotate-180 text-amber-400" : ""
+              }`}
+            />
+          </button>
+
+          {/* Source Switcher Popover (replaces clunky permanent left sidebar) */}
+          {sourceMenuOpen && (
+            <div className="pv-popover-in absolute left-0 top-full mt-2 w-80 rounded-2xl bg-[#15171f]/98 border border-white/[0.1] shadow-2xl backdrop-blur-xl p-3 space-y-3 z-50">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-zinc-400">
+                  存储卡与本地磁盘
+                </span>
+                <button
+                  onClick={() => void store.refreshDrives()}
+                  className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
+                  title="刷新存储卡"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${store.loadingDrives ? "animate-spin text-amber-400" : ""}`}
+                  />
+                </button>
+              </div>
+
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                {store.drives.map((d) => {
+                  const usedPct =
+                    d.totalBytes > 0
+                      ? Math.min(
+                          100,
+                          Math.round(
+                            ((d.totalBytes - d.freeBytes) / d.totalBytes) * 100,
+                          ),
+                        )
+                      : 0;
+                  return (
+                    <button
+                      key={d.mountPath}
+                      onClick={() => {
+                        setSourceMenuOpen(false);
+                        void store.openFolder(d.mountPath);
+                      }}
+                      className={`w-full text-left px-3 py-2 rounded-xl border transition ${
+                        d.isSonyCard
+                          ? "bg-amber-500/[0.07] border-amber-500/25 hover:border-amber-400/60"
+                          : "bg-white/[0.02] border-white/[0.05] hover:bg-white/[0.06]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {d.isSonyCard || d.isRemovable ? (
+                            <MemoryStick
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                d.isSonyCard ? "text-amber-400" : "text-sky-400"
+                              }`}
+                            />
+                          ) : (
+                            <HardDrive className="w-3.5 h-3.5 shrink-0 text-zinc-500" />
+                          )}
+                          <span className="text-xs font-medium text-zinc-100 truncate">
+                            {d.label} ({d.letter})
+                          </span>
+                        </div>
+                        {d.isSonyCard && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                            SONY SD
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1.5 h-1 rounded-full bg-white/[0.07] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            d.isSonyCard ? "bg-amber-400" : "bg-zinc-500"
+                          }`}
+                          style={{ width: `${usedPct}%` }}
+                        />
+                      </div>
+                      <div className="mt-1 flex justify-between text-[10px] text-zinc-500 tabular-nums">
+                        <span>可用 {formatBytes(d.freeBytes)}</span>
+                        <span>
+                          {d.hasDcim ? "DCIM" : ""}
+                          {d.hasSonyVideo ? " · 视频" : ""}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {store.settings.recentFolders.length > 0 && (
+                <div className="pt-2 border-t border-white/[0.06]">
+                  <div className="text-[10px] font-medium text-zinc-500 mb-1.5 flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    最近打开
+                  </div>
+                  <div className="space-y-0.5">
+                    {store.settings.recentFolders.slice(0, 4).map((folder) => (
+                      <button
+                        key={folder}
+                        onClick={() => {
+                          setSourceMenuOpen(false);
+                          void store.openFolder(folder);
+                        }}
+                        title={folder}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] truncate transition"
+                      >
+                        {folder}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <button
+                onClick={() => {
+                  setSourceMenuOpen(false);
+                  void store.browseAndOpenFolder();
+                }}
+                className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                浏览本地文件夹 (Ctrl+O)
+              </button>
+            </div>
+          )}
+        </div>
+
+        {store.scanStats && (
+          <span className="hidden md:inline text-[11px] text-zinc-500 tabular-nums truncate">
+            {filtered.length} / {store.scanStats.totalGroups} 张
+          </span>
+        )}
+      </div>
+
+      {/* Center: Clean Floating View Segmented Control */}
+      {store.assets.length > 0 && (
+        <div
+          data-no-drag
+          className="absolute left-1/2 -translate-x-1/2 flex items-center bg-white/[0.04] p-0.5 rounded-full border border-white/[0.06]"
+        >
+          <button
+            onClick={() => store.setViewMode("grid")}
+            title="画廊网格 (G)"
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition ${
+              store.viewMode === "grid"
+                ? "bg-white/[0.12] text-zinc-100 shadow-sm"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Grid3X3 className="w-3 h-3" />
+            画廊
+          </button>
+          <button
+            onClick={() => store.setViewMode("loupe")}
+            title="大图查对焦 (Space)"
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition ${
+              store.viewMode === "loupe"
+                ? "bg-white/[0.12] text-zinc-100 shadow-sm"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Maximize2 className="w-3 h-3" />
+            大图
+          </button>
+          <button
+            onClick={() => store.openCompareWithSelection()}
+            title="连拍并排对比 (C)"
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition ${
+              store.viewMode === "compare"
+                ? "bg-white/[0.12] text-zinc-100 shadow-sm"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Columns2 className="w-3 h-3" />
+            对比
+          </button>
+        </div>
+      )}
+
+      {/* Right: Actions + Native-style Frameless Window Controls */}
+      <div className="flex items-center gap-1 shrink-0" data-no-drag>
+        {store.assets.length > 0 && (
+          <>
+            {searchOpen || store.searchQuery ? (
+              <div className="flex items-center bg-white/[0.05] border border-white/[0.09] rounded-full px-2.5 py-0.5 w-40 transition-all">
+                <Search className="w-3 h-3 text-zinc-500 shrink-0 mr-1.5" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={store.searchQuery}
+                  onChange={(e) => store.setSearchQuery(e.target.value)}
+                  onBlur={() => {
+                    if (!store.searchQuery) setSearchOpen(false);
+                  }}
+                  placeholder="搜索文件名/镜头..."
+                  className="bg-transparent text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:outline-none w-full"
+                />
+                {store.searchQuery && (
+                  <button
+                    onClick={() => {
+                      store.setSearchQuery("");
+                      setSearchOpen(false);
+                    }}
+                    className="text-zinc-500 hover:text-zinc-200"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                onClick={() => setSearchOpen(true)}
+                title="搜索文件名、镜头或日期"
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
+              >
+                <Search className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            <button
+              onClick={() => {
+                if (store.rightPanelOpen && store.rightPanelTab === "exif") {
+                  store.setRightPanelOpen(false);
+                } else {
+                  store.setRightPanelTab("exif");
+                }
+              }}
+              title="EXIF 参数与直方图 (I)"
+              className={`p-1.5 rounded-lg transition ${
+                store.rightPanelOpen && store.rightPanelTab === "exif"
+                  ? "bg-white/[0.1] text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
+              }`}
+            >
+              <Info className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              onClick={() => {
+                if (store.rightPanelOpen && store.rightPanelTab === "edit") {
+                  store.setRightPanelOpen(false);
+                } else if (!hasSelectedPhoto) {
+                  store.pushToast("请先点击选中一张照片再进行轻量调整", "warn");
+                } else {
+                  store.setRightPanelTab("edit");
+                  if (store.viewMode === "grid") store.setViewMode("loupe");
+                }
+              }}
+              title={
+                hasSelectedPhoto
+                  ? "轻量调整面板 (E)"
+                  : "请先选中一张照片再打开轻量调整 (E)"
+              }
+              className={`p-1.5 rounded-lg transition ${
+                store.rightPanelOpen && store.rightPanelTab === "edit"
+                  ? "bg-amber-500/20 text-amber-300"
+                  : hasSelectedPhoto
+                    ? "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
+                    : "text-zinc-600 hover:text-zinc-400 hover:bg-white/[0.04]"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              onClick={() => store.setExportModalOpen(true)}
+              title="批量导出 (Ctrl+E)"
+              className="ml-1 flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-500 hover:bg-amber-400 text-zinc-950 transition"
+            >
+              <Download className="w-3 h-3" />
+              导出
+              {exportBadgeCount > 0 && (
+                <span className="tabular-nums opacity-80">
+                  {exportBadgeCount}
+                </span>
+              )}
+            </button>
+          </>
+        )}
+
+        <button
+          onClick={() => store.setShortcutsModalOpen(true)}
+          title="快捷键速查 (?)"
+          className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
+        >
+          <HelpCircle className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          onClick={() => store.setSettingsModalOpen(true)}
+          title="设置与缓存"
+          className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
+        >
+          <Settings className="w-3.5 h-3.5" />
+        </button>
+
+        <div className="h-4 w-px bg-white/[0.08] mx-1.5" />
+
+        {/* Frameless Windows controls */}
+        <button
+          onClick={handleMinimize}
+          title="最小化"
+          className="w-9 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition"
+        >
+          <Minus className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={handleToggleMaximize}
+          title={isMaximized ? "还原" : "最大化"}
+          className="w-9 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition"
+        >
+          <Square className="w-3 h-3" />
+        </button>
+        <button
+          onClick={handleClose}
+          title="关闭"
+          className="w-9 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-white hover:bg-rose-600/90 transition"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    </header>
+  );
+};

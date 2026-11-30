@@ -1,0 +1,149 @@
+import { useEffect, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { Loader2 } from "lucide-react";
+import { CompareView } from "./components/CompareView";
+import { ExportModal } from "./components/ExportModal";
+import { FilterStrip } from "./components/FilterStrip";
+import { LoupeView } from "./components/LoupeView";
+import { PhotoGrid } from "./components/PhotoGrid";
+import { RightInspector } from "./components/RightInspector";
+import { SettingsModal } from "./components/SettingsModal";
+import { ShortcutsModal } from "./components/ShortcutsModal";
+import { TitleBar } from "./components/TitleBar";
+import type { HistogramData } from "./components/WebGLPhotoCanvas";
+import { WelcomeView } from "./components/WelcomeView";
+import { useShortcuts } from "./hooks/useShortcuts";
+import { usePhotoStore } from "./store/usePhotoStore";
+
+export default function App() {
+  const store = usePhotoStore();
+  const [histogram, setHistogram] = useState<HistogramData | null>(null);
+  const [cropMode, setCropMode] = useState(false);
+
+  useShortcuts();
+
+  useEffect(() => {
+    void store.init();
+  }, []);
+
+  // Completely disable default WebView2/Edge browser context menu outside text inputs
+  useEffect(() => {
+    const suppressBrowserContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", suppressBrowserContextMenu);
+    return () =>
+      window.removeEventListener("contextmenu", suppressBrowserContextMenu);
+  }, []);
+
+  // Reset crop mode whenever switching view or photo
+  useEffect(() => {
+    setCropMode(false);
+  }, [store.activeAssetId, store.viewMode]);
+
+  // Drag-and-drop a folder onto the window to open it immediately
+  // Ignore self-drops triggered during internal drag-out and ignore single image files
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    void getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "drop" && event.payload.paths.length > 0) {
+          const st = usePhotoStore.getState();
+          if (st.internalDragActive) return;
+          const first = event.payload.paths[0];
+          // Ignore if user dropped a media file rather than a folder
+          if (/\.(arw|jpg|jpeg|hif|heif|heic|mp4|mov|xml)$/i.test(first)) {
+            return;
+          }
+          void st.openFolder(first);
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+
+  const hasFolder = store.rootPath !== null;
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[var(--pv-bg)] text-[var(--pv-text)] overflow-hidden select-none border border-white/[0.08]">
+      <TitleBar />
+      <FilterStrip />
+
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+        <main className="flex-1 flex min-w-0 min-h-0 overflow-hidden relative">
+          <div
+            key={!hasFolder ? "welcome" : store.viewMode}
+            className="pv-view-in flex-1 flex min-w-0 min-h-0 overflow-hidden"
+          >
+            {!hasFolder ? (
+              <WelcomeView />
+            ) : store.viewMode === "grid" ? (
+              <PhotoGrid />
+            ) : store.viewMode === "loupe" ? (
+              <LoupeView cropMode={cropMode} onHistogram={setHistogram} />
+            ) : (
+              <CompareView />
+            )}
+          </div>
+
+          {/* Scanning overlay */}
+          {store.scanning && (
+            <div className="pv-backdrop-in absolute inset-0 z-30 bg-black/70 backdrop-blur-md flex flex-col items-center justify-center gap-3">
+              <Loader2 className="w-7 h-7 text-amber-400 animate-spin" />
+              <div className="text-xs font-medium text-zinc-200">
+                正在并发扫描并自动合并 ARW + JPG...
+              </div>
+            </div>
+          )}
+        </main>
+
+        {hasFolder && (
+          <RightInspector
+            histogram={histogram}
+            cropMode={cropMode}
+            setCropMode={setCropMode}
+          />
+        )}
+      </div>
+
+      {/* Modals */}
+      <ExportModal />
+      <SettingsModal />
+      <ShortcutsModal />
+
+      {/* Top-centered Floating Toasts — NEVER covers bottom Filmstrip or grid corner pills */}
+      <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none">
+        {store.toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`pv-toast-in px-3.5 py-1.5 rounded-full text-xs font-medium shadow-2xl border backdrop-blur-xl ${
+              t.tone === "success"
+                ? "bg-emerald-950/92 border-emerald-500/40 text-emerald-200"
+                : t.tone === "warn"
+                  ? "bg-amber-950/92 border-amber-500/40 text-amber-200"
+                  : t.tone === "error"
+                    ? "bg-rose-950/92 border-rose-500/40 text-rose-200"
+                    : "bg-[#171a24]/95 border-white/[0.13] text-zinc-100"
+            }`}
+          >
+            {t.message}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

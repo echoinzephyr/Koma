@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.exe
+*.msi
+*.pdb
+*.dll
+
+# Project-local caches & runtime data (zero C-drive footprint)
+.cache/
+.photoview-data/
+/data/
+/exports/
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+
+# Local settings, credentials and camera originals
+.agents/
+.codex/
+.aws/
+.vscode/
+.env
+.env.*
+*.pem
+*.key
+*.[Aa][Rr][Ww]
+*.[Hh][Ii][Ff]
+*.[Hh][Ee][Ii][Ff]
+*.[Hh][Ee][Ii][Cc]
+*.[Jj][Pp][Gg]
+*.[Jj][Pp][Ee][Gg]
+*.[Mm][Pp]4
+*.[Mm][Oo][Vv]
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.log

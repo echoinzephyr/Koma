@@ -1,0 +1,327 @@
+import { useEffect } from "react";
+import { usePhotoStore } from "../store/usePhotoStore";
+
+/**
+ * Global photographer keyboard engine (capture phase + physical `e.code` support).
+ * Works reliably on Windows even when Chinese IME is active or focus is on buttons/sliders.
+ */
+export function useShortcuts(): void {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const isTextInput =
+          (target.tagName === "INPUT" &&
+            !["range", "checkbox", "radio", "button"].includes(
+              (target as HTMLInputElement).type
+            )) ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable;
+        if (isTextInput) {
+          return;
+        }
+      }
+
+      const st = usePhotoStore.getState();
+      const code = e.code;
+
+      // Close modals / exit loupe / clear selection on Escape
+      if (e.key === "Escape" || code === "Escape") {
+        if (st.shortcutsModalOpen) {
+          e.preventDefault();
+          st.setShortcutsModalOpen(false);
+          return;
+        }
+        if (st.settingsModalOpen) {
+          e.preventDefault();
+          st.setSettingsModalOpen(false);
+          return;
+        }
+        if (st.exportModalOpen) {
+          e.preventDefault();
+          st.setExportModalOpen(false);
+          return;
+        }
+        if (st.viewMode !== "grid") {
+          e.preventDefault();
+          st.setViewMode("grid");
+          return;
+        }
+        if (st.selectedIds.length > 0) {
+          e.preventDefault();
+          st.clearSelection();
+          return;
+        }
+        if (st.multiSelectMode) {
+          e.preventDefault();
+          st.setMultiSelectMode(false);
+          return;
+        }
+        return;
+      }
+
+      if (st.exportModalOpen || st.settingsModalOpen) return;
+
+      // ? Shortcut cheat sheet
+      if (e.key === "?" || (e.shiftKey && code === "Slash")) {
+        e.preventDefault();
+        st.setShortcutsModalOpen(!st.shortcutsModalOpen);
+        return;
+      }
+
+      if (st.shortcutsModalOpen) return;
+
+      // Suppress native browser shortcuts (F5, Alt+Left/Right)
+      if (
+        e.key === "F5" ||
+        code === "F5" ||
+        (e.altKey && (code === "ArrowLeft" || code === "ArrowRight"))
+      ) {
+        e.preventDefault();
+        return;
+      }
+
+      // Ctrl shortcuts
+      if (e.ctrlKey || e.metaKey) {
+        if (
+          code === "KeyR" ||
+          code === "KeyP" ||
+          code === "KeyS" ||
+          code === "KeyF" ||
+          code === "KeyU"
+        ) {
+          e.preventDefault();
+          return;
+        }
+        if (code === "KeyE") {
+          e.preventDefault();
+          if (st.assets.length > 0) st.setExportModalOpen(true);
+          return;
+        }
+        if (code === "KeyA") {
+          e.preventDefault();
+          st.selectAllFiltered();
+          return;
+        }
+        if (code === "KeyO") {
+          e.preventDefault();
+          void st.browseAndOpenFolder();
+          return;
+        }
+        if (e.shiftKey && code === "KeyC") {
+          e.preventDefault();
+          st.copyActiveRecipe();
+          return;
+        }
+        if (!e.shiftKey && code === "KeyC") {
+          e.preventDefault();
+          void st.copySelectionToOsClipboard();
+          return;
+        }
+        if (e.shiftKey && code === "KeyV") {
+          e.preventDefault();
+          void st.pasteRecipeToSelection();
+          return;
+        }
+        return;
+      }
+
+      if (st.assets.length === 0) return;
+
+      // Blur any focused button/slider when using arrow/navigation keys
+      if (
+        target &&
+        (target.tagName === "BUTTON" || target.tagName === "INPUT") &&
+        (code === "ArrowLeft" ||
+          code === "ArrowRight" ||
+          code === "ArrowUp" ||
+          code === "ArrowDown" ||
+          code === "PageUp" ||
+          code === "PageDown" ||
+          code === "Space")
+      ) {
+        target.blur();
+      }
+
+      // Physical key code + logical e.key matching (supports main arrows, numpad arrows, AND Chinese IME!)
+      if (
+        code === "ArrowRight" ||
+        e.key === "ArrowRight" ||
+        code === "PageDown" ||
+        e.key === "PageDown" ||
+        code === "KeyJ"
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        st.navigate(1);
+        return;
+      }
+      if (
+        code === "ArrowLeft" ||
+        e.key === "ArrowLeft" ||
+        code === "PageUp" ||
+        e.key === "PageUp" ||
+        code === "KeyK"
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        st.navigate(-1);
+        return;
+      }
+      if (code === "ArrowDown" || e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        st.navigate(st.viewMode === "grid" ? st.gridCols : 1);
+        return;
+      }
+      if (code === "ArrowUp" || e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        st.navigate(st.viewMode === "grid" ? -st.gridCols : -1);
+        return;
+      }
+
+      switch (code) {
+        case "Home":
+          e.preventDefault();
+          st.navigate(-100000);
+          return;
+        case "End":
+          e.preventDefault();
+          st.navigate(100000);
+          return;
+        case "KeyP":
+          e.preventDefault();
+          void st.flagTargetAssets("picked");
+          return;
+        case "KeyX":
+          e.preventDefault();
+          void st.flagTargetAssets("rejected");
+          return;
+        case "KeyU":
+          e.preventDefault();
+          void st.flagTargetAssets("none");
+          return;
+        case "Digit0":
+        case "Numpad0":
+          e.preventDefault();
+          void st.rateTargetAssets(0);
+          return;
+        case "Digit1":
+        case "Numpad1":
+          e.preventDefault();
+          void st.rateTargetAssets(1);
+          return;
+        case "Digit2":
+        case "Numpad2":
+          e.preventDefault();
+          void st.rateTargetAssets(2);
+          return;
+        case "Digit3":
+        case "Numpad3":
+          e.preventDefault();
+          void st.rateTargetAssets(3);
+          return;
+        case "Digit4":
+        case "Numpad4":
+          e.preventDefault();
+          void st.rateTargetAssets(4);
+          return;
+        case "Digit5":
+        case "Numpad5":
+          e.preventDefault();
+          void st.rateTargetAssets(5);
+          return;
+        case "Space":
+        case "Enter":
+          e.preventDefault();
+          st.setViewMode(st.viewMode === "grid" ? "loupe" : "grid");
+          return;
+        case "KeyG":
+          e.preventDefault();
+          st.setViewMode("grid");
+          return;
+        case "KeyC":
+          e.preventDefault();
+          if (st.viewMode === "compare") {
+            st.setViewMode("grid");
+          } else {
+            st.openCompareWithSelection();
+          }
+          return;
+        case "KeyZ":
+          e.preventDefault();
+          if (st.viewMode === "grid") {
+            st.setViewMode("loupe");
+            window.setTimeout(() => usePhotoStore.getState().triggerZoomToggle(), 60);
+          } else {
+            st.triggerZoomToggle();
+          }
+          return;
+        case "KeyE":
+          e.preventDefault();
+          if (st.rightPanelOpen && st.rightPanelTab === "edit") {
+            st.setRightPanelOpen(false);
+          } else if (
+            !st.activeAssetId ||
+            (st.viewMode === "grid" && st.selectedIds.length === 0)
+          ) {
+            st.pushToast("请先点击选中一张照片再进行轻量调整", "warn");
+          } else {
+            st.setRightPanelTab("edit");
+            if (st.viewMode === "grid") st.setViewMode("loupe");
+          }
+          return;
+        case "KeyI":
+          e.preventDefault();
+          if (st.rightPanelOpen && st.rightPanelTab === "exif") {
+            st.setRightPanelOpen(false);
+          } else {
+            st.setRightPanelTab("exif");
+          }
+          return;
+        case "BracketLeft":
+          e.preventDefault();
+          void st.rotateActive(-90);
+          return;
+        case "BracketRight":
+          e.preventDefault();
+          void st.rotateActive(90);
+          return;
+        case "Tab":
+          e.preventDefault();
+          st.toggleFocusMode();
+          return;
+        case "Backslash":
+          e.preventDefault();
+          if (!st.showBeforeAfter) st.setShowBeforeAfter(true);
+          return;
+        case "KeyF":
+          e.preventDefault();
+          st.setFlagFilter(
+            st.flagFilter === "all"
+              ? "picked"
+              : st.flagFilter === "picked"
+                ? "hideRejected"
+                : "all"
+          );
+          return;
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Backslash" || e.key === "\\") {
+        usePhotoStore.getState().setShowBeforeAfter(false);
+      }
+    };
+
+    // Capture phase ensures ArrowLeft/ArrowRight NEVER get swallowed by child elements
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+    };
+  }, []);
+}

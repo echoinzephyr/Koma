@@ -1,0 +1,819 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCopy,
+  ExternalLink,
+  Eye,
+  Film,
+  FolderSearch,
+  GripVertical,
+  Loader2,
+  RotateCcw,
+  RotateCw,
+  Star,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import * as api from "../lib/api";
+import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
+import {
+  DEFAULT_EDIT_RECIPE,
+  kindBadge,
+  mediaUrl,
+  type CropRect,
+} from "../types/media";
+import { Filmstrip } from "./Filmstrip";
+import { WebGLPhotoCanvas, type HistogramData } from "./WebGLPhotoCanvas";
+
+interface LoupeViewProps {
+  cropMode: boolean;
+  onHistogram: (hist: HistogramData) => void;
+}
+
+interface CachedPreview {
+  img: HTMLImageElement;
+  ready: boolean;
+}
+
+// Persistent bounded browser memory cache for instant PPT-speed slide switching & zero-flicker decode checks
+const previewImgCache = new Map<string, CachedPreview>();
+
+function warmBrowserPreview(assetId: string): CachedPreview {
+  const existing = previewImgCache.get(assetId);
+  if (existing) {
+    // Refresh LRU order
+    previewImgCache.delete(assetId);
+    previewImgCache.set(assetId, existing);
+    return existing;
+  }
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.fetchPriority = "high";
+  img.decoding = "async";
+  const entry: CachedPreview = { img, ready: false };
+  img.onload = () => {
+    entry.ready = true;
+  };
+  img.onerror = () => {
+    entry.ready = true;
+  };
+  img.src = mediaUrl("preview", assetId);
+  if (img.complete && img.naturalWidth > 0) {
+    entry.ready = true;
+  }
+  previewImgCache.set(assetId, entry);
+  if (previewImgCache.size > 48) {
+    const oldest = previewImgCache.keys().next().value;
+    if (oldest) previewImgCache.delete(oldest);
+  }
+  return entry;
+}
+
+const LoupePhoto: React.FC<{ src: string; assetId: string; stem: string }> = ({
+  src,
+  assetId,
+  stem,
+}) => {
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [thumbFailed, setThumbFailed] = useState(false);
+
+  return (
+    <>
+      {!loaded && !thumbFailed && (
+        <img
+          src={mediaUrl("thumb", assetId)}
+          alt=""
+          draggable={false}
+          onError={() => setThumbFailed(true)}
+          className="h-full w-full object-contain"
+        />
+      )}
+      {!loaded && failed && thumbFailed && (
+        <span className="text-sm text-zinc-400">无法载入 {stem}</span>
+      )}
+      {!failed && (
+        <img
+          src={src}
+          alt={stem}
+          draggable={false}
+          crossOrigin="anonymous"
+          fetchPriority="high"
+          decoding="async"
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+          className={
+            loaded
+              ? "max-w-full max-h-full object-contain shadow-2xl select-none"
+              : "absolute h-full w-full object-contain opacity-0"
+          }
+        />
+      )}
+    </>
+  );
+};
+
+export const LoupeView: React.FC<LoupeViewProps> = ({
+  cropMode,
+  onHistogram,
+}) => {
+  const store = usePhotoStore();
+  const filtered = selectFilteredAssets(store);
+  const activeIdx = filtered.findIndex((a) => a.id === store.activeAssetId);
+  const asset = activeIdx >= 0 ? filtered[activeIdx] : filtered[0];
+
+  // Double-buffered displayed asset ID prevents black flash when jumping far to uncached RAWs
+  const [displayedId, setDisplayedId] = useState<string | null>(
+    asset?.id ?? null,
+  );
+  const [loadingNextPreview, setLoadingNextPreview] = useState(false);
+
+  // Edge bounce visual state
+  const [bounceClass, setBounceClass] = useState<string>("");
+
+  const [zoom, setZoom] = useState<number>(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const [fullLoadedId, setFullLoadedId] = useState<string | null>(null);
+  const [decodingFull, setDecodingFull] = useState(false);
+  const lastWheelNavRef = useRef<number>(0);
+  const draggingRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+
+  const preferredZoomScale = Math.max(
+    1.2,
+    Math.min(4, store.settings.loupeZoomScale || 2.2),
+  );
+
+  // Sync displayed asset with zero-flicker pre-decode
+  useEffect(() => {
+    if (!asset) {
+      setDisplayedId(null);
+      setLoadingNextPreview(false);
+      return;
+    }
+
+    // Videos or already-warmed previews commit immediately (0ms delay)
+    const cached = asset.kind !== "video" ? warmBrowserPreview(asset.id) : null;
+    if (asset.kind === "video" || cached?.ready || store.rapidNav) {
+      setDisplayedId(asset.id);
+      setLoadingNextPreview(false);
+      return;
+    }
+
+    // Uncached photo: hold previous frame briefly until decoded so screen never flashes black
+    let cancelled = false;
+    const spinnerTimer = window.setTimeout(() => {
+      if (!cancelled) setLoadingNextPreview(true);
+    }, 110);
+
+    const commit = () => {
+      if (cancelled) return;
+      window.clearTimeout(spinnerTimer);
+      setLoadingNextPreview(false);
+      setDisplayedId(asset.id);
+    };
+
+    const img = cached!.img;
+    if (img.complete && img.naturalWidth > 0) {
+      cached!.ready = true;
+      commit();
+    } else if (typeof img.decode === "function") {
+      img
+        .decode()
+        .then(() => {
+          cached!.ready = true;
+          commit();
+        })
+        .catch(() => {
+          cached!.ready = true;
+          commit();
+        });
+    } else {
+      const prevOnLoad = img.onload;
+      img.onload = (ev) => {
+        cached!.ready = true;
+        if (typeof prevOnLoad === "function") prevOnLoad.call(img, ev);
+        commit();
+      };
+      img.onerror = () => {
+        cached!.ready = true;
+        commit();
+      };
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(spinnerTimer);
+    };
+  }, [asset?.id, store.rapidNav]);
+
+  // Trigger boundary elastic bounce when pressing ← at first or → at last
+  useEffect(() => {
+    if (!store.edgeBounce || !store.settings.enableAnimations) return;
+    const cls =
+      store.edgeBounce.side === "start"
+        ? "pv-edge-bounce-left"
+        : "pv-edge-bounce-right";
+    setBounceClass("");
+    const raf = window.requestAnimationFrame(() => setBounceClass(cls));
+    const timer = window.setTimeout(() => setBounceClass(""), 260);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [store.edgeBounce?.seq, store.settings.enableAnimations]);
+
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setFullLoadedId(null);
+    setDecodingFull(false);
+  }, [asset?.id]);
+
+  // Preload adjacent photos in browser memory ONLY when active photo ID changes (zero churn!)
+  useEffect(() => {
+    if (!asset) return;
+    const curList = selectFilteredAssets(usePhotoStore.getState());
+    const idx = curList.findIndex((a) => a.id === asset.id);
+    if (idx < 0) return;
+    for (const offset of [1, 2, -1, 3, -2, 4, -3]) {
+      const target = curList[idx + offset];
+      if (!target || target.kind === "video") continue;
+      warmBrowserPreview(target.id);
+    }
+  }, [asset?.id]);
+
+  useEffect(() => {
+    if (store.zoomTrigger === 0) return;
+    setZoom((z) => {
+      if (z > 1.05) {
+        setPan({ x: 0, y: 0 });
+        return 1;
+      }
+      return preferredZoomScale;
+    });
+  }, [store.zoomTrigger, preferredZoomScale]);
+
+  const renderAsset =
+    (displayedId ? filtered.find((a) => a.id === displayedId) : null) ?? asset;
+
+  const wantsFull =
+    renderAsset &&
+    renderAsset.kind !== "video" &&
+    (zoom > 1.05 || (store.rightPanelOpen && store.rightPanelTab === "edit"));
+
+  useEffect(() => {
+    if (!renderAsset || !wantsFull || fullLoadedId === renderAsset.id) return;
+    let cancelled = false;
+    setDecodingFull(true);
+    const probe = new Image();
+    probe.crossOrigin = "anonymous";
+    probe.onload = () => {
+      if (!cancelled) {
+        setFullLoadedId(renderAsset.id);
+        setDecodingFull(false);
+      }
+    };
+    probe.onerror = () => {
+      if (!cancelled) setDecodingFull(false);
+    };
+    probe.src = mediaUrl("full", renderAsset.id);
+    return () => {
+      cancelled = true;
+    };
+  }, [renderAsset?.id, wantsFull, fullLoadedId]);
+
+  if (!asset || !renderAsset) {
+    return (
+      <div className="flex-1 h-full darkroom-canvas flex items-center justify-center text-sm text-zinc-500">
+        没有可显示的照片
+      </div>
+    );
+  }
+
+  const badge = kindBadge(asset.kind);
+  const imageSrc =
+    fullLoadedId === renderAsset.id
+      ? mediaUrl("full", renderAsset.id)
+      : mediaUrl("preview", renderAsset.id);
+
+  // Directional transition class (auto-bypassed during rapid key-repeat for 0ms PPT-speed culling)
+  const useAnim = store.settings.enableAnimations && !store.rapidNav;
+  const stageAnimClass = !useAnim
+    ? ""
+    : store.navDirection > 0
+      ? "pv-slide-next"
+      : store.navDirection < 0
+        ? "pv-slide-prev"
+        : "pv-loupe-enter";
+
+  const isFirst = activeIdx <= 0;
+  const isLast = activeIdx >= filtered.length - 1;
+
+  const handleWheel = (e: React.WheelEvent) => {
+    if (cropMode || asset.kind === "video") return;
+    e.preventDefault();
+    if (
+      store.settings.loupeWheelAction === "navigate" &&
+      !e.ctrlKey &&
+      zoom <= 1.02
+    ) {
+      const now = performance.now();
+      if (now - lastWheelNavRef.current < 85) return;
+      lastWheelNavRef.current = now;
+      if (Math.abs(e.deltaY) >= 4) {
+        store.navigate(e.deltaY > 0 ? 1 : -1);
+      }
+      return;
+    }
+    const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
+    setZoom((prev) => {
+      const next = Math.max(1, Math.min(5, prev * factor));
+      if (next <= 1.02) {
+        setPan({ x: 0, y: 0 });
+        return 1;
+      }
+      return next;
+    });
+  };
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (zoom <= 1.02 || cropMode || asset.kind === "video") return;
+    e.preventDefault();
+    setIsPanning(true);
+    draggingRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: pan.x,
+      origY: pan.y,
+    };
+
+    const onMove = (ev: MouseEvent) => {
+      if (!draggingRef.current) return;
+      setPan({
+        x:
+          draggingRef.current.origX + (ev.clientX - draggingRef.current.startX),
+        y:
+          draggingRef.current.origY + (ev.clientY - draggingRef.current.startY),
+      });
+    };
+    const onUp = () => {
+      draggingRef.current = null;
+      setIsPanning(false);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const handleCropChange = (crop: CropRect | null) => {
+    const cur = asset.editRecipe ?? { ...DEFAULT_EDIT_RECIPE };
+    store.updateActiveEditRecipe({ ...cur, crop }, false);
+  };
+
+  const zoomTransition = isPanning
+    ? "none"
+    : "transform 190ms cubic-bezier(0.22, 1, 0.36, 1)";
+
+  return (
+    <div className="flex-1 h-full min-h-0 flex flex-col overflow-hidden bg-[var(--pv-stage)]">
+      {/* 100% Unobstructed Photo Stage */}
+      <div
+        onWheel={handleWheel}
+        onMouseDown={handleMouseDown}
+        onDoubleClick={() => {
+          if (cropMode || asset.kind === "video") return;
+          if (zoom > 1.05) {
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+          } else {
+            setZoom(preferredZoomScale);
+          }
+        }}
+        className={`relative flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center px-12 py-3 ${
+          zoom > 1.02 && !cropMode ? "cursor-grab active:cursor-grabbing" : ""
+        }`}
+      >
+        {/* Subtle transient status badges */}
+        {(store.showBeforeAfter ||
+          loadingNextPreview ||
+          (decodingFull && renderAsset.kind === "rawOnly") ||
+          (!decodingFull &&
+            fullLoadedId === renderAsset.id &&
+            zoom > 1.05)) && (
+          <div className="absolute top-3 right-4 z-20 flex items-center gap-2 pointer-events-none">
+            {store.showBeforeAfter && (
+              <span className="pv-popover-in px-2.5 py-1 rounded-full bg-amber-500 text-zinc-950 text-[11px] font-bold shadow">
+                原图对比 (Before)
+              </span>
+            )}
+            {loadingNextPreview && (
+              <span className="pv-popover-in flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/65 border border-white/[0.12] text-zinc-300 text-[11px] backdrop-blur-md">
+                <Loader2 className="w-3 h-3 animate-spin text-amber-400" />
+                正在加载预览...
+              </span>
+            )}
+            {decodingFull && renderAsset.kind === "rawOnly" && (
+              <span className="pv-popover-in flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/35 text-sky-200 text-[11px] backdrop-blur-md">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                正在全尺寸真解码 ARW...
+              </span>
+            )}
+            {!decodingFull &&
+              fullLoadedId === renderAsset.id &&
+              zoom > 1.05 && (
+                <span className="pv-popover-in px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-[11px] backdrop-blur-md">
+                  100% 全尺寸画质
+                </span>
+              )}
+          </div>
+        )}
+
+        {/* Instant Pick/Reject/Rating Stage Stamp (non-obtrusive confirmation when auto-advancing) */}
+        {store.stageStamp && (
+          <div
+            key={store.stageStamp.id}
+            className={`pv-stage-stamp pointer-events-none absolute bottom-5 left-1/2 z-30 px-3.5 py-1.5 rounded-full text-xs font-semibold border backdrop-blur-xl shadow-2xl ${
+              store.stageStamp.tone === "picked"
+                ? "bg-emerald-500/20 border-emerald-400/45 text-emerald-200"
+                : store.stageStamp.tone === "rejected"
+                  ? "bg-rose-500/22 border-rose-400/45 text-rose-200"
+                  : store.stageStamp.tone === "rating"
+                    ? "bg-amber-500/20 border-amber-400/45 text-amber-200 tracking-wider"
+                    : "bg-[#171a24]/90 border-white/[0.15] text-zinc-200"
+            }`}
+          >
+            {store.stageStamp.text}
+          </div>
+        )}
+
+        {/* Side navigation arrows (dedicated prev/next photo controls) */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            e.currentTarget.blur();
+            store.navigate(-1);
+          }}
+          className={`absolute left-2.5 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full border backdrop-blur-md transition-all duration-150 active:scale-90 ${
+            isFirst
+              ? "bg-white/[0.02] border-white/[0.04] text-zinc-700 cursor-default"
+              : "bg-black/35 hover:bg-white/[0.14] border-white/[0.07] hover:border-white/[0.18] text-zinc-300 hover:text-white hover:scale-105 shadow-lg"
+          }`}
+          title={isFirst ? "已是第一张" : "上一张 (←)"}
+        >
+          <ChevronLeft className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            e.currentTarget.blur();
+            store.navigate(1);
+          }}
+          className={`absolute right-2.5 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full border backdrop-blur-md transition-all duration-150 active:scale-90 ${
+            isLast
+              ? "bg-white/[0.02] border-white/[0.04] text-zinc-700 cursor-default"
+              : "bg-black/35 hover:bg-white/[0.14] border-white/[0.07] hover:border-white/[0.18] text-zinc-300 hover:text-white hover:scale-105 shadow-lg"
+          }`}
+          title={isLast ? "已是最后一张" : "下一张 (→)"}
+        >
+          <ChevronRight className="w-5 h-5" />
+        </button>
+
+        {/* Outer boundary-bounce shell */}
+        <div
+          className={`w-full h-full flex items-center justify-center ${bounceClass}`}
+        >
+          {/* Directional enter/slide shell */}
+          <div
+            key={useAnim ? `${renderAsset.id}` : "rapid-stage"}
+            className={`w-full h-full flex items-center justify-center ${stageAnimClass}`}
+          >
+            {renderAsset.kind === "video" ? (
+              <video
+                key={renderAsset.id}
+                src={mediaUrl("video", renderAsset.id)}
+                poster={mediaUrl("preview", renderAsset.id)}
+                controls
+                playsInline
+                className="max-w-full max-h-full rounded-lg shadow-2xl bg-black"
+              />
+            ) : !renderAsset.editRecipe &&
+              !cropMode &&
+              !(store.rightPanelOpen && store.rightPanelTab === "edit") ? (
+              /* Fast native hardware-accelerated <img> path for instant PPT-speed arrow-key flipping! */
+              <div
+                style={{
+                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                  transformOrigin: "center center",
+                  transition: zoomTransition,
+                }}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <LoupePhoto
+                  key={imageSrc}
+                  src={imageSrc}
+                  assetId={renderAsset.id}
+                  stem={renderAsset.stem}
+                />
+              </div>
+            ) : (
+              <div
+                style={{
+                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                  transformOrigin: "center center",
+                  transition: zoomTransition,
+                }}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <WebGLPhotoCanvas
+                  src={imageSrc}
+                  fallbackSrc={mediaUrl("preview", renderAsset.id)}
+                  recipe={renderAsset.editRecipe}
+                  bypassEdits={store.showBeforeAfter}
+                  cropMode={cropMode}
+                  onCropChange={handleCropChange}
+                  onHistogram={onHistogram}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Dedicated slim Loupe control bar BELOW the photo (zero photo overlap!) */}
+      <div className="h-10 shrink-0 px-3.5 bg-[var(--pv-topbar)] border-t border-white/[0.07] flex items-center justify-between gap-3 text-xs whitespace-nowrap">
+        {/* Left: File & EXIF summary */}
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${badge.className}`}
+          >
+            {badge.label}
+          </span>
+          <span className="font-semibold text-zinc-100 truncate">
+            {asset.stem}
+          </span>
+          <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">
+            {activeIdx + 1} / {filtered.length}
+          </span>
+          {asset.exif.focalLength && (
+            <span className="hidden lg:inline text-[11px] text-zinc-400 tabular-nums border-l border-white/[0.08] pl-2 truncate">
+              {[
+                asset.exif.focalLength,
+                asset.exif.aperture,
+                asset.exif.shutterSpeed,
+                asset.exif.iso ? `ISO ${asset.exif.iso}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          )}
+        </div>
+
+        {/* Center: Pick / Reject / Stars / Zoom / Rotate */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              void store.flagTargetAssets(
+                asset.flag === "picked" ? "none" : "picked",
+                [asset.id],
+              );
+            }}
+            title="标为入选 (P)"
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition active:scale-95 ${
+              asset.flag === "picked"
+                ? "bg-emerald-500 text-zinc-950"
+                : "text-zinc-300 hover:bg-white/[0.07]"
+            }`}
+          >
+            <Check className="w-3.5 h-3.5" />
+            入选
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              void store.flagTargetAssets(
+                asset.flag === "rejected" ? "none" : "rejected",
+                [asset.id],
+              );
+            }}
+            title="标为淘汰 (X)"
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition active:scale-95 ${
+              asset.flag === "rejected"
+                ? "bg-rose-500 text-white"
+                : "text-zinc-300 hover:bg-white/[0.07]"
+            }`}
+          >
+            <X className="w-3.5 h-3.5" />
+            淘汰
+          </button>
+
+          <div className="h-3.5 w-px bg-white/[0.08] mx-1" />
+
+          <div className="flex items-center gap-0.5">
+            {[1, 2, 3, 4, 5].map((star) => (
+              <button
+                key={star}
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  void store.rateTargetAssets(
+                    asset.rating === star ? 0 : star,
+                    [asset.id],
+                  );
+                }}
+                className="p-0.5 hover:scale-115 active:scale-90 transition-transform"
+                title={`评 ${star} 星`}
+              >
+                <Star
+                  className={`w-3.5 h-3.5 transition-colors ${
+                    star <= asset.rating
+                      ? "fill-amber-400 text-amber-400"
+                      : "text-zinc-600 hover:text-amber-300"
+                  }`}
+                />
+              </button>
+            ))}
+          </div>
+
+          {asset.kind !== "video" && (
+            <>
+              <div className="h-3.5 w-px bg-white/[0.08] mx-1" />
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  const next = Math.max(1, zoom / 1.3);
+                  setZoom(next);
+                  if (next <= 1.02) setPan({ x: 0, y: 0 });
+                }}
+                className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+                title="缩小"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  if (zoom > 1.05) {
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                  } else {
+                    setZoom(preferredZoomScale);
+                  }
+                }}
+                className="px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums text-zinc-200 hover:bg-white/[0.07] active:scale-95 transition"
+                title={`切换 ${Math.round(preferredZoomScale * 100)}% 查对焦 (Z)`}
+              >
+                {zoom <= 1.02 ? "适应" : `${Math.round(zoom * 100)}%`}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setZoom(Math.min(5, zoom * 1.3));
+                }}
+                className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+                title="放大"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  void store.rotateActive(-90);
+                }}
+                className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+                title="逆时针旋转 90° ([)"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  void store.rotateActive(90);
+                }}
+                className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+                title="顺时针旋转 90° (])"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+              </button>
+              {asset.editRecipe && (
+                <button
+                  type="button"
+                  onMouseDown={() => store.setShowBeforeAfter(true)}
+                  onMouseUp={() => store.setShowBeforeAfter(false)}
+                  onMouseLeave={() => store.setShowBeforeAfter(false)}
+                  className="p-1 rounded-full text-sky-300 hover:bg-sky-500/20 active:scale-90 transition"
+                  title="按住对比原图 (\)"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Right: Copy / Drag-Out / External / Filmstrip toggle */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              void store.copySelectionToOsClipboard(undefined, [asset.id]);
+            }}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-medium transition active:scale-95"
+            title="复制文件到系统剪贴板，去微信/QQ/文件夹直接 Ctrl+V (Ctrl+C)"
+          >
+            <ClipboardCopy className="w-3 h-3" />
+            复制
+          </button>
+          <div
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              void store.dragSelectionOut([asset.id]);
+            }}
+            className="flex items-center gap-0.5 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-[11px] cursor-grab active:cursor-grabbing transition"
+            title="按住拖出窗口，直接扔进微信/QQ/桌面/文件夹"
+          >
+            <GripVertical className="w-3 h-3 text-amber-400" />
+            拖出
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              void api
+                .openInExternalEditor(asset.id)
+                .catch((err) => store.pushToast(String(err), "error"));
+            }}
+            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+            title="用外部修图软件打开原片"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              const p =
+                asset.rawPath ||
+                asset.jpgPath ||
+                asset.hifPath ||
+                asset.videoPath;
+              if (p) {
+                void api
+                  .revealInExplorer(p)
+                  .catch((err) => store.pushToast(String(err), "error"));
+              }
+            }}
+            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+            title="在资源管理器中定位"
+          >
+            <FolderSearch className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              store.setFilmstripOpen(!store.filmstripOpen);
+            }}
+            className={`p-1.5 rounded-full transition active:scale-90 ${
+              store.filmstripOpen
+                ? "text-amber-300 bg-amber-500/12"
+                : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
+            }`}
+            title={
+              store.filmstripOpen
+                ? "收起底部胶片带（更大画面）"
+                : "展开底部胶片带"
+            }
+          >
+            <Film className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <Filmstrip />
+    </div>
+  );
+};
