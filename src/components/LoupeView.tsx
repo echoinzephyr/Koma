@@ -7,12 +7,15 @@ import {
   ExternalLink,
   Eye,
   Film,
+  Focus,
   FolderSearch,
   GripVertical,
   Loader2,
   RotateCcw,
   RotateCw,
+  Sparkles,
   Star,
+  Sun,
   X,
   ZoomIn,
   ZoomOut,
@@ -72,47 +75,78 @@ function warmBrowserPreview(assetId: string): CachedPreview {
   return entry;
 }
 
-const LoupePhoto: React.FC<{ src: string; assetId: string; stem: string }> = ({
-  src,
-  assetId,
-  stem,
-}) => {
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
+const LoupePhoto: React.FC<{
+  previewSrc: string;
+  fullSrc: string | null;
+  assetId: string;
+  stem: string;
+}> = ({ previewSrc, fullSrc, assetId, stem }) => {
+  const [previewLoaded, setPreviewLoaded] = useState<boolean>(() =>
+    Boolean(previewImgCache.get(assetId)?.ready),
+  );
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [thumbFailed, setThumbFailed] = useState(false);
+  const [fullReadySrc, setFullReadySrc] = useState<string | null>(null);
+  const fullImgRef = useRef<HTMLImageElement | null>(null);
+
+  const fullReady = Boolean(fullSrc && fullReadySrc === fullSrc);
+
+  useEffect(() => {
+    if (!fullSrc) {
+      setFullReadySrc(null);
+      return;
+    }
+    const img = fullImgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setFullReadySrc(fullSrc);
+    }
+  }, [fullSrc]);
 
   return (
-    <>
-      {!loaded && !thumbFailed && (
+    <div className="relative w-full h-full flex items-center justify-center">
+      {!previewLoaded && !fullReady && !thumbFailed && (
         <img
           src={mediaUrl("thumb", assetId)}
           alt=""
           draggable={false}
           onError={() => setThumbFailed(true)}
-          className="h-full w-full object-contain"
+          className="absolute inset-0 w-full h-full object-contain select-none"
         />
       )}
-      {!loaded && failed && thumbFailed && (
+      {!previewLoaded && !fullReady && previewFailed && thumbFailed && (
         <span className="text-sm text-zinc-400">无法载入 {stem}</span>
       )}
-      {!failed && (
+      {!previewFailed && (
         <img
-          src={src}
+          src={previewSrc}
           alt={stem}
           draggable={false}
           crossOrigin="anonymous"
           fetchPriority="high"
           decoding="async"
-          onLoad={() => setLoaded(true)}
-          onError={() => setFailed(true)}
-          className={
-            loaded
-              ? "max-w-full max-h-full object-contain shadow-2xl select-none"
-              : "absolute h-full w-full object-contain opacity-0"
-          }
+          onLoad={() => setPreviewLoaded(true)}
+          onError={() => setPreviewFailed(true)}
+          className={`w-full h-full object-contain select-none drop-shadow-[0_18px_38px_rgba(0,0,0,0.55)] ${
+            previewLoaded ? "opacity-100" : "opacity-0"
+          }`}
         />
       )}
-    </>
+      {fullSrc && (
+        <img
+          ref={fullImgRef}
+          src={fullSrc}
+          alt={stem}
+          draggable={false}
+          crossOrigin="anonymous"
+          fetchPriority="high"
+          decoding="sync"
+          onLoad={() => setFullReadySrc(fullSrc)}
+          className={`absolute inset-0 w-full h-full object-contain select-none ${
+            fullReady ? "opacity-100" : "opacity-0 pointer-events-none"
+          }`}
+        />
+      )}
+    </div>
   );
 };
 
@@ -139,6 +173,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
   const [isPanning, setIsPanning] = useState(false);
   const [fullLoadedId, setFullLoadedId] = useState<string | null>(null);
   const [decodingFull, setDecodingFull] = useState(false);
+  const fullProbeRef = useRef<HTMLImageElement | null>(null);
   const lastWheelNavRef = useRef<number>(0);
   const draggingRef = useRef<{
     startX: number;
@@ -276,16 +311,35 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
     setDecodingFull(true);
     const probe = new Image();
     probe.crossOrigin = "anonymous";
+    probe.decoding = "async";
+    const commitFull = () => {
+      if (cancelled) return;
+      fullProbeRef.current = probe;
+      setFullLoadedId(renderAsset.id);
+      setDecodingFull(false);
+    };
     probe.onload = () => {
-      if (!cancelled) {
-        setFullLoadedId(renderAsset.id);
-        setDecodingFull(false);
+      if (cancelled) return;
+      if (typeof probe.decode === "function") {
+        probe
+          .decode()
+          .then(commitFull)
+          .catch(commitFull);
+      } else {
+        commitFull();
       }
     };
     probe.onerror = () => {
       if (!cancelled) setDecodingFull(false);
     };
     probe.src = mediaUrl("full", renderAsset.id);
+    if (probe.complete && probe.naturalWidth > 0) {
+      if (typeof probe.decode === "function") {
+        probe.decode().then(commitFull).catch(commitFull);
+      } else {
+        commitFull();
+      }
+    }
     return () => {
       cancelled = true;
     };
@@ -510,6 +564,8 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               />
             ) : !renderAsset.editRecipe &&
               !cropMode &&
+              !store.focusPeaking &&
+              !store.showClipping &&
               !(store.rightPanelOpen && store.rightPanelTab === "edit") ? (
               /* Fast native hardware-accelerated <img> path for instant PPT-speed arrow-key flipping! */
               <div
@@ -521,8 +577,13 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                 className="w-full h-full flex items-center justify-center"
               >
                 <LoupePhoto
-                  key={imageSrc}
-                  src={imageSrc}
+                  key={renderAsset.id}
+                  previewSrc={mediaUrl("preview", renderAsset.id)}
+                  fullSrc={
+                    fullLoadedId === renderAsset.id
+                      ? mediaUrl("full", renderAsset.id)
+                      : null
+                  }
                   assetId={renderAsset.id}
                   stem={renderAsset.stem}
                 />
@@ -541,6 +602,8 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   fallbackSrc={mediaUrl("preview", renderAsset.id)}
                   recipe={renderAsset.editRecipe}
                   bypassEdits={store.showBeforeAfter}
+                  focusPeaking={store.focusPeaking}
+                  showClipping={store.showClipping}
                   cropMode={cropMode}
                   onCropChange={handleCropChange}
                   onHistogram={onHistogram}
@@ -716,6 +779,36 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               >
                 <RotateCw className="w-3.5 h-3.5" />
               </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  store.toggleFocusPeaking();
+                }}
+                className={`p-1 rounded-full active:scale-90 transition ${
+                  store.focusPeaking
+                    ? "bg-[#D5ED65]/20 text-[#D5ED65]"
+                    : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
+                }`}
+                title="峰值对焦轮廓 (A)"
+              >
+                <Focus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  store.toggleShowClipping();
+                }}
+                className={`p-1 rounded-full active:scale-90 transition ${
+                  store.showClipping
+                    ? "bg-rose-500/20 text-rose-300"
+                    : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
+                }`}
+                title="高光过曝 / 暗部死黑提示 (H)"
+              >
+                <Sun className="w-3.5 h-3.5" />
+              </button>
               {asset.editRecipe && (
                 <button
                   type="button"
@@ -732,8 +825,22 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
           )}
         </div>
 
-        {/* Right: Copy / Drag-Out / External / Filmstrip toggle */}
+        {/* Right: Creative / Copy / Drag-Out / External / Filmstrip toggle */}
         <div className="flex items-center gap-1 shrink-0">
+          {asset.kind !== "video" && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                store.openCreativeStudio("exifFrame", [asset.id]);
+              }}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
+              title="打开创意工坊添加 EXIF 参数相框或合成"
+            >
+              <Sparkles className="w-3 h-3 text-amber-400" />
+              相框
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {

@@ -1,17 +1,124 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
+
+use crate::io_scheduler::{scheduler, Priority, Request};
 use std::path::Path;
 
 use crate::models::DriveInfo;
 
-/// Detects mounted drives on Windows and identifies Sony SD/CFexpress cards
-/// by probing DCIM/*MSDCF and PRIVATE/M4ROOT/CLIP markers.
-pub fn list_drives() -> Vec<DriveInfo> {
-    #[cfg(windows)]
-    {
-        list_drives_windows()
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveRound {
+    epoch: u64,
+    drives: Vec<DriveInfo>,
+}
+
+#[derive(Clone, Serialize)]
+struct DriveProbed {
+    epoch: u64,
+    drive: DriveInfo,
+}
+
+#[derive(Default)]
+struct Probes {
+    round: Mutex<ProbeState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct ProbeState {
+    epoch: u64,
+    in_flight: HashMap<String, ProbeResult>,
+}
+
+type ProbeResult = Arc<Mutex<Option<(Instant, DriveInfo)>>>;
+
+pub fn list_drives(app: AppHandle) -> DriveRound {
+    static PROBES: OnceLock<Probes> = OnceLock::new();
+    let probes = PROBES.get_or_init(Probes::default);
+    let drives = list_drives_fast();
+    let mut round = probes.round.lock().unwrap();
+    round.epoch += 1;
+    let epoch = round.epoch;
+    let mut pending = Vec::with_capacity(drives.len());
+    for drive in &drives {
+        let result = round
+            .in_flight
+            .entry(drive.mount_path.clone())
+            .or_insert_with(|| {
+                let result = ProbeResult::default();
+                let worker = result.clone();
+                let drive = drive.clone();
+                std::thread::spawn(move || {
+                    let path = drive.mount_path.clone();
+                    let detail = probe_drive(drive);
+                    let mut round = probes.round.lock().unwrap();
+                    *worker.lock().unwrap() = Some((Instant::now(), detail));
+                    round.in_flight.remove(&path);
+                    probes.changed.notify_all();
+                });
+                result
+            });
+        pending.push((drive.clone(), result.clone()));
     }
-    #[cfg(not(windows))]
-    {
-        Vec::new()
+    probes.changed.notify_all();
+    drop(round);
+    std::thread::spawn(move || emit_probe_results(app, probes, epoch, pending));
+    DriveRound { epoch, drives }
+}
+
+fn emit_probe_results(
+    app: AppHandle,
+    probes: &Probes,
+    epoch: u64,
+    mut pending: Vec<(DriveInfo, ProbeResult)>,
+) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let round = probes.round.lock().unwrap();
+        if round.epoch != epoch {
+            return;
+        }
+
+        let mut ready = Vec::new();
+        let expired = Instant::now() >= deadline;
+        pending.retain(|(base, result)| {
+            let detail = result.lock().unwrap().clone();
+            if let Some((finished, drive)) = detail {
+                ready.push((finished, drive));
+                false
+            } else if expired {
+                let mut drive = base.clone();
+                drive.probing = false;
+                drive.probe_timed_out = true;
+                ready.push((deadline, drive));
+                false
+            } else {
+                true
+            }
+        });
+
+        if ready.is_empty() && !pending.is_empty() {
+            let _wake = probes
+                .changed
+                .wait_timeout(round, deadline.saturating_duration_since(Instant::now()))
+                .unwrap();
+            continue;
+        }
+
+        drop(round);
+        ready.sort_by_key(|(finished, _)| *finished);
+        for (_, drive) in ready {
+            let _ = app.emit("drive-probed", DriveProbed { epoch, drive });
+        }
+        if pending.is_empty() {
+            let _ = app.emit("drives-probed-complete", epoch);
+            return;
+        }
     }
 }
 
@@ -35,129 +142,104 @@ pub fn probe_sony_card_structure(root: &Path) -> (bool, bool, bool) {
         }
     }
 
-    let has_sony_meta = root.join("AVF_INFO").is_dir() || root.join("PRIVATE").join("SONY").is_dir();
+    let has_sony_meta =
+        root.join("AVF_INFO").is_dir() || root.join("PRIVATE").join("SONY").is_dir();
     let is_sony_card = has_msdcf || has_sony_video || has_sony_meta;
     (is_sony_card, has_dcim, has_sony_video)
 }
 
-#[cfg(windows)]
-fn list_drives_windows() -> Vec<DriveInfo> {
-    use windows_sys::Win32::Storage::FileSystem::{
-        GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
-    };
+#[cfg(not(windows))]
+fn list_drives_fast() -> Vec<DriveInfo> {
+    Vec::new()
+}
 
-    const DRIVE_REMOVABLE: u32 = 2;
-    const DRIVE_FIXED: u32 = 3;
-    const DRIVE_REMOTE: u32 = 4;
+#[cfg(windows)]
+fn list_drives_fast() -> Vec<DriveInfo> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
 
     let mask = unsafe { GetLogicalDrives() };
-    let mut drives = Vec::new();
-
-    for i in 0..26u8 {
-        if (mask & (1 << i)) == 0 {
-            continue;
-        }
-        let letter_char = (b'A' + i) as char;
-        let mount_path = format!("{letter_char}:\\");
-        let wide_root: Vec<u16> = mount_path.encode_utf16().chain(std::iter::once(0)).collect();
-
-        let dtype = unsafe { GetDriveTypeW(wide_root.as_ptr()) };
-        if dtype != DRIVE_REMOVABLE && dtype != DRIVE_FIXED && dtype != DRIVE_REMOTE {
-            continue;
-        }
-
-        let is_removable = dtype == DRIVE_REMOVABLE;
-        let drive_type = match dtype {
-            DRIVE_REMOVABLE => "removable",
-            DRIVE_FIXED => "fixed",
-            DRIVE_REMOTE => "network",
-            _ => "other",
-        }
-        .to_string();
-
-        // Volume label
-        let mut vol_buf = [0u16; 261];
-        let mut fs_buf = [0u16; 261];
-        let mut serial = 0u32;
-        let mut max_comp = 0u32;
-        let mut flags = 0u32;
-        let ok_vol = unsafe {
-            GetVolumeInformationW(
-                wide_root.as_ptr(),
-                vol_buf.as_mut_ptr(),
-                vol_buf.len() as u32,
-                &mut serial,
-                &mut max_comp,
-                &mut flags,
-                fs_buf.as_mut_ptr(),
-                fs_buf.len() as u32,
-            )
-        };
-
-        // Skip empty card reader slots where volume info fails on removable drives
-        if ok_vol == 0 && is_removable {
-            continue;
-        }
-
-        let label = if ok_vol != 0 {
-            let end = vol_buf.iter().position(|&c| c == 0).unwrap_or(0);
-            let s = String::from_utf16_lossy(&vol_buf[..end]).trim().to_string();
-            if s.is_empty() {
-                if is_removable {
-                    "存储卡".to_string()
-                } else {
-                    "本地磁盘".to_string()
-                }
-            } else {
-                s
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| {
+            let letter = format!("{}:", char::from(b'A' + i));
+            let mount_path = format!("{letter}\\");
+            let wide: Vec<_> = mount_path.encode_utf16().chain([0]).collect();
+            let (drive_type, label) = match unsafe { GetDriveTypeW(wide.as_ptr()) } {
+                2 => ("removable", "存储卡"),
+                3 => ("fixed", "本地磁盘"),
+                4 => ("network", "网络磁盘"),
+                5 => ("other", "光驱"),
+                _ => ("other", "磁盘"),
+            };
+            DriveInfo {
+                letter,
+                mount_path,
+                label: label.into(),
+                drive_type: drive_type.into(),
+                probing: true,
+                probe_timed_out: false,
+                is_removable: drive_type == "removable",
+                is_sony_card: false,
+                has_dcim: false,
+                has_sony_video: false,
+                total_bytes: 0,
+                free_bytes: 0,
             }
-        } else {
-            "本地磁盘".to_string()
-        };
+        })
+        .collect()
+}
 
-        // Disk capacity
-        let mut free_avail = 0u64;
-        let mut total_bytes = 0u64;
-        let mut total_free = 0u64;
-        unsafe {
-            GetDiskFreeSpaceExW(
-                wide_root.as_ptr(),
-                &mut free_avail,
-                &mut total_bytes,
-                &mut total_free,
-            );
-        }
+#[cfg(not(windows))]
+fn probe_drive(mut drive: DriveInfo) -> DriveInfo {
+    drive.probing = false;
+    drive
+}
 
-        let (is_sony_card, has_dcim, has_sony_video) =
-            probe_sony_card_structure(Path::new(&mount_path));
-
-        drives.push(DriveInfo {
-            letter: format!("{letter_char}:"),
-            mount_path,
-            label,
-            drive_type,
-            is_removable,
-            is_sony_card,
-            has_dcim,
-            has_sony_video,
-            total_bytes,
-            free_bytes: free_avail,
-        });
+#[cfg(windows)]
+fn probe_drive(mut drive: DriveInfo) -> DriveInfo {
+    use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumeInformationW};
+    let root = Path::new(&drive.mount_path);
+    let io = Request::new(Priority::Background, &|| false);
+    let Ok(permit) = io.acquire(root) else {
+        return drive;
+    };
+    drive.probing = false;
+    let wide: Vec<_> = drive.mount_path.encode_utf16().chain([0]).collect();
+    let mut label = [0u16; 261];
+    let volume_present = unsafe {
+        GetVolumeInformationW(
+            wide.as_ptr(),
+            label.as_mut_ptr(),
+            label.len() as u32,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0;
+    if !volume_present {
+        return drive;
+    }
+    let end = label
+        .iter()
+        .position(|&value| value == 0)
+        .unwrap_or(label.len());
+    let label = String::from_utf16_lossy(&label[..end]);
+    if !label.trim().is_empty() {
+        drive.label = label.trim().to_owned();
     }
 
-    // Priority: Sony cards first -> other removable/DCIM cards -> fixed drives
-    drives.sort_by(|a, b| {
-        let rank = |d: &DriveInfo| -> u8 {
-            if d.is_sony_card {
-                0
-            } else if d.is_removable || d.has_dcim {
-                1
-            } else {
-                2
-            }
-        };
-        rank(a).cmp(&rank(b)).then_with(|| a.letter.cmp(&b.letter))
-    });
-
-    drives
+    unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut drive.free_bytes,
+            &mut drive.total_bytes,
+            std::ptr::null_mut(),
+        );
+    }
+    (drive.is_sony_card, drive.has_dcim, drive.has_sony_video) = probe_sony_card_structure(root);
+    drop(permit);
+    scheduler().set_constrained(root, drive.is_sony_card);
+    drive
 }

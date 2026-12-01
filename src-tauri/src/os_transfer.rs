@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::editor_export::render_adjusted_jpeg;
+use crate::io_scheduler::{Priority, Request};
+use crate::jpeg_meta::sync_file_mtime;
 use crate::models::{AssetKind, MediaAsset};
 use crate::paths::AppPaths;
 
@@ -37,6 +39,7 @@ pub fn resolve_transfer_paths(
 ) -> Result<Vec<PathBuf>, String> {
     let mut out: Vec<PathBuf> = Vec::new();
     let share_dir = paths.share_dir();
+    let io = Request::new(Priority::Interactive, &|| false);
     let quality = share_jpeg_quality.clamp(75, 100);
 
     for asset in assets {
@@ -70,9 +73,17 @@ pub fn resolve_transfer_paths(
                     asset.edit_recipe.as_ref(),
                     quality,
                     share_max_long_edge,
+                    &io,
                 )?;
                 fs::write(&share_path, bytes)
                     .map_err(|e| format!("生成可发送 JPG 失败: {e}"))?;
+                let src_ref = asset
+                    .jpg_path
+                    .as_deref()
+                    .or(asset.raw_path.as_deref())
+                    .or(asset.hif_path.as_deref())
+                    .map(std::path::Path::new);
+                sync_file_mtime(&share_path, src_ref, &asset.captured_at);
                 out.push(share_path);
             }
             TransferFormat::RawAndJpg => {

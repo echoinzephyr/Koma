@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread;
 
@@ -9,14 +10,17 @@ use tauri::http::{Request, Response, StatusCode};
 use tauri::UriSchemeResponder;
 
 use crate::cache::{ImageCache, ImageTier};
+use crate::io_scheduler::{scheduler, Priority, PrioritySignal, Request as IoRequest};
 use crate::models::{AssetKind, MediaAsset};
 
 pub struct MediaRegistry {
     pub assets: RwLock<HashMap<String, MediaAsset>>,
     pub cache: Arc<ImageCache>,
     pub edits: Mutex<()>,
-    pub scan_epoch: Mutex<u64>,
-    pending_prefetch: Mutex<Vec<(String, ImageTier)>>,
+    pub scan_epoch: AtomicU64,
+    pub scan_publication: Mutex<()>,
+    pub published_epoch: AtomicU64,
+    pending_prefetch: Mutex<Vec<(String, ImageTier, u64)>>,
     prefetch_ready: Condvar,
 }
 
@@ -25,19 +29,26 @@ impl MediaRegistry {
         Self {
             assets: RwLock::new(HashMap::new()),
             cache,
-            scan_epoch: Mutex::new(0),
+            scan_epoch: AtomicU64::new(0),
+            scan_publication: Mutex::new(()),
+            published_epoch: AtomicU64::new(0),
             edits: Mutex::new(()),
             pending_prefetch: Mutex::new(Vec::new()),
             prefetch_ready: Condvar::new(),
         }
     }
 
+    pub fn epoch(&self) -> u64 {
+        self.scan_epoch.load(Ordering::Acquire)
+    }
+
     pub fn prefetch(&self, ids: Vec<String>, tier: ImageTier) {
         let mut queue = self.pending_prefetch.lock().unwrap();
         queue.clear();
+        let epoch = self.epoch();
         for id in ids.into_iter().take(6) {
-            if !queue.iter().any(|(key, _)| key == &id) {
-                queue.push((id, tier));
+            if !queue.iter().any(|(key, _, _)| key == &id) {
+                queue.push((id, tier, epoch));
             }
         }
         queue.reverse();
@@ -46,15 +57,20 @@ impl MediaRegistry {
     pub fn start_prefetch(self: &Arc<Self>) {
         let reg = self.clone();
         std::thread::spawn(move || loop {
-            let (id, tier) = {
+            let (id, tier, epoch) = {
                 let mut queue = reg.pending_prefetch.lock().unwrap();
                 while queue.is_empty() {
                     queue = reg.prefetch_ready.wait(queue).unwrap()
                 }
                 queue.pop().unwrap()
             };
-            if let Some(asset) = reg.get_asset(&id) {
-                let _ = reg.cache.get_or_generate(&asset, tier);
+            if let Some(asset) = reg.get_visible_asset(&id, epoch) {
+                let cancelled = || reg.epoch() != epoch;
+                let _ = reg.cache.generate(
+                    &asset,
+                    tier,
+                    &IoRequest::new(Priority::Background, &cancelled),
+                );
             }
         });
     }
@@ -65,158 +81,284 @@ impl MediaRegistry {
             for item in list {
                 map.insert(item.id.clone(), item.clone());
             }
+            self.published_epoch.store(self.epoch(), Ordering::Release);
         }
+    }
+
+    pub fn get_visible_asset(&self, id: &str, epoch: u64) -> Option<MediaAsset> {
+        let map = self.assets.read().ok()?;
+        if self.published_epoch.load(Ordering::Acquire) != epoch || self.epoch() != epoch {
+            return None;
+        }
+        map.get(id).cloned()
     }
 
     pub fn get_asset(&self, id: &str) -> Option<MediaAsset> {
         self.assets.read().ok()?.get(id).cloned()
     }
+
+    pub fn insert_asset(&self, asset: MediaAsset) {
+        if let Ok(mut map) = self.assets.write() {
+            map.insert(asset.id.clone(), asset);
+        }
+    }
+
+    pub fn remove_asset(&self, id: &str) {
+        if let Ok(mut map) = self.assets.write() {
+            map.remove(id);
+        }
+    }
+}
+
+struct ThumbControl {
+    cancelled: AtomicBool,
+    priority: Arc<PrioritySignal>,
 }
 
 struct ProtocolJob {
     request: Request<Vec<u8>>,
     responder: UriSchemeResponder,
+    epoch: u64,
+    control: Arc<ThumbControl>,
 }
 
-/// LIFO (newest-first) worker pool so rapid scrolling across 1,000+ SD card photos
-/// ALWAYS decodes the currently visible viewport FIRST instead of stalling behind
-/// hundreds of scrolled-past photos! Also separates slow FFmpeg video thumbnails
-/// into a dedicated 2-worker pool so videos never starve photo thumbnails.
+impl ProtocolJob {
+    fn ticket(&self) -> Option<&str> {
+        self.request
+            .uri()
+            .query()?
+            .split('&')
+            .find(|field| field.starts_with("grid="))
+    }
+}
+
+type ThumbQueue = Arc<(Mutex<Vec<ProtocolJob>>, Condvar)>;
+type ThumbTickets = Arc<Mutex<HashMap<String, Arc<ThumbControl>>>>;
+
+fn thumb_workers(
+    count: usize,
+    registry: &Arc<MediaRegistry>,
+    tickets: &ThumbTickets,
+) -> ThumbQueue {
+    let stack: ThumbQueue = Arc::new((Mutex::default(), Condvar::new()));
+    for _ in 0..count {
+        let queue = stack.clone();
+        let registry = registry.clone();
+        let tickets = tickets.clone();
+        thread::spawn(move || loop {
+            let job = {
+                let guard = queue.0.lock().unwrap();
+                queue
+                    .1
+                    .wait_while(guard, |jobs| jobs.is_empty())
+                    .unwrap()
+                    .pop()
+                    .unwrap()
+            };
+            let ticket = job.ticket().map(str::to_owned);
+            let cancelled =
+                || registry.epoch() != job.epoch || job.control.cancelled.load(Ordering::Acquire);
+            let response = handle_protocol_request(
+                &registry,
+                job.epoch,
+                job.request,
+                &IoRequest::new(Priority::Visible, &cancelled)
+                    .shared(job.control.priority.clone(), &cancelled),
+            );
+            if let Some(ticket) = ticket {
+                tickets.lock().unwrap().remove(&ticket);
+            }
+            job.responder.respond(response);
+        });
+    }
+    stack
+}
+
 pub struct ProtocolScheduler {
-    photo_thumb_stack: Arc<(Mutex<Vec<ProtocolJob>>, Condvar)>,
-    video_thumb_stack: Arc<(Mutex<Vec<ProtocolJob>>, Condvar)>,
+    photo_thumb_stack: ThumbQueue,
+    video_thumb_stack: ThumbQueue,
+    background_thumb_stack: ThumbQueue,
+    tickets: ThumbTickets,
     registry: Arc<MediaRegistry>,
     interactive: rayon::ThreadPool,
 }
 
 impl ProtocolScheduler {
     pub fn new(registry: Arc<MediaRegistry>) -> Self {
-        let photo_thumb_stack = Arc::new((Mutex::new(Vec::<ProtocolJob>::new()), Condvar::new()));
-        let video_thumb_stack = Arc::new((Mutex::new(Vec::<ProtocolJob>::new()), Condvar::new()));
-
-        // 6 LIFO workers for photo thumbnails (fast SD card seek + SIMD resize)
-        for _ in 0..6 {
-            let stack = Arc::clone(&photo_thumb_stack);
-            let reg = Arc::clone(&registry);
-            thread::spawn(move || loop {
-                let job = {
-                    let (lock, cvar) = &*stack;
-                    let mut guard = lock.lock().unwrap();
-                    while guard.is_empty() {
-                        guard = cvar.wait(guard).unwrap();
-                    }
-                    // LIFO pop: newest visible card jumps straight to the front!
-                    guard.pop().unwrap()
-                };
-                let resp = handle_protocol_request(Arc::clone(&reg), job.request);
-                job.responder.respond(resp);
-            });
-        }
-
-        // 2 LIFO workers for video/HIF FFmpeg thumbnail jobs (prevents SD card I/O thrashing)
-        for _ in 0..2 {
-            let stack = Arc::clone(&video_thumb_stack);
-            let reg = Arc::clone(&registry);
-            thread::spawn(move || loop {
-                let job = {
-                    let (lock, cvar) = &*stack;
-                    let mut guard = lock.lock().unwrap();
-                    while guard.is_empty() {
-                        guard = cvar.wait(guard).unwrap();
-                    }
-                    guard.pop().unwrap()
-                };
-                let resp = handle_protocol_request(Arc::clone(&reg), job.request);
-                job.responder.respond(resp);
-            });
-        }
-
+        let tickets = ThumbTickets::default();
         Self {
+            photo_thumb_stack: thumb_workers(6, &registry, &tickets),
+            video_thumb_stack: thumb_workers(2, &registry, &tickets),
+            background_thumb_stack: thumb_workers(2, &registry, &tickets),
             interactive: rayon::ThreadPoolBuilder::new()
                 .num_threads(2)
                 .build()
                 .expect("interactive pool"),
-            photo_thumb_stack,
-            video_thumb_stack,
             registry,
+            tickets,
         }
     }
 
-    pub fn cancel_queued_thumbs(&self, tickets: std::collections::HashSet<String>) {
-        for pool in [&self.photo_thumb_stack, &self.video_thumb_stack] {
-            let mut cancelled = Vec::new();
-            {
-                let mut queue = pool.0.lock().unwrap();
-                for i in (0..queue.len()).rev() {
-                    if queue[i]
-                        .request
-                        .uri()
-                        .query()
-                        .is_some_and(|s| tickets.contains(s))
-                    {
-                        cancelled.push(queue.remove(i));
-                    }
+    pub fn cancel_queued_thumbs(&self, cancelled: std::collections::HashSet<String>) {
+        {
+            let mut tickets = self.tickets.lock().unwrap();
+            for key in &cancelled {
+                if let Some(control) = tickets.remove(key) {
+                    control.cancelled.store(true, Ordering::Release);
                 }
             }
-            for job in cancelled {
-                job.responder
-                    .respond(error_response(StatusCode::GONE, "Thumbnail left viewport"));
+        }
+        self.discard_thumbs(|job| {
+            job.ticket()
+                .is_some_and(|ticket| cancelled.contains(ticket))
+        });
+        scheduler().wake_all();
+    }
+
+    pub fn promote_queued_thumbs(&self, visible: std::collections::HashSet<String>) {
+        {
+            let tickets = self.tickets.lock().unwrap();
+            for key in &visible {
+                if let Some(control) = tickets.get(key) {
+                    control.priority.raise(Priority::Visible as u8);
+                }
             }
+        }
+        let mut background = self.background_thumb_stack.0.lock().unwrap();
+        let mut index = 0;
+        while index < background.len() {
+            if background[index]
+                .ticket()
+                .is_some_and(|ticket| visible.contains(ticket))
+            {
+                let job = background.remove(index);
+                let queue = self.visible_queue(job.request.uri().path());
+                queue.0.lock().unwrap().push(job);
+                queue.1.notify_one();
+            } else {
+                index += 1;
+            }
+        }
+    }
+
+    pub fn cancel_for_folder_switch(&self) {
+        self.registry.pending_prefetch.lock().unwrap().clear();
+        self.discard_thumbs(|job| job.epoch != self.registry.epoch());
+        scheduler().wake_all();
+    }
+
+    fn discard_thumbs(&self, should_cancel: impl Fn(&ProtocolJob) -> bool) {
+        for pool in [
+            &self.photo_thumb_stack,
+            &self.video_thumb_stack,
+            &self.background_thumb_stack,
+        ] {
+            let mut queue = pool.0.lock().unwrap();
+            let mut cancelled = Vec::new();
+            for index in (0..queue.len()).rev() {
+                if should_cancel(&queue[index]) {
+                    cancelled.push(queue.remove(index));
+                }
+            }
+            drop(queue);
+            for job in cancelled {
+                if let Some(ticket) = job.ticket() {
+                    self.tickets.lock().unwrap().remove(ticket);
+                }
+                job.responder
+                    .respond(error_response(StatusCode::GONE, "Thumbnail cancelled"));
+            }
+        }
+    }
+
+    fn visible_queue(&self, path: &str) -> &ThumbQueue {
+        let id = path
+            .trim_start_matches('/')
+            .split('/')
+            .nth(1)
+            .unwrap_or_default();
+        let heavy = self.registry.get_asset(id).is_some_and(|asset| {
+            matches!(
+                asset.kind,
+                AssetKind::Video | AssetKind::HifOnly | AssetKind::PairedRawHif
+            )
+        });
+        if heavy {
+            &self.video_thumb_stack
+        } else {
+            &self.photo_thumb_stack
         }
     }
 
     pub fn dispatch(&self, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
-        let path = request.uri().path().trim_start_matches('/');
-        let mut segs = path.split('/');
-        let kind = segs.next().unwrap_or("");
-        let raw_id = segs.next().unwrap_or("");
-        let asset_id = raw_id.split('?').next().unwrap_or(raw_id);
-
-        if kind == "thumb" {
-            let is_heavy = self
-                .registry
-                .get_asset(asset_id)
-                .map(|a| {
-                    a.kind == AssetKind::Video
-                        || matches!(a.kind, AssetKind::HifOnly | AssetKind::PairedRawHif)
-                })
-                .unwrap_or(false);
-
-            let target = if is_heavy {
-                &self.video_thumb_stack
+        let epoch = self.registry.epoch();
+        if request
+            .uri()
+            .path()
+            .trim_start_matches('/')
+            .starts_with("thumb/")
+        {
+            let background = request
+                .uri()
+                .query()
+                .is_some_and(|query| query.split('&').any(|field| field == "background=1"));
+            let target = if background {
+                &self.background_thumb_stack
             } else {
-                &self.photo_thumb_stack
+                self.visible_queue(request.uri().path())
             };
-
-            let (lock, cvar) = &**target;
-            let mut guard = lock.lock().unwrap();
-            guard.push(ProtocolJob { request, responder });
-            cvar.notify_one();
+            let priority = if background {
+                Priority::Background
+            } else {
+                Priority::Visible
+            };
+            let control = Arc::new(ThumbControl {
+                cancelled: AtomicBool::new(false),
+                priority: PrioritySignal::new(priority),
+            });
+            let job = ProtocolJob {
+                request,
+                responder,
+                epoch,
+                control,
+            };
+            if let Some(ticket) = job.ticket() {
+                self.tickets
+                    .lock()
+                    .unwrap()
+                    .insert(ticket.to_owned(), job.control.clone());
+            }
+            target.0.lock().unwrap().push(job);
+            target.1.notify_one();
             return;
         }
-
-        // High-priority interactive requests (loupe preview, 100% full RAW, video playback Range)
-        let reg = Arc::clone(&self.registry);
+        let registry = self.registry.clone();
         self.interactive.spawn(move || {
-            let response = handle_protocol_request(reg, request);
-            responder.respond(response);
+            let cancelled = || registry.epoch() != epoch;
+            let io = IoRequest::new(Priority::Interactive, &cancelled);
+            responder.respond(handle_protocol_request(&registry, epoch, request, &io));
         });
     }
 }
 
 /// Handles `photoview://localhost/{tier}/{asset_id}` asynchronously on a background worker thread.
 /// Supports `thumb`, `preview`, `full`, and `video` (with HTTP 206 Partial Content Range streaming).
-pub fn handle_protocol_request(
-    registry: Arc<MediaRegistry>,
+fn handle_protocol_request(
+    registry: &MediaRegistry,
+    epoch: u64,
     request: Request<Vec<u8>>,
+    io: &IoRequest<'_>,
 ) -> Response<Vec<u8>> {
+    if io.check().is_err() {
+        return error_response(StatusCode::GONE, "Request cancelled");
+    }
     let path = request.uri().path().trim_start_matches('/');
     let mut segments = path.split('/');
     let kind = segments.next().unwrap_or("");
     let raw_id = segments.next().unwrap_or("");
     let asset_id = raw_id.split('?').next().unwrap_or(raw_id);
 
-    let asset = match registry.get_asset(asset_id) {
+    let asset = match registry.get_visible_asset(asset_id, epoch) {
         Some(a) => a,
         None => return error_response(StatusCode::NOT_FOUND, "Asset not found"),
     };
@@ -231,7 +373,7 @@ pub fn handle_protocol_request(
             .get("range")
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
-        return serve_video_range(Path::new(vp), range_header.as_deref());
+        return serve_video_range(Path::new(vp), range_header.as_deref(), io);
     }
 
     let tier = match kind {
@@ -241,7 +383,7 @@ pub fn handle_protocol_request(
         _ => return error_response(StatusCode::BAD_REQUEST, "Unknown media tier"),
     };
 
-    match registry.cache.get_or_generate(&asset, tier) {
+    match registry.cache.generate(&asset, tier, io) {
         Ok((bytes, is_true_full)) => Response::builder()
             .status(StatusCode::OK)
             .header("Content-Type", "image/jpeg")
@@ -256,17 +398,27 @@ pub fn handle_protocol_request(
             .unwrap_or_else(|_| {
                 error_response(StatusCode::INTERNAL_SERVER_ERROR, "Response build error")
             }),
+        Err(_) if io.check().is_err() => error_response(StatusCode::GONE, "Request cancelled"),
         Err(err) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &err),
     }
 }
 
-fn serve_video_range(path: &Path, range_header: Option<&str>) -> Response<Vec<u8>> {
-    let mut file = match File::open(path) {
+fn serve_video_range(
+    path: &Path,
+    range_header: Option<&str>,
+    io: &IoRequest<'_>,
+) -> Response<Vec<u8>> {
+    let permit = match io.acquire(path) {
+        Ok(permit) => permit,
+        Err(_) => return error_response(StatusCode::GONE, "Video request cancelled"),
+    };
+    let file = match File::open(path) {
         Ok(f) => f,
         Err(e) => return error_response(StatusCode::NOT_FOUND, &e.to_string()),
     };
-    let file_len = match file.metadata() {
-        Ok(m) => m.len(),
+    let mut file = permit.meter(file);
+    let file_len = match file.len() {
+        Ok(len) => len,
         Err(e) => return error_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     };
 
@@ -292,8 +444,12 @@ fn serve_video_range(path: &Path, range_header: Option<&str>) -> Response<Vec<u8
             let req_e = parts
                 .next()
                 .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or_else(|| (s + MAX_CHUNK - 1).min(file_len.saturating_sub(1)));
-            let e = req_e.min(s + MAX_CHUNK - 1).min(file_len.saturating_sub(1));
+                .unwrap_or_else(|| {
+                    (s.saturating_add(MAX_CHUNK - 1)).min(file_len.saturating_sub(1))
+                });
+            let e = req_e
+                .min(s.saturating_add(MAX_CHUNK - 1))
+                .min(file_len.saturating_sub(1));
             (s, e, true)
         } else {
             (0, (MAX_CHUNK - 1).min(file_len.saturating_sub(1)), true)
@@ -323,6 +479,8 @@ fn serve_video_range(path: &Path, range_header: Option<&str>) -> Response<Vec<u8
         );
     }
 
+    drop(file);
+    drop(permit);
     let mut builder = Response::builder()
         .status(if is_partial {
             StatusCode::PARTIAL_CONTENT

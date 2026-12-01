@@ -56,6 +56,7 @@ export const ExportModal: React.FC = () => {
   const [includeVideos, setIncludeVideos] = useState(true);
   const [videosInSubfolder, setVideosInSubfolder] = useState(true);
   const [includeSidecarXml, setIncludeSidecarXml] = useState(false);
+  const [includeXmpSidecar, setIncludeXmpSidecar] = useState(true);
   const [filenamePrefix, setFilenamePrefix] = useState("");
   const [moveOriginals, setMoveOriginals] = useState(false);
   const [jpegQuality, setJpegQuality] = useState(
@@ -155,6 +156,7 @@ export const ExportModal: React.FC = () => {
         includeVideos,
         videosInSubfolder,
         includeSidecarXml,
+        includeXmpSidecar,
         filenamePrefix,
         moveOriginals,
         jpegQuality,
@@ -441,6 +443,16 @@ export const ExportModal: React.FC = () => {
                 className="accent-amber-500"
               />
               保留索尼视频伴随 XML 元数据
+            </label>
+            <label className="flex items-center gap-2 text-zinc-300 cursor-pointer col-span-2">
+              <input
+                type="checkbox"
+                checked={includeXmpSidecar}
+                disabled={running}
+                onChange={(e) => setIncludeXmpSidecar(e.target.checked)}
+                className="accent-amber-500"
+              />
+              伴随生成 .xmp 元数据（Lightroom / Bridge 可直接读取星级与筛选标记）
             </label>
           </div>
 

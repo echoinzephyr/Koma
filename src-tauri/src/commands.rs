@@ -5,14 +5,20 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, State};
 
-use crate::cache::ImageTier;
+use crate::cache::{encode_jpeg, resize_max_edge, ImageTier};
+use crate::creative::{
+    build_creative_media_asset, creative_mode_key, decode_base64, execute_creative_pipeline,
+    generate_creative_preview, save_creative_jpeg_to_disk,
+};
 use crate::db::{AssetChange, Database};
 use crate::drives::list_drives;
 use crate::exporter::run_batch_export;
 use crate::hif_video::{probe_ffmpeg_status, set_custom_ffmpeg_path};
+use crate::io_scheduler::{scheduler, Priority, Request};
 use crate::models::{
-    AppSettings, CacheStats, DetectedEditor, DriveInfo, EditRecipe, ExportConfig, ExportSummary,
-    FfmpegStatus, PickFlag, ScanResult,
+    AppSettings, CacheStats, CreativePreviewResult, CreativeRequest, CreativeSaveResult,
+    DetectedEditor, EditRecipe, ExportConfig, ExportSummary, FfmpegStatus, MediaAsset, PickFlag,
+    ScanResult,
 };
 use crate::os_transfer::{
     copy_files_to_clipboard, resolve_transfer_paths, start_native_drag_out, TransferFormat,
@@ -31,8 +37,13 @@ pub struct AppState {
 }
 
 #[tauri::command]
-pub fn get_drives() -> Vec<DriveInfo> {
-    list_drives()
+pub fn get_drives(app: AppHandle) -> crate::drives::DriveRound {
+    list_drives(app)
+}
+
+#[tauri::command]
+pub fn get_io_metrics() -> std::collections::HashMap<String, crate::io_scheduler::VolumeMetrics> {
+    scheduler().metrics()
 }
 
 #[tauri::command]
@@ -40,20 +51,28 @@ pub async fn scan_folder(
     path: String,
     first_page: Option<tauri::ipc::JavaScriptChannelId>,
     webview: tauri::Webview,
+    protocol: State<'_, Arc<crate::protocol::ProtocolScheduler>>,
     state: State<'_, AppState>,
 ) -> Result<ScanResult, String> {
     let first_page = first_page.map(|id| id.channel_on(webview));
     let db = state.db.clone();
     let registry = state.registry.clone();
     let ticket = {
-        let mut epoch = registry.scan_epoch.lock().map_err(|e| e.to_string())?;
-        *epoch += 1;
-        *epoch
+        let _publication = registry
+            .scan_publication
+            .lock()
+            .map_err(|e| e.to_string())?;
+        let epoch = registry.scan_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        protocol.cancel_for_folder_switch();
+        epoch
     };
     let result = tokio::task::spawn_blocking(move || {
         let publish = |rows: &[crate::models::MediaAsset]| -> Result<(), String> {
-            let epoch = registry.scan_epoch.lock().map_err(|e| e.to_string())?;
-            if *epoch != ticket {
+            let _publication = registry
+                .scan_publication
+                .lock()
+                .map_err(|e| e.to_string())?;
+            if registry.epoch() != ticket {
                 return Err("已切换目录".into());
             }
             registry.replace_assets(rows);
@@ -68,9 +87,13 @@ pub async fn scan_folder(
             first_page
                 .as_ref()
                 .map(|_| &publish as &dyn Fn(&[_]) -> Result<(), String>),
+            &|| registry.epoch() != ticket,
         )?;
-        let epoch = registry.scan_epoch.lock().map_err(|e| e.to_string())?;
-        if *epoch != ticket {
+        let _publication = registry
+            .scan_publication
+            .lock()
+            .map_err(|e| e.to_string())?;
+        if registry.epoch() != ticket {
             return Err("已切换目录".into());
         }
         let _edits = registry.edits.lock().map_err(|e| e.to_string())?;
@@ -87,14 +110,26 @@ pub async fn scan_folder(
                 }
                 map.insert(row.id.clone(), row.clone());
             }
+            registry.published_epoch.store(ticket, Ordering::Release);
         } else {
             registry.replace_assets(&res.assets)
         }
+        // Hydrate persisted creative outputs associated with this folder/card into the registry
+        if let Ok(records) = db.list_creative_outputs(Some(&res.root_path)) {
+            let mut creative_assets = Vec::new();
+            for rec in &records {
+                if let Some(asset) = build_creative_media_asset(rec, None, &db) {
+                    registry.insert_asset(asset.clone());
+                    creative_assets.push(asset);
+                }
+            }
+            res.creative_assets = creative_assets;
+        }
+        let _ = db.push_recent_folder(&res.root_path);
         Ok::<_, String>(res)
     })
     .await
     .map_err(|e| e.to_string())??;
-    let _ = state.db.push_recent_folder(&result.root_path);
     Ok(result)
 }
 
@@ -104,16 +139,29 @@ pub async fn video_details(
     state: State<'_, AppState>,
 ) -> Result<Vec<(String, String, crate::models::ExifSummary)>, String> {
     let registry = state.registry.clone();
+    let epoch = registry.epoch();
     tokio::task::spawn_blocking(move || {
+        let cancelled = || registry.epoch() != epoch;
+        let io = Request::new(Priority::Background, &cancelled);
         let mut details = Vec::new();
         for id in ids {
-            let Some(a) = registry.get_asset(&id) else {
+            if cancelled() {
+                break;
+            }
+            let Some(a) = registry.get_visible_asset(&id, epoch) else {
                 continue;
             };
             let Some(path) = a.video_path.as_deref() else {
                 continue;
             };
-            if let Some(v) = crate::hif_video::probe_video_metadata(Path::new(path)) {
+            if let Some(v) = crate::hif_video::probe_video_metadata(Path::new(path), &io) {
+                let _publication = registry
+                    .scan_publication
+                    .lock()
+                    .map_err(|e| e.to_string())?;
+                if cancelled() {
+                    break;
+                }
                 let mut map = registry.assets.write().map_err(|e| e.to_string())?;
                 if let Some(row) = map.get_mut(&id).filter(|r| r.fingerprint == a.fingerprint) {
                     row.exif.width = v.width;
@@ -137,6 +185,14 @@ pub fn cancel_queued_thumbs(
     scheduler: State<'_, Arc<crate::protocol::ProtocolScheduler>>,
 ) {
     scheduler.cancel_queued_thumbs(tickets)
+}
+
+#[tauri::command]
+pub fn promote_queued_thumbs(
+    tickets: std::collections::HashSet<String>,
+    scheduler: State<'_, Arc<crate::protocol::ProtocolScheduler>>,
+) {
+    scheduler.promote_queued_thumbs(tickets)
 }
 
 #[tauri::command]
@@ -263,6 +319,7 @@ pub async fn start_batch_export(
 #[tauri::command]
 pub fn cancel_batch_export(state: State<'_, AppState>) {
     state.export_cancel.store(true, Ordering::Relaxed);
+    scheduler().wake_all();
 }
 
 #[tauri::command]
@@ -418,8 +475,15 @@ pub fn enforce_cache_limit(state: State<'_, AppState>) -> Result<(u64, u64, Cach
 }
 
 #[tauri::command]
-pub fn check_ffmpeg_status(custom_path: Option<String>) -> FfmpegStatus {
-    probe_ffmpeg_status(custom_path.as_deref())
+pub async fn check_ffmpeg_status(
+    custom_path: Option<String>,
+    force_refresh: Option<bool>,
+) -> Result<FfmpegStatus, String> {
+    tokio::task::spawn_blocking(move || {
+        probe_ffmpeg_status(custom_path.as_deref(), force_refresh.unwrap_or(true))
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -581,4 +645,188 @@ pub async fn start_drag_assets(
     let count = resolved.len();
     start_native_drag_out(&window, resolved, icon_bytes)?;
     Ok(count)
+}
+
+#[tauri::command]
+pub fn get_creative_output_dir(state: State<'_, AppState>) -> Result<String, String> {
+    let settings = state.db.get_settings()?;
+    let dir = state.paths.resolve_creative_output_dir(&settings, None)?;
+    Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn preview_creative(
+    req: CreativeRequest,
+    state: State<'_, AppState>,
+) -> Result<CreativePreviewResult, String> {
+    let assets = {
+        let map = state.registry.assets.read().map_err(|e| e.to_string())?;
+        req.asset_ids
+            .iter()
+            .filter_map(|id| map.get(id).cloned())
+            .collect::<Vec<_>>()
+    };
+    if assets.is_empty() {
+        return Err("没有找到参与合成的源照片".into());
+    }
+    let cache = Arc::clone(&state.registry.cache);
+    tokio::task::spawn_blocking(move || generate_creative_preview(&req, &assets, &cache))
+        .await
+        .map_err(|e| format!("预览合成任务异常: {e}"))?
+}
+
+#[tauri::command]
+pub async fn render_and_save_creative(
+    req: CreativeRequest,
+    copy_to_clipboard: bool,
+    state: State<'_, AppState>,
+) -> Result<CreativeSaveResult, String> {
+    let assets = {
+        let map = state.registry.assets.read().map_err(|e| e.to_string())?;
+        req.asset_ids
+            .iter()
+            .filter_map(|id| map.get(id).cloned())
+            .collect::<Vec<_>>()
+    };
+    if assets.is_empty() {
+        return Err("没有找到参与合成的源照片".into());
+    }
+    let settings = state.db.get_settings()?;
+    let paths_cfg = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    let registry = Arc::clone(&state.registry);
+
+    tokio::task::spawn_blocking(move || {
+        let start = std::time::Instant::now();
+        let output_dir = paths_cfg
+            .resolve_creative_output_dir(&settings, req.output_dir_override.as_deref())?;
+        let (rgb, _shifts) = execute_creative_pipeline(&req, &assets, &registry.cache, None)?;
+        let dyn_img = image::DynamicImage::ImageRgb8(rgb);
+        let final_img = match req.max_long_edge {
+            Some(edge) if edge >= 640 => resize_max_edge(&dyn_img, edge),
+            _ => dyn_img,
+        };
+        let quality = req.jpeg_quality.clamp(75, 100);
+        let jpeg_bytes = encode_jpeg(&final_img, quality)?;
+
+        let mode_key = creative_mode_key(&req.tool, &req.blend_mode);
+        let stems: Vec<String> = assets.iter().map(|a| a.stem.clone()).collect();
+        let (asset, dst_path) = save_creative_jpeg_to_disk(
+            jpeg_bytes,
+            assets.first(),
+            &output_dir,
+            &mode_key,
+            &req.source_root,
+            &stems,
+            &db,
+        )?;
+        registry.insert_asset(asset.clone());
+
+        let mut copied = false;
+        if copy_to_clipboard {
+            copy_files_to_clipboard(std::slice::from_ref(&dst_path))?;
+            copied = true;
+        }
+
+        Ok(CreativeSaveResult {
+            asset,
+            output_path: dst_path.to_string_lossy().to_string(),
+            output_dir: output_dir.to_string_lossy().to_string(),
+            copied_to_clipboard: copied,
+            elapsed_ms: start.elapsed().as_millis() as u64,
+        })
+    })
+    .await
+    .map_err(|e| format!("创意渲染保存失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn save_rendered_creative_jpeg(
+    jpeg_base64: String,
+    primary_asset_id: Option<String>,
+    mode_key: String,
+    source_root: String,
+    source_stems: Vec<String>,
+    output_dir_override: Option<String>,
+    copy_to_clipboard: bool,
+    state: State<'_, AppState>,
+) -> Result<CreativeSaveResult, String> {
+    let primary_asset = primary_asset_id.and_then(|id| state.registry.get_asset(&id));
+    let settings = state.db.get_settings()?;
+    let paths_cfg = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    let registry = Arc::clone(&state.registry);
+
+    tokio::task::spawn_blocking(move || {
+        let start = std::time::Instant::now();
+        let output_dir =
+            paths_cfg.resolve_creative_output_dir(&settings, output_dir_override.as_deref())?;
+        let raw_b64 = jpeg_base64
+            .split_once(',')
+            .map(|(_, b)| b)
+            .unwrap_or(&jpeg_base64);
+        let jpeg_bytes = decode_base64(raw_b64)?;
+
+        let (asset, dst_path) = save_creative_jpeg_to_disk(
+            jpeg_bytes,
+            primary_asset.as_ref(),
+            &output_dir,
+            &mode_key,
+            &source_root,
+            &source_stems,
+            &db,
+        )?;
+        registry.insert_asset(asset.clone());
+
+        let mut copied = false;
+        if copy_to_clipboard {
+            copy_files_to_clipboard(std::slice::from_ref(&dst_path))?;
+            copied = true;
+        }
+
+        Ok(CreativeSaveResult {
+            asset,
+            output_path: dst_path.to_string_lossy().to_string(),
+            output_dir: output_dir.to_string_lossy().to_string(),
+            copied_to_clipboard: copied,
+            elapsed_ms: start.elapsed().as_millis() as u64,
+        })
+    })
+    .await
+    .map_err(|e| format!("保存创意作品失败: {e}"))?
+}
+
+#[tauri::command]
+pub fn list_creative_assets(
+    source_root: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<MediaAsset>, String> {
+    let records = state.db.list_creative_outputs(source_root.as_deref())?;
+    let mut out = Vec::new();
+    for rec in &records {
+        if let Some(asset) = build_creative_media_asset(rec, None, &state.db) {
+            state.registry.insert_asset(asset.clone());
+            out.push(asset);
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn delete_creative_asset(
+    asset_id: String,
+    delete_file: bool,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let removed_path = state.db.delete_creative_output(&asset_id)?;
+    state.registry.remove_asset(&asset_id);
+    if delete_file {
+        if let Some(p) = removed_path {
+            let path = Path::new(&p);
+            if path.is_file() {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    Ok(true)
 }

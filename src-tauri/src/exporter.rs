@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -8,10 +9,13 @@ use rayon::prelude::*;
 
 use crate::db::Database;
 use crate::editor_export::render_adjusted_jpeg;
+use crate::io_scheduler::{Priority, Request};
+use crate::jpeg_meta::sync_open_file_mtime;
 use crate::models::{
     AssetKind, ConflictPolicy, ExportConfig, ExportMode, ExportProgress, ExportSummary,
     FolderOrganization, MediaAsset,
 };
+use crate::xmp::{asset_has_xmp_metadata, write_xmp_sidecar};
 
 pub fn run_batch_export<F>(
     assets: Vec<MediaAsset>,
@@ -79,66 +83,76 @@ where
     let bytes_written = AtomicU64::new(0);
     let errors: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-    filtered.par_iter().for_each(|asset| {
-        if cancel_flag.load(Ordering::Relaxed) {
-            return;
-        }
+    static EXPORT_POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    let pool = EXPORT_POOL.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8)))
+            .thread_name(|index| format!("export-{index}"))
+            .build()
+            .expect("export pool")
+    });
+    pool.install(|| {
+        filtered.par_iter().for_each(|asset| {
+            if cancel_flag.load(Ordering::Relaxed) {
+                return;
+            }
 
-        if config.skip_previously_exported && asset.exported_before {
-            let s = skipped.fetch_add(1, Ordering::Relaxed) + 1;
+            if config.skip_previously_exported && asset.exported_before {
+                let s = skipped.fetch_add(1, Ordering::Relaxed) + 1;
+                let c = completed.fetch_add(1, Ordering::Relaxed) + 1;
+                on_progress(ExportProgress {
+                    completed: c,
+                    total,
+                    skipped: s,
+                    failed: failed.load(Ordering::Relaxed),
+                    current_file: format!("跳过已导出: {}", asset.stem),
+                    bytes_written: bytes_written.load(Ordering::Relaxed),
+                    done: false,
+                    cancelled: false,
+                });
+                return;
+            }
+
+            match export_single_asset(
+                asset,
+                &target_root,
+                config,
+                db,
+                &committed_moves,
+                &originals,
+                &cancel_flag,
+            ) {
+                Ok((files_cnt, written)) => {
+                    if files_cnt == 0 {
+                        skipped.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        exported_assets.fetch_add(1, Ordering::Relaxed);
+                        exported_files.fetch_add(files_cnt, Ordering::Relaxed);
+                        bytes_written.fetch_add(written, Ordering::Relaxed);
+                    }
+                }
+                Err(err) => {
+                    failed.fetch_add(1, Ordering::Relaxed);
+                    if let Ok(mut list) = errors.lock() {
+                        if list.len() < 50 {
+                            list.push(format!("{}: {err}", asset.stem));
+                        }
+                    }
+                }
+            }
+
             let c = completed.fetch_add(1, Ordering::Relaxed) + 1;
             on_progress(ExportProgress {
                 completed: c,
                 total,
-                skipped: s,
+                skipped: skipped.load(Ordering::Relaxed),
                 failed: failed.load(Ordering::Relaxed),
-                current_file: format!("跳过已导出: {}", asset.stem),
+                current_file: asset.stem.clone(),
                 bytes_written: bytes_written.load(Ordering::Relaxed),
                 done: false,
-                cancelled: false,
+                cancelled: cancel_flag.load(Ordering::Relaxed),
             });
-            return;
-        }
-
-        match export_single_asset(
-            asset,
-            &target_root,
-            config,
-            db,
-            &committed_moves,
-            &originals,
-            &cancel_flag,
-        ) {
-            Ok((files_cnt, written)) => {
-                if files_cnt == 0 {
-                    skipped.fetch_add(1, Ordering::Relaxed);
-                } else {
-                    exported_assets.fetch_add(1, Ordering::Relaxed);
-                    exported_files.fetch_add(files_cnt, Ordering::Relaxed);
-                    bytes_written.fetch_add(written, Ordering::Relaxed);
-                }
-            }
-            Err(err) => {
-                failed.fetch_add(1, Ordering::Relaxed);
-                if let Ok(mut list) = errors.lock() {
-                    if list.len() < 50 {
-                        list.push(format!("{}: {err}", asset.stem));
-                    }
-                }
-            }
-        }
-
-        let c = completed.fetch_add(1, Ordering::Relaxed) + 1;
-        on_progress(ExportProgress {
-            completed: c,
-            total,
-            skipped: skipped.load(Ordering::Relaxed),
-            failed: failed.load(Ordering::Relaxed),
-            current_file: asset.stem.clone(),
-            bytes_written: bytes_written.load(Ordering::Relaxed),
-            done: false,
-            cancelled: cancel_flag.load(Ordering::Relaxed),
-        });
+        })
     });
 
     let was_cancelled = cancel_flag.load(Ordering::Relaxed);
@@ -177,6 +191,8 @@ fn export_single_asset(
     originals: &std::collections::HashSet<String>,
     cancel: &AtomicBool,
 ) -> Result<(usize, u64), String> {
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    let io = Request::new(Priority::Background, &cancelled);
     let mut dest_dir = match config.organization {
         FolderOrganization::Flat => target_root.to_path_buf(),
         FolderOrganization::ByDateYmd => target_root.join(&asset.date_group),
@@ -246,8 +262,11 @@ fn export_single_asset(
     let mut pending = Vec::with_capacity(expected);
     for src in copy_paths {
         let source = Path::new(src);
-        if config.move_originals && !local_move_allowed(source)? {
-            return Err("存储卡或非本地原片仅支持复制".into());
+        if config.move_originals {
+            let _permit = io.acquire(source).map_err(err)?;
+            if !local_move_allowed(source)? {
+                return Err("存储卡或非本地原片仅支持复制".into());
+            }
         }
         let name = source
             .file_name()
@@ -258,18 +277,12 @@ fn export_single_asset(
             continue;
         }
         let mut tmp = tempfile::NamedTempFile::new_in(&dest_dir).map_err(err)?;
-        use std::io::{Read, Write};
-        let mut reader = fs::File::open(source).map_err(err)?;
-        let mut buf = vec![0; 1024 * 1024];
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                return Ok((0, 0));
+        match read_export_chunks(source, &io, |bytes| tmp.write_all(bytes)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::Interrupted && cancelled() => {
+                return Ok((0, 0))
             }
-            let n = reader.read(&mut buf).map_err(err)?;
-            if n == 0 {
-                break;
-            }
-            tmp.write_all(&buf[..n]).map_err(err)?;
+            Err(error) => return Err(err(error)),
         }
         pending.push((tmp, candidate, Some(source)));
     }
@@ -281,6 +294,7 @@ fn export_single_asset(
                 asset.edit_recipe.as_ref(),
                 config.jpeg_quality,
                 config.max_long_edge,
+                &io,
             )?;
             let mut tmp = tempfile::NamedTempFile::new_in(&dest_dir).map_err(err)?;
             std::io::Write::write_all(tmp.as_file_mut(), &data).map_err(err)?;
@@ -343,6 +357,16 @@ fn export_single_asset(
             };
             match result {
                 Ok(file) => {
+                    let src_for_time = source.or_else(|| {
+                        asset
+                            .jpg_path
+                            .as_deref()
+                            .or(asset.raw_path.as_deref())
+                            .or(asset.hif_path.as_deref())
+                            .or(asset.video_path.as_deref())
+                            .map(Path::new)
+                    });
+                    sync_open_file_mtime(&file, src_for_time, &asset.captured_at);
                     if let Some(set) = protected.as_mut() {
                         set.insert(dst.to_string_lossy().to_lowercase());
                     }
@@ -369,7 +393,7 @@ fn export_single_asset(
     if config.move_originals {
         for (source, dst) in &committed {
             if let Some(p) = source {
-                if digest(p)? != digest(dst)? {
+                if digest(p, &io)? != digest(dst, &io)? {
                     return Err("校验失败，保留原片".into());
                 }
             }
@@ -394,17 +418,77 @@ fn export_single_asset(
             }
         }
     }
-    Ok((committed.len(), bytes))
+    let mut exported_file_count = committed.len();
+    if config.include_xmp_sidecar
+        && !committed.is_empty()
+        && asset.kind != AssetKind::Video
+        && asset_has_xmp_metadata(asset)
+    {
+        // Place `.xmp` right alongside the first exported photo with matching stem
+        if let Some((_, first_dst)) = committed.first() {
+            let xmp_dst = first_dst.with_extension("xmp");
+            if let Ok(xmp_bytes) = write_xmp_sidecar(&xmp_dst, asset) {
+                bytes += xmp_bytes;
+                exported_file_count += 1;
+            }
+        }
+    }
+    Ok((exported_file_count, bytes))
 }
 fn err(e: std::io::Error) -> String {
     e.to_string()
 }
-fn digest(p: &Path) -> Result<blake3::Hash, String> {
-    let mut h = blake3::Hasher::new();
-    h.update_reader(fs::File::open(p).map_err(err)?)
-        .map_err(err)?;
-    Ok(h.finalize())
+const EXPORT_CHUNK: usize = 4 * 1024 * 1024;
+
+/// Keeps the source handle and offset across yields. The sink can block without
+/// retaining a slot on the source drive.
+fn read_export_chunks(
+    path: &Path,
+    request: &Request<'_>,
+    mut consume: impl FnMut(&[u8]) -> io::Result<()>,
+) -> io::Result<()> {
+    let _turn = request.begin_export(path)?;
+    let mut permit = request.acquire(path)?;
+    let mut reader = permit.meter(fs::File::open(path)?);
+    let mut buffer = vec![0; EXPORT_CHUNK];
+
+    loop {
+        let mut filled = 0;
+        let mut eof = false;
+        while filled < buffer.len() {
+            request.check()?;
+            let read = reader.read(&mut buffer[filled..])?;
+            if read == 0 {
+                eof = true;
+                break;
+            }
+            filled += read;
+        }
+        reader.flush_metrics();
+        if !eof {
+            permit.count_export_yield();
+        }
+        drop(permit);
+        if filled > 0 {
+            consume(&buffer[..filled])?;
+        }
+        if eof {
+            return Ok(());
+        }
+        permit = request.acquire(path)?;
+    }
 }
+
+fn digest(path: &Path, request: &Request<'_>) -> Result<blake3::Hash, String> {
+    let mut hash = blake3::Hasher::new();
+    read_export_chunks(path, request, |bytes| {
+        hash.update(bytes);
+        Ok(())
+    })
+    .map_err(err)?;
+    Ok(hash.finalize())
+}
+
 fn local_move_allowed(p: &Path) -> Result<bool, String> {
     let p = p.canonicalize().map_err(err)?;
     if p.ancestors().any(|a| {
@@ -459,6 +543,36 @@ mod tests {
     use crate::models::{ExifSummary, PickFlag};
 
     #[test]
+    fn chunked_copy_stops_before_next_read_and_preserves_checksum() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("original");
+        let bytes = vec![0x7b; EXPORT_CHUNK + 1024];
+        fs::write(&source, &bytes).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let request = Request::new(Priority::Background, &|| false);
+        let mut copied = Vec::new();
+        read_export_chunks(&source, &request, |part| {
+            copied.extend_from_slice(part);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(copied, bytes);
+        assert_eq!(digest(&source, &request).unwrap(), blake3::hash(&bytes));
+
+        let check = || cancelled.load(Ordering::Relaxed);
+        let request = Request::new(Priority::Background, &check);
+        let mut received = 0;
+        let outcome = read_export_chunks(&source, &request, |part| {
+            received += part.len();
+            cancelled.store(true, Ordering::Relaxed);
+            Ok(())
+        });
+        assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(received, EXPORT_CHUNK);
+        assert_eq!(fs::read(source).unwrap(), bytes);
+    }
+
+    #[test]
     fn batch_exports_by_date_and_skips_duplicates() {
         let root = std::env::temp_dir().join(format!(
             "photoview_export_test_{}",
@@ -495,6 +609,8 @@ mod tests {
             rating: 5,
             edit_recipe: None,
             exported_before: false,
+            is_creative: false,
+            creative_mode: None,
         };
 
         let cfg = ExportConfig {
@@ -507,6 +623,7 @@ mod tests {
             include_videos: true,
             videos_in_subfolder: true,
             include_sidecar_xml: false,
+            include_xmp_sidecar: false,
             filename_prefix: "SONY_".into(),
             move_originals: false,
             jpeg_quality: 92,

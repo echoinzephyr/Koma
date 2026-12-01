@@ -165,6 +165,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
     useShallow((s) => ({
       activeAssetId: s.activeAssetId,
       assets: s.assets,
+      creativeAssets: s.creativeAssets,
       copiedRecipe: s.copiedRecipe,
       copyActiveRecipe: s.copyActiveRecipe,
       pasteRecipeToSelection: s.pasteRecipeToSelection,
@@ -186,7 +187,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
     store.viewMode !== "grid" || store.selectedIds.length > 0;
   const asset =
     hasSelection && store.activeAssetId
-      ? store.assets.find((a) => a.id === store.activeAssetId)
+      ? (store.assets.find((a) => a.id === store.activeAssetId) ??
+        store.creativeAssets.find((a) => a.id === store.activeAssetId))
       : undefined;
 
   const isOpen = store.rightPanelOpen;

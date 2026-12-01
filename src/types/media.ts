@@ -93,6 +93,8 @@ export interface MediaAsset {
   rating: number;
   editRecipe?: EditRecipe | null;
   exportedBefore: boolean;
+  isCreative?: boolean;
+  creativeMode?: string | null;
 }
 
 export interface DateBucket {
@@ -116,6 +118,7 @@ export interface ScanResult {
   rootPath: string;
   isSonyCard: boolean;
   assets: MediaAsset[];
+  creativeAssets?: MediaAsset[];
   dateBuckets: DateBucket[];
   stats: ScanStats;
   ffmpegAvailable: boolean;
@@ -124,6 +127,8 @@ export interface ScanResult {
 export interface DriveInfo {
   letter: string;
   mountPath: string;
+  probing?: boolean;
+  probeTimedOut?: boolean;
   label: string;
   driveType: string;
   isRemovable: boolean;
@@ -154,6 +159,7 @@ export interface ExportConfig {
   includeVideos: boolean;
   videosInSubfolder: boolean;
   includeSidecarXml: boolean;
+  includeXmpSidecar: boolean;
   filenamePrefix: string;
   moveOriginals: boolean;
   jpegQuality: number;
@@ -219,6 +225,7 @@ export interface AppSettings {
   shareJpegQuality: number;
   shareMaxLongEdge: number | null;
   defaultExportDir: string;
+  creativeOutputDir: string;
   defaultExportOrg: FolderOrganization;
   defaultSkipExported: boolean;
 
@@ -258,6 +265,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   shareJpegQuality: 92,
   shareMaxLongEdge: null,
   defaultExportDir: "",
+  creativeOutputDir: "",
   defaultExportOrg: "byDateYmd",
   defaultSkipExported: true,
 
@@ -300,7 +308,76 @@ export interface FfmpegStatus {
 }
 
 export type ViewMode = "grid" | "loupe" | "compare";
-export type FormatFilter = "all" | "paired" | "raw" | "jpg" | "video";
+export type FormatFilter = "all" | "paired" | "raw" | "jpg" | "video" | "creative";
+export type CreativeTool =
+  | "doubleExposure"
+  | "stack"
+  | "exifFrame"
+  | "hdr"
+  | "focusStack";
+export type DoubleExposureBlend =
+  | "average"
+  | "additive"
+  | "lighten"
+  | "darken"
+  | "screen";
+export type StackMode = "mean" | "max" | "median" | "min";
+
+export interface CreativeRequest {
+  tool: "doubleExposure" | "stack" | "hdr" | "focusStack";
+  assetIds: string[];
+  sourceRoot: string;
+  blendMode: string;
+  weight?: number;
+  offsetX?: number;
+  offsetY?: number;
+  scale?: number;
+  flipX?: boolean;
+  autoAlign?: boolean;
+  strength?: number;
+  jpegQuality?: number;
+  maxLongEdge?: number | null;
+  outputDirOverride?: string | null;
+}
+
+export interface CreativePreviewResult {
+  dataUrl: string;
+  width: number;
+  height: number;
+  elapsedMs: number;
+  alignedShifts: [number, number][];
+}
+
+export interface CreativeSaveResult {
+  asset: MediaAsset;
+  outputPath: string;
+  outputDir: string;
+  copiedToClipboard: boolean;
+  elapsedMs: number;
+}
+
+export function creativeModeLabel(mode?: string | null): string {
+  switch (mode) {
+    case "doubleExposure":
+      return "重曝";
+    case "stackMean":
+      return "慢门堆栈";
+    case "stackMax":
+      return "星轨叠加";
+    case "stackMedian":
+      return "去路人";
+    case "stackMin":
+      return "暗部堆栈";
+    case "hdrFusion":
+      return "HDR 融合";
+    case "focusStack":
+      return "景深合成";
+    case "exifFrame":
+      return "EXIF 相框";
+    default:
+      return "合成";
+  }
+}
 export type FlagFilter = "all" | "picked" | "unflagged" | "hideRejected" | "rejected";
 export type SortMode =
   | "timeDesc"

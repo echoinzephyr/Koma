@@ -17,6 +17,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Sparkles,
   Square,
   X,
 } from "lucide-react";
@@ -120,12 +121,29 @@ export const TitleBar: React.FC = () => {
         ref={menuRef}
         data-no-drag
       >
-        <div className="flex shrink-0 items-center gap-2">
-          <BrandIcon className="w-6 h-6" />
-          <span className="hidden text-xs font-semibold whitespace-nowrap min-[1200px]:inline">
-            Koma 拾帧
-          </span>
-        </div>
+        {store.rootPath ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSourceMenuOpen(false);
+              store.closeFolder();
+            }}
+            title="返回主页"
+            className="flex shrink-0 items-center gap-2 px-1.5 py-1 -ml-1.5 rounded-lg hover:bg-white/[0.06] text-zinc-100 transition active:scale-[0.98]"
+          >
+            <BrandIcon className="w-6 h-6" />
+            <span className="hidden text-xs font-semibold whitespace-nowrap min-[1200px]:inline">
+              Koma 拾帧
+            </span>
+          </button>
+        ) : (
+          <div className="flex shrink-0 items-center gap-2">
+            <BrandIcon className="w-6 h-6" />
+            <span className="hidden text-xs font-semibold whitespace-nowrap min-[1200px]:inline">
+              Koma 拾帧
+            </span>
+          </div>
+        )}
 
         <div className="relative">
           <button
@@ -208,6 +226,7 @@ export const TitleBar: React.FC = () => {
                           )}
                           <span className="text-xs font-medium text-zinc-100 truncate">
                             {d.label} ({d.letter})
+                            {d.probing ? " · 检测中…" : d.probeTimedOut ? " · 检测超时" : ""}
                           </span>
                         </div>
                         {d.isSonyCard && (
@@ -260,16 +279,28 @@ export const TitleBar: React.FC = () => {
                 </div>
               )}
 
-              <button
-                onClick={() => {
-                  setSourceMenuOpen(false);
-                  void store.browseAndOpenFolder();
-                }}
-                className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
-              >
-                <FolderOpen className="w-3.5 h-3.5" />
-                浏览本地文件夹 (Ctrl+O)
-              </button>
+              <div className="space-y-1.5">
+                <button
+                  onClick={() => {
+                    setSourceMenuOpen(false);
+                    void store.openCreativeLibraryFolder();
+                  }}
+                  className="w-full py-1.5 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/18 text-amber-300 border border-amber-500/25 font-medium text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  打开本地创意作品目录
+                </button>
+                <button
+                  onClick={() => {
+                    setSourceMenuOpen(false);
+                    void store.browseAndOpenFolder();
+                  }}
+                  className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  浏览本地文件夹 (Ctrl+O)
+                </button>
+              </div>
             </div>
           )}
         </div>

@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
+  Focus,
   Link2,
   Link2Off,
   Star,
+  Sun,
   X,
   ZoomIn,
   ZoomOut,
@@ -134,6 +136,32 @@ export const CompareView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => store.toggleFocusPeaking()}
+            title="实时峰值对焦轮廓 (A) — 快速看出哪张最锐"
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs transition ${
+              store.focusPeaking
+                ? "bg-[#D5ED65]/20 border-[#D5ED65]/50 text-[#D5ED65] font-medium"
+                : "bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Focus className="w-3.5 h-3.5" />
+            峰值对焦
+          </button>
+
+          <button
+            onClick={() => store.toggleShowClipping()}
+            title="过曝/死黑斑马纹提示 (H)"
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs transition ${
+              store.showClipping
+                ? "bg-rose-500/20 border-rose-500/45 text-rose-300 font-medium"
+                : "bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Sun className="w-3.5 h-3.5" />
+            过曝
+          </button>
+
           <button
             onClick={() => store.toggleCompareSync()}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition ${
@@ -305,6 +333,8 @@ export const CompareView: React.FC = () => {
                     src={mediaUrl(useFull ? "full" : "preview", asset.id)}
                     fallbackSrc={mediaUrl("preview", asset.id)}
                     recipe={asset.editRecipe}
+                    focusPeaking={store.focusPeaking}
+                    showClipping={store.showClipping}
                     className="max-w-full max-h-full"
                   />
                 </div>

@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use chrono::Utc;
 use rusqlite::{params, Connection};
 
-use crate::models::{AppSettings, EditRecipe, PickFlag};
+use crate::models::{AppSettings, CreativeOutputRecord, EditRecipe, PickFlag};
 
 #[derive(Debug, Clone)]
 pub struct PersistedAssetState {
@@ -58,6 +58,18 @@ impl Database {
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS creative_outputs (
+                id TEXT PRIMARY KEY,
+                output_path TEXT NOT NULL UNIQUE,
+                mode TEXT NOT NULL,
+                source_root TEXT NOT NULL,
+                source_stems TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_creative_outputs_root
+                ON creative_outputs(source_root);
             ",
         )
         .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
@@ -242,6 +254,110 @@ impl Database {
         self.save_settings(&defaults)?;
         Ok(defaults)
     }
+
+    pub fn insert_creative_output(&self, rec: &CreativeOutputRecord) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO creative_outputs (id, output_path, mode, source_root, source_stems, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(output_path) DO UPDATE SET
+               id = excluded.id,
+               mode = excluded.mode,
+               source_root = excluded.source_root,
+               source_stems = excluded.source_stems,
+               created_at = excluded.created_at",
+            params![
+                rec.id,
+                rec.output_path,
+                rec.mode,
+                rec.source_root,
+                rec.source_stems,
+                rec.created_at
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_creative_outputs(
+        &self,
+        source_root: Option<&str>,
+    ) -> Result<Vec<CreativeOutputRecord>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        if let Some(root) = source_root {
+            let norm = normalize_root_key(root);
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, output_path, mode, source_root, source_stems, created_at
+                     FROM creative_outputs
+                     ORDER BY created_at DESC",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok(CreativeOutputRecord {
+                        id: row.get(0)?,
+                        output_path: row.get(1)?,
+                        mode: row.get(2)?,
+                        source_root: row.get(3)?,
+                        source_stems: row.get(4)?,
+                        created_at: row.get(5)?,
+                    })
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows.flatten() {
+                if normalize_root_key(&row.source_root) == norm {
+                    out.push(row);
+                }
+            }
+        } else {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, output_path, mode, source_root, source_stems, created_at
+                     FROM creative_outputs
+                     ORDER BY created_at DESC",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok(CreativeOutputRecord {
+                        id: row.get(0)?,
+                        output_path: row.get(1)?,
+                        mode: row.get(2)?,
+                        source_root: row.get(3)?,
+                        source_stems: row.get(4)?,
+                        created_at: row.get(5)?,
+                    })
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows.flatten() {
+                out.push(row);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn delete_creative_output(&self, id: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let path: Option<String> = conn
+            .query_row(
+                "SELECT output_path FROM creative_outputs WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .ok();
+        conn.execute("DELETE FROM creative_outputs WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        Ok(path)
+    }
+}
+
+fn normalize_root_key(path: &str) -> String {
+    path.trim()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
 }
 
 #[cfg(test)]
@@ -260,6 +376,29 @@ mod tests {
         assert_eq!(parsed.default_sort_mode, "timeDesc");
         assert_eq!(parsed.loupe_wheel_action, "zoom");
         assert_eq!(parsed.share_jpeg_quality, 92);
+        assert_eq!(parsed.creative_output_dir, "");
+    }
+
+    #[test]
+    fn creative_outputs_sqlite_roundtrip() {
+        let root = tempfile::tempdir().unwrap();
+        let db = Database::open(&root.path().join("creative.sqlite")).unwrap();
+        let rec = CreativeOutputRecord {
+            id: "cr_1".into(),
+            output_path: "D:\\Creations\\Koma_重曝_1.jpg".into(),
+            mode: "doubleExposure".into(),
+            source_root: "E:\\".into(),
+            source_stems: "DSC00001, DSC00002".into(),
+            created_at: 1700000000,
+        };
+        db.insert_creative_output(&rec).unwrap();
+        let list = db.list_creative_outputs(Some("e:/")).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].mode, "doubleExposure");
+
+        let removed = db.delete_creative_output("cr_1").unwrap();
+        assert_eq!(removed.as_deref(), Some("D:\\Creations\\Koma_重曝_1.jpg"));
+        assert!(db.list_creative_outputs(None).unwrap().is_empty());
     }
 
     #[test]

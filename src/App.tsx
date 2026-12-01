@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { Loader2 } from "lucide-react";
+import { FolderOpen, Loader2 } from "lucide-react";
 import { CompareView } from "./components/CompareView";
+import { CreativeStudioModal } from "./components/CreativeStudioModal";
 import { ExportModal } from "./components/ExportModal";
 import { FilterStrip } from "./components/FilterStrip";
 import { LoupeView } from "./components/LoupeView";
@@ -19,6 +20,7 @@ export default function App() {
   const store = usePhotoStore();
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
   const [cropMode, setCropMode] = useState(false);
+  const [externalDragOver, setExternalDragOver] = useState(false);
 
   useShortcuts();
 
@@ -54,14 +56,29 @@ export default function App() {
   // Ignore self-drops triggered during internal drag-out and ignore single image files
   useEffect(() => {
     let unlisten: (() => void) | null = null;
+    const isSingleMediaFile = (path: string) =>
+      /\.(arw|jpg|jpeg|hif|heif|heic|mp4|mov|xml)$/i.test(path);
+
     void getCurrentWebview()
       .onDragDropEvent((event) => {
-        if (event.payload.type === "drop" && event.payload.paths.length > 0) {
-          const st = usePhotoStore.getState();
+        const st = usePhotoStore.getState();
+        if (event.payload.type === "enter") {
           if (st.internalDragActive) return;
           const first = event.payload.paths[0];
-          // Ignore if user dropped a media file rather than a folder
-          if (/\.(arw|jpg|jpeg|hif|heif|heic|mp4|mov|xml)$/i.test(first)) {
+          if (first && !isSingleMediaFile(first)) {
+            setExternalDragOver(true);
+          }
+          return;
+        }
+        if (event.payload.type === "leave") {
+          setExternalDragOver(false);
+          return;
+        }
+        if (event.payload.type === "drop") {
+          setExternalDragOver(false);
+          if (event.payload.paths.length === 0 || st.internalDragActive) return;
+          const first = event.payload.paths[0];
+          if (isSingleMediaFile(first)) {
             return;
           }
           void st.openFolder(first);
@@ -90,7 +107,7 @@ export default function App() {
             className="pv-view-in flex-1 flex min-w-0 min-h-0 overflow-hidden"
           >
             {!hasFolder ? (
-              <WelcomeView />
+              <WelcomeView isDragOver={externalDragOver} />
             ) : store.viewMode === "grid" ? (
               <PhotoGrid />
             ) : store.viewMode === "loupe" ? (
@@ -99,6 +116,21 @@ export default function App() {
               <CompareView />
             )}
           </div>
+
+          {/* External folder drag-over indicator when browsing an active folder */}
+          {hasFolder && externalDragOver && (
+            <div className="pv-backdrop-in pointer-events-none absolute inset-3 z-40 rounded-2xl border-2 border-dashed border-amber-400/80 bg-[#0f1118]/80 backdrop-blur-md flex flex-col items-center justify-center gap-2.5 shadow-2xl">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
+                <FolderOpen className="w-6 h-6" />
+              </div>
+              <div className="text-sm font-semibold text-zinc-100">
+                松开鼠标以切换照片目录
+              </div>
+              <div className="text-xs text-zinc-400">
+                将自动扫描并合并 ARW + JPG / HIF
+              </div>
+            </div>
+          )}
 
           {/* Scanning overlay */}
           {store.scanning && (
@@ -121,6 +153,7 @@ export default function App() {
       </div>
 
       {/* Modals */}
+      <CreativeStudioModal />
       <ExportModal />
       <SettingsModal />
       <ShortcutsModal />

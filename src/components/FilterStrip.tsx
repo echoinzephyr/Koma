@@ -1,5 +1,5 @@
 import { useShallow } from "zustand/react/shallow";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowDownUp,
@@ -7,16 +7,19 @@ import {
   Calendar,
   Check,
   CheckSquare,
+  Layers,
   Maximize,
   Minimize,
   Minus,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Star,
 } from "lucide-react";
 import { assetCounts, usePhotoStore } from "../store/usePhotoStore";
 import type { FlagFilter, FormatFilter, SortMode } from "../types/media";
+import { DarkSelect } from "./DarkSelect";
 import { DateCalendarPopover } from "./DateCalendarPopover";
 
 const SORT_OPTIONS: {
@@ -92,10 +95,14 @@ export const FilterStrip: React.FC = () => {
   const store = usePhotoStore(
     useShallow((s) => ({
       assets: s.assets,
+      creativeAssets: s.creativeAssets,
+      burstStacking: s.burstStacking,
       dateBuckets: s.dateBuckets,
+      editedOnly: s.editedOnly,
       flagFilter: s.flagFilter,
       formatFilter: s.formatFilter,
       gridCols: s.gridCols,
+      lensFilter: s.lensFilter,
       minRating: s.minRating,
       multiSelectMode: s.multiSelectMode,
       pushToast: s.pushToast,
@@ -103,9 +110,11 @@ export const FilterStrip: React.FC = () => {
       scanStats: s.scanStats,
       searchQuery: s.searchQuery,
       selectedDate: s.selectedDate,
+      setEditedOnly: s.setEditedOnly,
       setFlagFilter: s.setFlagFilter,
       setFormatFilter: s.setFormatFilter,
       setGridCols: s.setGridCols,
+      setLensFilter: s.setLensFilter,
       setMinRating: s.setMinRating,
       setMultiSelectMode: s.setMultiSelectMode,
       setSelectedDate: s.setSelectedDate,
@@ -113,12 +122,27 @@ export const FilterStrip: React.FC = () => {
       setTransferFormat: s.setTransferFormat,
       settings: s.settings,
       sortMode: s.sortMode,
+      toggleBurstStacking: s.toggleBurstStacking,
       transferFormat: s.transferFormat,
       updateSettings: s.updateSettings,
       viewMode: s.viewMode,
     })),
   );
   const { pickedCount, rejectedCount } = assetCounts(store.assets);
+  const { lenses, editedCount } = useMemo(() => {
+    const counts = new Map<string, number>();
+    let edited = 0;
+    for (const a of store.assets) {
+      if (a.exif.lensModel) {
+        counts.set(a.exif.lensModel, (counts.get(a.exif.lensModel) ?? 0) + 1);
+      }
+      if (a.editRecipe) edited += 1;
+    }
+    const list = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count }));
+    return { lenses: list, editedCount: edited };
+  }, [store.assets]);
   const [dateOpen, setDateOpen] = useState(false);
   const [datePos, setDatePos] = useState({ left: 0, top: 0 });
   const dateBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -156,19 +180,29 @@ export const FilterStrip: React.FC = () => {
     return () => window.removeEventListener("mousedown", onOutside);
   }, [dateOpen, sortOpen]);
 
-  if (store.assets.length === 0 || store.viewMode !== "grid") return null;
+  if ((store.assets.length === 0 && store.creativeAssets.length === 0) || store.viewMode !== "grid") return null;
 
   const pairedCount = store.scanStats?.pairedCount ?? 0;
   const videoCount = store.scanStats?.videoCount ?? 0;
+  const creativeCount = store.creativeAssets.length;
 
   const hasFilter =
     store.formatFilter !== "all" ||
     store.flagFilter !== "all" ||
     store.minRating > 0 ||
     store.selectedDate !== null ||
+    store.lensFilter !== null ||
+    store.editedOnly ||
     store.searchQuery.trim() !== "";
+  const isTimeSort =
+    store.sortMode === "timeDesc" || store.sortMode === "timeAsc";
 
-  const formatChips: { id: FormatFilter; label: string; count?: number }[] = [
+  const formatChips: {
+    id: FormatFilter;
+    label: string;
+    count?: number;
+    accent?: boolean;
+  }[] = [
     { id: "all", label: "全部" },
     ...(pairedCount > 0
       ? [{ id: "paired" as const, label: "ARW+JPG", count: pairedCount }]
@@ -177,6 +211,16 @@ export const FilterStrip: React.FC = () => {
     { id: "jpg", label: "JPG" },
     ...(videoCount > 0
       ? [{ id: "video" as const, label: "视频", count: videoCount }]
+      : []),
+    ...(creativeCount > 0
+      ? [
+          {
+            id: "creative" as const,
+            label: "✦ 合成",
+            count: creativeCount,
+            accent: true,
+          },
+        ]
       : []),
   ];
 
@@ -240,8 +284,12 @@ export const FilterStrip: React.FC = () => {
               onClick={() => store.setFormatFilter(c.id)}
               className={`px-2 py-0.5 rounded-full text-[11px] transition flex items-center gap-1 whitespace-nowrap ${
                 store.formatFilter === c.id
-                  ? "bg-white/[0.12] text-zinc-100 font-medium"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? c.accent
+                    ? "bg-amber-500/20 text-amber-300 border border-amber-400/40 font-semibold"
+                    : "bg-white/[0.12] text-zinc-100 font-medium"
+                  : c.accent
+                    ? "text-amber-300/80 hover:text-amber-200 hover:bg-amber-500/10"
+                    : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               {c.label}
@@ -319,6 +367,67 @@ export const FilterStrip: React.FC = () => {
                   ? `${store.selectedDate} 整月`
                   : store.selectedDate
               : `日期 (${store.dateBuckets.length})`}
+          </button>
+        )}
+
+        {lenses.length >= 2 && (
+          <DarkSelect<string>
+            value={store.lensFilter ?? "__all__"}
+            align="left"
+            onChange={(val) =>
+              store.setLensFilter(val === "__all__" ? null : val)
+            }
+            className={`!py-1 !rounded-full !border-transparent max-w-[160px] shrink-0 ${
+              store.lensFilter
+                ? "!bg-amber-500/18 !text-amber-300 font-medium"
+                : "!bg-white/[0.03] !text-zinc-400 hover:!text-zinc-200"
+            }`}
+            options={[
+              { value: "__all__", label: `全部镜头 (${lenses.length})` },
+              ...lenses.map((l) => ({
+                value: l.name,
+                label: `${l.name} (${l.count})`,
+              })),
+            ]}
+          />
+        )}
+
+        {editedCount > 0 && (
+          <button
+            onClick={() => store.setEditedOnly(!store.editedOnly)}
+            title="只看已做过调色或裁剪的照片"
+            className={`px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
+              store.editedOnly
+                ? "bg-sky-500/20 text-sky-300 font-medium"
+                : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <SlidersHorizontal className="w-3 h-3" />
+            已调色 {editedCount}
+          </button>
+        )}
+
+        {isTimeSort && (
+          <button
+            onClick={() => {
+              store.toggleBurstStacking();
+              const next = usePhotoStore.getState().burstStacking;
+              store.pushToast(
+                next
+                  ? "已开启连拍折叠：1.5 秒内的连拍将收成一叠，原片全部保留"
+                  : "已展开全部连拍",
+                "neutral",
+              );
+            }}
+            title="把 1.5 秒内的连续快门折叠为一叠，只折叠不删除，点叠角标可展开或直接对比"
+            className={`px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
+              store.burstStacking
+                ? "bg-amber-500/20 text-amber-300 font-medium border border-amber-500/35"
+                : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Layers className="w-3 h-3" />
+            连拍折叠
           </button>
         )}
 

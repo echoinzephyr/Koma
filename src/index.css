@@ -199,6 +199,65 @@ input[type="range"].pro-slider.tint-gradient {
   background-size: 20px 20px;
 }
 
+/* Subtle darkroom dot matrix + theme-linked ambient aura for WelcomeView */
+.welcome-dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse 75% 65% at 50% 42%, black 15%, transparent 80%);
+}
+
+.welcome-ambient-aura {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--color-amber-400, #fbbf24) 24%, transparent) 0%,
+    transparent 70%
+  );
+}
+
+/* Right-edge Darkroom Ruler Timeline Scrubber (tick-to-pill hover/scroll reveal) */
+.pv-timeline-rail {
+  transition:
+    background-color 180ms var(--ease-out-expo),
+    border-color 180ms var(--ease-out-expo),
+    padding 180ms var(--ease-out-expo),
+    box-shadow 180ms var(--ease-out-expo);
+}
+
+.pv-timeline-label {
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    max-width 180ms var(--ease-out-expo),
+    opacity 140ms ease,
+    margin 180ms var(--ease-out-expo);
+}
+
+.pv-timeline-wrap:hover .pv-timeline-label,
+.pv-timeline-wrap:focus-within .pv-timeline-label,
+.pv-timeline-wrap[data-expanded="true"] .pv-timeline-label {
+  max-width: 56px;
+  opacity: 1;
+  margin-right: 6px;
+}
+
+.pv-timeline-wrap:hover .pv-timeline-rail,
+.pv-timeline-wrap:focus-within .pv-timeline-rail,
+.pv-timeline-wrap[data-expanded="true"] .pv-timeline-rail {
+  background-color: rgba(20, 23, 33, 0.92);
+  border-color: rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 6px 5px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.pv-timeline-wrap:hover .pv-timeline-active,
+.pv-timeline-wrap:focus-within .pv-timeline-active,
+.pv-timeline-wrap[data-expanded="true"] .pv-timeline-active {
+  background-color: color-mix(in srgb, var(--color-amber-500, #f59e0b) 18%, transparent);
+}
+
 /* ============================================================
    Koma Motion System — Fast, Tactile Darkroom Choreography
    ============================================================ */
@@ -380,11 +439,11 @@ input[type="range"].pro-slider.tint-gradient {
 }
 
 .pv-view-in {
-  animation: pvViewIn 170ms var(--ease-out-expo) both;
+  animation: pvViewIn 170ms var(--ease-out-expo) backwards;
 }
 
 .pv-loupe-enter {
-  animation: pvLoupeEnter 200ms var(--ease-out-expo) both;
+  animation: pvLoupeEnter 200ms var(--ease-out-expo) backwards;
   will-change: transform, opacity;
 }
 

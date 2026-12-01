@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import * as api from "../lib/api";
+import { DriveDiscovery } from "./driveDiscovery";
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_EDIT_RECIPE,
@@ -8,6 +9,7 @@ import {
   type AppSettings,
   type CacheCategory,
   type CacheStats,
+  type CreativeTool,
   type DateBucket,
   type DriveInfo,
   type EditRecipe,
@@ -24,6 +26,18 @@ import {
 } from "../types/media";
 
 let scanSequence = 0;
+const driveDiscovery = new DriveDiscovery();
+let driveListeners: Promise<unknown> | undefined;
+let driveRefresh: Promise<void> | undefined;
+let startupSettingsLoaded = false;
+
+function openStartupCard() {
+  if (!startupSettingsLoaded) return;
+  const store = usePhotoStore.getState();
+  const path = driveDiscovery.takeStartupPath(store.settings.startupBehavior);
+  if (path) void store.openFolder(path);
+}
+
 function applyAccentTheme(theme: AccentTheme) {
   if (typeof document !== "undefined") {
     document.documentElement.dataset.accent = theme;
@@ -54,7 +68,7 @@ export interface StageStamp {
   tone: "picked" | "rejected" | "rating" | "neutral";
 }
 
-export type NavSource = "keyboard" | "filmstrip" | "click" | "enter";
+export type NavSource = "keyboard" | "filmstrip" | "click" | "enter" | "home";
 
 export interface ToastItem {
   id: number;
@@ -71,6 +85,7 @@ interface PhotoStoreState {
   isSonyCard: boolean;
   ffmpegAvailable: boolean;
   assets: MediaAsset[];
+  creativeAssets: MediaAsset[];
   dateBuckets: DateBucket[];
   scanStats: ScanStats | null;
 
@@ -79,6 +94,8 @@ interface PhotoStoreState {
   flagFilter: FlagFilter;
   minRating: number;
   selectedDate: string | null;
+  lensFilter: string | null;
+  editedOnly: boolean;
   searchQuery: string;
   sortMode: SortMode;
 
@@ -86,6 +103,8 @@ interface PhotoStoreState {
   viewMode: ViewMode;
   gridCols: number;
   multiSelectMode: boolean;
+  burstStacking: boolean;
+  expandedBurstKeys: string[];
   activeAssetId: string | null;
   selectedIds: string[];
   compareIds: string[];
@@ -96,6 +115,8 @@ interface PhotoStoreState {
   zoomTrigger: number;
   compareSyncLocked: boolean;
   showBeforeAfter: boolean;
+  focusPeaking: boolean;
+  showClipping: boolean;
   transferFormat: TransferFormat;
   internalDragActive: boolean;
 
@@ -111,6 +132,10 @@ interface PhotoStoreState {
   exportModalOpen: boolean;
   settingsModalOpen: boolean;
   shortcutsModalOpen: boolean;
+  creativeModalOpen: boolean;
+  creativeInitialTool: CreativeTool;
+  creativeAssetIds: string[];
+  creativeOutputDirResolved: string;
   copiedRecipe: EditRecipe | null;
   settings: AppSettings;
   cacheStats: CacheStats | null;
@@ -120,12 +145,15 @@ interface PhotoStoreState {
   init: () => Promise<void>;
   refreshDrives: () => Promise<void>;
   openFolder: (path: string) => Promise<void>;
+  closeFolder: () => void;
   browseAndOpenFolder: () => Promise<void>;
 
   setFormatFilter: (f: FormatFilter) => void;
   setFlagFilter: (f: FlagFilter) => void;
   setMinRating: (r: number) => void;
   setSelectedDate: (d: string | null) => void;
+  setLensFilter: (lens: string | null) => void;
+  setEditedOnly: (v: boolean) => void;
   setSearchQuery: (q: string) => void;
   setSortMode: (s: SortMode) => void;
   resetFilters: () => void;
@@ -134,6 +162,8 @@ interface PhotoStoreState {
   setGridCols: (cols: number) => void;
   setMultiSelectMode: (v: boolean) => void;
   toggleMultiSelectMode: () => void;
+  toggleBurstStacking: () => void;
+  toggleBurstExpanded: (key: string) => void;
   selectAsset: (
     id: string,
     mode?: "single" | "toggle" | "range",
@@ -142,8 +172,9 @@ interface PhotoStoreState {
   setSelectedIds: (ids: string[], activeId?: string | null) => void;
   clearSelection: () => void;
   selectAllFiltered: () => void;
-  navigate: (delta: number) => void;
+  navigate: (delta: number, source?: "keyboard" | "home") => void;
   openCompareWithSelection: () => void;
+  openCompareWithIds: (ids: string[]) => void;
   toggleCompareSync: () => void;
   setSidebarOpen: (v: boolean) => void;
   setRightPanelOpen: (v: boolean) => void;
@@ -152,6 +183,8 @@ interface PhotoStoreState {
   setFilmstripOpen: (v: boolean) => void;
   triggerZoomToggle: () => void;
   setShowBeforeAfter: (v: boolean) => void;
+  toggleFocusPeaking: () => void;
+  toggleShowClipping: () => void;
 
   flagTargetAssets: (flag: PickFlag, idsOverride?: string[]) => Promise<void>;
   rateTargetAssets: (rating: number, idsOverride?: string[]) => Promise<void>;
@@ -175,6 +208,12 @@ interface PhotoStoreState {
   setExportModalOpen: (v: boolean) => void;
   setSettingsModalOpen: (v: boolean) => void;
   setShortcutsModalOpen: (v: boolean) => void;
+  openCreativeStudio: (tool?: CreativeTool, idsOverride?: string[]) => void;
+  closeCreativeStudio: () => void;
+  registerCreativeAsset: (asset: MediaAsset) => void;
+  deleteCreativeAsset: (assetId: string, deleteFile: boolean) => Promise<void>;
+  refreshCreativeOutputDir: () => Promise<void>;
+  openCreativeLibraryFolder: () => Promise<void>;
   updateSettings: (partial: Partial<AppSettings>) => Promise<void>;
   refreshCacheStats: () => Promise<void>;
   clearCache: () => Promise<void>;
@@ -196,12 +235,27 @@ let persistRecipeTimer: number | null = null;
 
 export function selectFilteredAssets(state: PhotoStoreState): MediaAsset[] {
   const q = state.searchQuery.trim().toLowerCase();
-  const list = state.assets.filter((a) => {
-    if (state.selectedDate && !a.dateGroup.startsWith(state.selectedDate))
+  const sourceList =
+    state.formatFilter === "creative" ? state.creativeAssets : state.assets;
+  const list = sourceList.filter((a) => {
+    if (
+      state.formatFilter !== "creative" &&
+      state.selectedDate &&
+      !a.dateGroup.startsWith(state.selectedDate)
+    )
       return false;
+    if (
+      state.formatFilter !== "creative" &&
+      state.lensFilter &&
+      (a.exif.lensModel ?? "") !== state.lensFilter
+    )
+      return false;
+    if (state.editedOnly && !a.editRecipe) return false;
     if (state.minRating > 0 && a.rating < state.minRating) return false;
 
     switch (state.formatFilter) {
+      case "creative":
+        break;
       case "paired":
         if (a.kind !== "pairedRawJpg" && a.kind !== "pairedRawHif")
           return false;
@@ -276,6 +330,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   isSonyCard: false,
   ffmpegAvailable: true,
   assets: [],
+  creativeAssets: [],
   dateBuckets: [],
   scanStats: null,
 
@@ -283,12 +338,16 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   flagFilter: "all",
   minRating: 0,
   selectedDate: null,
+  lensFilter: null,
+  editedOnly: false,
   searchQuery: "",
   sortMode: "timeDesc",
 
   viewMode: "grid",
   gridCols: 5,
   multiSelectMode: false,
+  burstStacking: false,
+  expandedBurstKeys: [],
   activeAssetId: null,
   selectedIds: [],
   compareIds: [],
@@ -299,6 +358,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   zoomTrigger: 0,
   compareSyncLocked: true,
   showBeforeAfter: false,
+  focusPeaking: false,
+  showClipping: false,
   transferFormat: "jpgPreferred",
   internalDragActive: false,
 
@@ -312,6 +373,10 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   exportModalOpen: false,
   settingsModalOpen: false,
   shortcutsModalOpen: false,
+  creativeModalOpen: false,
+  creativeInitialTool: "doubleExposure",
+  creativeAssetIds: [],
+  creativeOutputDirResolved: "",
   copiedRecipe: null,
   settings: { ...DEFAULT_APP_SETTINGS },
   cacheStats: null,
@@ -319,20 +384,20 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
 
   init: async () => {
     try {
-      const [drives, rawSettings, cacheStats] = await Promise.all([
-        api.getDrives(),
-        api.getAppSettings(),
-        api.getCacheStats(),
-      ]);
+      void get().refreshDrives();
+      const rawSettings = await api.getAppSettings();
+      void api.getCacheStats().then((cacheStats) => set({ cacheStats })).catch(() => {});
+      void api
+        .getCreativeOutputDir()
+        .then((creativeOutputDirResolved) => set({ creativeOutputDirResolved }))
+        .catch(() => {});
       const settings: AppSettings = { ...DEFAULT_APP_SETTINGS, ...rawSettings };
       applyAccentTheme(settings.accentTheme);
       applySurfaceTone(settings.surfaceTone);
       applyUiFont(settings.uiFont);
       applyMotionPreference(settings.enableAnimations);
       set({
-        drives,
         settings,
-        cacheStats,
         gridCols: Math.max(3, Math.min(9, settings.defaultGridCols || 5)),
         sortMode: settings.defaultSortMode || "timeDesc",
         transferFormat: settings.defaultTransferFormat || "jpgPreferred",
@@ -340,36 +405,50 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         compareSyncLocked: settings.defaultCompareSync,
       });
 
-      // Honor configured startup behavior cleanly
-      if (settings.startupBehavior === "autoSonyCard") {
-        const sonyDrive =
-          drives.find((d) => d.isSonyCard) ??
-          drives.find((d) => d.isRemovable && d.hasDcim);
-        if (sonyDrive) {
-          void get().openFolder(sonyDrive.mountPath);
-        }
-      } else if (
+      startupSettingsLoaded = true;
+      if (
+        scanSequence === 0 &&
         settings.startupBehavior === "lastFolder" &&
         settings.recentFolders.length > 0
       ) {
         void get().openFolder(settings.recentFolders[0]);
+      } else {
+        openStartupCard();
       }
     } catch (err) {
       get().pushToast(`初始化失败: ${String(err)}`, "error");
     }
   },
 
-  refreshDrives: async () => {
+  refreshDrives: () => {
+    if (driveRefresh) return driveRefresh;
     set({ loadingDrives: true });
-    try {
-      const drives = await api.getDrives();
-      set({ drives, loadingDrives: false });
-    } catch {
-      set({ loadingDrives: false });
-    }
+    driveListeners ??= Promise.all([
+      api.onDriveProbed((epoch, drive) => {
+        const drives = driveDiscovery.probe({ epoch, drive });
+        if (drives) set({ drives });
+        openStartupCard();
+      }),
+      api.onDrivesProbedComplete((epoch) => {
+        driveDiscovery.probe({ epoch });
+      }),
+    ]);
+    driveRefresh = driveListeners
+      .then(() => api.getDrives())
+      .then(({ epoch, drives }) => {
+        set({ drives: driveDiscovery.start(epoch, drives) });
+        openStartupCard();
+      })
+      .catch(() => {})
+      .finally(() => {
+        driveRefresh = undefined;
+        set({ loadingDrives: false });
+      });
+    return driveRefresh;
   },
 
   openFolder: async (path: string) => {
+    driveDiscovery.sourceChosen();
     const sequence = ++scanSequence;
     let partial = false;
     let finished = false;
@@ -382,6 +461,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           scanning: false,
           rootPath: path,
           assets,
+          creativeAssets: [],
           scanStats: null,
           dateBuckets: [],
           activeAssetId: null,
@@ -389,6 +469,9 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           compareIds: [],
           viewMode: "grid",
           selectedDate: null,
+          lensFilter: null,
+          editedOnly: false,
+          expandedBurstKeys: [],
           formatFilter: "all",
           flagFilter: "all",
           minRating: 0,
@@ -419,6 +502,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         const latest = new Map(get().assets.map((a) => [a.id, a]));
         set({
           assets: res.assets.map((a) => latest.get(a.id) ?? a),
+          creativeAssets: res.creativeAssets ?? [],
           dateBuckets: res.dateBuckets,
           scanStats: res.stats,
           ffmpegAvailable: res.ffmpegAvailable,
@@ -432,9 +516,13 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           isSonyCard: res.isSonyCard,
           ffmpegAvailable: res.ffmpegAvailable,
           assets: res.assets,
+          creativeAssets: res.creativeAssets ?? [],
           dateBuckets: res.dateBuckets,
           scanStats: res.stats,
           selectedDate: null,
+          lensFilter: null,
+          editedOnly: false,
+          expandedBurstKeys: [],
           formatFilter: "all",
           flagFilter: "all",
           minRating: 0,
@@ -483,6 +571,36 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     }
   },
 
+  closeFolder: () => {
+    scanSequence += 1;
+    driveDiscovery.sourceChosen();
+    set({
+      scanning: false,
+      rootPath: null,
+      isSonyCard: false,
+      assets: [],
+      creativeAssets: [],
+      dateBuckets: [],
+      scanStats: null,
+      formatFilter: "all",
+      flagFilter: "all",
+      minRating: 0,
+      selectedDate: null,
+      lensFilter: null,
+      editedOnly: false,
+      searchQuery: "",
+      viewMode: "grid",
+      multiSelectMode: false,
+      expandedBurstKeys: [],
+      activeAssetId: null,
+      selectedIds: [],
+      compareIds: [],
+      rightPanelOpen: false,
+      showBeforeAfter: false,
+    });
+    void get().refreshDrives();
+  },
+
   browseAndOpenFolder: async () => {
     const dir = await api.pickFolderDialog("选择索尼存储卡或照片文件夹");
     if (dir) {
@@ -494,6 +612,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   setFlagFilter: (flagFilter) => set({ flagFilter }),
   setMinRating: (minRating) => set({ minRating }),
   setSelectedDate: (selectedDate) => set({ selectedDate }),
+  setLensFilter: (lensFilter) => set({ lensFilter }),
+  setEditedOnly: (editedOnly) => set({ editedOnly }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setSortMode: (sortMode) => set({ sortMode }),
   resetFilters: () =>
@@ -502,6 +622,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       flagFilter: "all",
       minRating: 0,
       selectedDate: null,
+      lensFilter: null,
+      editedOnly: false,
       searchQuery: "",
     }),
 
@@ -547,6 +669,17 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       const next = !s.multiSelectMode;
       return { multiSelectMode: next };
     }),
+  toggleBurstStacking: () =>
+    set((s) => ({
+      burstStacking: !s.burstStacking,
+      expandedBurstKeys: [],
+    })),
+  toggleBurstExpanded: (key) =>
+    set((s) => ({
+      expandedBurstKeys: s.expandedBurstKeys.includes(key)
+        ? s.expandedBurstKeys.filter((k) => k !== key)
+        : [...s.expandedBurstKeys, key],
+    })),
 
   selectAsset: (id, mode = "single", source = "keyboard") => {
     const state = get();
@@ -657,7 +790,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     get().pushToast(`已全选当前视图 ${filtered.length} 张`);
   },
 
-  navigate: (delta) => {
+  navigate: (delta, source = "keyboard") => {
     const state = get();
     const filtered = selectFilteredAssets(state);
     if (filtered.length === 0) return;
@@ -670,7 +803,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         : Math.max(0, Math.min(filtered.length - 1, curIdx + delta));
 
     // Boundary elastic bounce feedback when pressing ← at first or → at last
-    if (curIdx >= 0 && nextIdx === curIdx && delta !== 0) {
+    if (source !== "home" && curIdx >= 0 && nextIdx === curIdx && delta !== 0) {
       const side = delta < 0 ? "start" : "end";
       const now = performance.now();
       set({
@@ -706,7 +839,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         compareIds: nextPair,
         navDirection: navDir,
         navSeq: state.navSeq + 1,
-        navSource: "keyboard",
+        navSource: source,
         rapidNav: rapid,
         edgeBounce: null,
       });
@@ -716,7 +849,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         selectedIds: [nextId],
         navDirection: navDir,
         navSeq: state.navSeq + 1,
-        navSource: "keyboard",
+        navSource: source,
         rapidNav: rapid,
         edgeBounce: null,
       });
@@ -756,6 +889,21 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     api.prefetchAssets(picks, "preview");
   },
 
+  openCompareWithIds: (ids) => {
+    const picks = ids.slice(0, 4);
+    if (picks.length < 2) {
+      get().pushToast("至少需要 2 张照片才能进入连拍对比", "warn");
+      return;
+    }
+    set({
+      compareIds: picks,
+      activeAssetId: picks[0],
+      selectedIds: [picks[0]],
+      viewMode: "compare",
+    });
+    api.prefetchAssets(picks, "preview");
+  },
+
   toggleCompareSync: () =>
     set((s) => ({ compareSyncLocked: !s.compareSyncLocked })),
 
@@ -774,6 +922,16 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   setFilmstripOpen: (filmstripOpen) => set({ filmstripOpen }),
   triggerZoomToggle: () => set((s) => ({ zoomTrigger: s.zoomTrigger + 1 })),
   setShowBeforeAfter: (showBeforeAfter) => set({ showBeforeAfter }),
+  toggleFocusPeaking: () =>
+    set((s) => {
+      const next = !s.focusPeaking;
+      return { focusPeaking: next };
+    }),
+  toggleShowClipping: () =>
+    set((s) => {
+      const next = !s.showClipping;
+      return { showClipping: next };
+    }),
 
   flagTargetAssets: async (flag, idsOverride) => {
     const state = get();
@@ -790,6 +948,9 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     const idSet = new Set(ids);
     set({
       assets: state.assets.map((a) => (idSet.has(a.id) ? { ...a, flag } : a)),
+      creativeAssets: state.creativeAssets.map((a) =>
+        idSet.has(a.id) ? { ...a, flag } : a,
+      ),
     });
     try {
       await api.setAssetsFlag(ids, flag);
@@ -861,6 +1022,9 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       assets: state.assets.map((a) =>
         idSet.has(a.id) ? { ...a, rating: clamped } : a,
       ),
+      creativeAssets: state.creativeAssets.map((a) =>
+        idSet.has(a.id) ? { ...a, rating: clamped } : a,
+      ),
     });
     try {
       await api.setAssetsRating(ids, clamped);
@@ -917,6 +1081,9 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
 
     set({
       assets: state.assets.map((a) =>
+        a.id === id ? { ...a, editRecipe: normalized } : a,
+      ),
+      creativeAssets: state.creativeAssets.map((a) =>
         a.id === id ? { ...a, editRecipe: normalized } : a,
       ),
     });
@@ -1048,6 +1215,104 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     }
   },
   setShortcutsModalOpen: (shortcutsModalOpen) => set({ shortcutsModalOpen }),
+
+  openCreativeStudio: (tool, idsOverride) => {
+    const state = get();
+    const allLookup = new Map<string, MediaAsset>();
+    for (const a of state.assets) allLookup.set(a.id, a);
+    for (const a of state.creativeAssets) allLookup.set(a.id, a);
+
+    const rawIds =
+      idsOverride && idsOverride.length > 0
+        ? idsOverride
+        : state.selectedIds.length > 0
+          ? state.selectedIds
+          : state.activeAssetId
+            ? [state.activeAssetId]
+            : [];
+    const photoIds = rawIds.filter((id) => {
+      const a = allLookup.get(id);
+      return a && a.kind !== "video";
+    });
+    if (photoIds.length === 0) {
+      get().pushToast("请先选中至少 1 张照片（暂不支持视频合成）", "warn");
+      return;
+    }
+
+    const chosenTool: CreativeTool =
+      tool ??
+      (photoIds.length === 1
+        ? "exifFrame"
+        : photoIds.length === 2
+          ? "doubleExposure"
+          : "stack");
+
+    set({
+      creativeModalOpen: true,
+      creativeInitialTool: chosenTool,
+      creativeAssetIds: photoIds,
+    });
+    void get().refreshCreativeOutputDir();
+  },
+
+  closeCreativeStudio: () => set({ creativeModalOpen: false }),
+
+  registerCreativeAsset: (asset) => {
+    set((s) => ({
+      creativeAssets: [
+        asset,
+        ...s.creativeAssets.filter((a) => a.id !== asset.id),
+      ],
+    }));
+  },
+
+  deleteCreativeAsset: async (assetId, deleteFile) => {
+    try {
+      await api.deleteCreativeAsset(assetId, deleteFile);
+      set((s) => {
+        const nextCreative = s.creativeAssets.filter((a) => a.id !== assetId);
+        const nextSelected = s.selectedIds.filter((id) => id !== assetId);
+        const nextActive =
+          s.activeAssetId === assetId
+            ? (nextCreative[0]?.id ?? null)
+            : s.activeAssetId;
+        return {
+          creativeAssets: nextCreative,
+          selectedIds: nextSelected,
+          activeAssetId: nextActive,
+          formatFilter:
+            s.formatFilter === "creative" && nextCreative.length === 0
+              ? "all"
+              : s.formatFilter,
+        };
+      });
+      get().pushToast(
+        deleteFile ? "已删除合成作品文件" : "已从合成列表中移除",
+        "neutral",
+      );
+    } catch (err) {
+      get().pushToast(`删除合成作品失败: ${String(err)}`, "error");
+    }
+  },
+
+  refreshCreativeOutputDir: async () => {
+    try {
+      const dir = await api.getCreativeOutputDir();
+      set({ creativeOutputDirResolved: dir });
+    } catch {
+      // ignore
+    }
+  },
+
+  openCreativeLibraryFolder: async () => {
+    try {
+      const dir = await api.getCreativeOutputDir();
+      set({ creativeOutputDirResolved: dir });
+      await get().openFolder(dir);
+    } catch (err) {
+      get().pushToast(`打开创意作品目录失败: ${String(err)}`, "error");
+    }
+  },
 
   updateSettings: async (partial) => {
     const prev = get().settings;

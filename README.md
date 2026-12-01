@@ -1,168 +1,119 @@
 <div align="center">
-
-<img src="src-tauri/icons/128x128@2x.png" width="96" height="96" alt="Koma 拾帧 Logo" />
-
-# Koma 拾帧
-
-**面向索尼相机生态的 Windows 极速选片、连拍对比、轻量调色与归档工作台**
-
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-18191C?style=flat-square&logo=windows&logoColor=D5ED65)](https://github.com/echoinzephyr/Koma)
-[![Tauri v2](https://img.shields.io/badge/Tauri-v2-18191C?style=flat-square&logo=tauri&logoColor=D5ED65)](https://v2.tauri.app/)
-[![Rust](https://img.shields.io/badge/Backend-Rust-18191C?style=flat-square&logo=rust&logoColor=D5ED65)](https://www.rust-lang.org/)
-[![React 19](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TS-18191C?style=flat-square&logo=react&logoColor=D5ED65)](https://react.dev/)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0--only-D5ED65?style=flat-square&labelColor=18191C)](LICENSE)
-
-[核心特性](#-核心特性) · [快捷键速查](#-快捷键速查) · [架构概览](#-架构概览) · [从源码运行](#-从源码运行与便携打包) · [目录结构](#-项目结构) · [许可证](#-许可证)
-
+  <img src="src-tauri/icons/128x128@2x.png" width="84" height="84" alt="Koma 拾帧" />
+  <h1>Koma 拾帧</h1>
+  <p><strong>专为索尼相机打造的 Windows 极速看图、选片、轻量暗房与创意合成工具</strong></p>
+  <p>
+    <code>ARW + JPG / HIF 自动成组</code> · <code>毫秒级翻图</code> · <code>100% 连拍对比</code> · <code>创意工坊</code> · <code>绿色便携零 C 盘占用</code>
+  </p>
 </div>
 
 ---
 
-## ✨ 简介
+拍完一卡 `ARW + JPG` 回来，只是想先飞快翻一遍、挑几张直接发微信，或者顺手合一张多重曝光 / 慢门堆栈 / EXIF 边框再把底片归档进 Lightroom——Windows 自带照片太慢，Lightroom 每次都要导入建目录又太重，为了偶尔用一次的堆栈去开 Photoshop 更是劝退。**Koma 拾帧** 就是为了补齐中间这一步而写的。
 
-**Koma 拾帧** 专为索尼相机拍摄工作流（`.ARW` + `.JPG` / `.HIF` + 索尼卡内视频与伴随 `.XML`）打造。  
-插上 SD 卡即可在毫秒级完成扫描成组与极速浏览，兼顾 **专业暗房级选片效率**、**微信 / QQ / Lightroom 原生复制拖出** 与 **绿色便携零 C 盘占用**。
+## 核心功能
+
+### 1. 索尼存储卡即插即用 · 毫秒级看图
+- **智能识卡与拖放打开**：自动检测已插入的索尼 SD / CFexpress 卡（识别 `DCIM` 与 `PRIVATE/M4ROOT/CLIP` 视频结构），实时展示容量占用；支持直接将存储卡或本地照片目录拖入窗口打开。
+- **同名文件自动成组去重**：同目录下的 `.ARW` 与 `.JPG` / `.HIF` 自动合并为单条卡片，不重复刷屏；视频伴随的 `.XML` 元数据文件静默关联，归档导出时可一并带走。
+- **零黑闪按需解码**：画廊与大图默认直读内嵌高画质预览，翻图如 PPT 般顺滑；仅在放大 100% 查对焦或直出调色 JPG 时按需调用 [`rawler`](https://crates.io/crates/rawler) 做全尺寸 RAW 解码，并在后台解码完成后无缝叠层切换，彻底消除缩放黑屏闪烁。
+
+### 2. 高效画廊选片与连拍对比
+- **自然时间轴浏览**：画廊按拍摄日期自动分段，每日附带「全选当天」，顶部支持按年 / 月 / 日三层日历与镜头型号筛选；右侧配有极简暗房月份刻度尺（默认收起保证画廊左右对称，指针靠近或跨月滚动时展开跳转）。
+- **丝滑多选与位置记忆**：支持资源管理器式空白处框选、单手连选模式、连拍自动折叠堆叠（`1.5s` 内连拍一键收起或送入对比）；从画廊任意位置双击进入大图再按 `Esc` 返回时，精准回到原来的像素位置。
+- **2–4 张连拍同步对比**：支持锁定联动缩放与平移，在大图与对比视图中一键开启 GPU **实时峰值对焦轮廓 (`A`)** 与 **高光过曝 / 暗部死黑提示 (`H`)**，一眼挑出合焦最锐的一张。
+
+### 3. ✦ 创意工坊（5 项机内级合成小工具）
+把佳能 / 尼康机内广受好评、或在 Photoshop 里步骤繁琐的创意操作做成一键暗房工作台（画廊选中 1 张或多张照片，点击底部悬浮栏或右键 **「✦ 创意工坊」** 即可进入）：
+
+| 工具 | 适用张数 | 能力亮点 |
+| :--- | :---: | :--- |
+| **多重曝光** | 2 张 | 平均 / 加法 / 变亮 / 变暗 / 滤色 5 种混合模式，60fps 实时预览，支持鼠标直接拖拽副图调位置、滚轮缩放、水平翻转与主副互换 |
+| **多张一键堆栈** | 2–30 张 | 平均值（模拟 ND 慢门拉丝 / 夜景降噪）、最大值（星轨 / 车轨 / 烟花）、中位数（景区一键去路人）、最小值 |
+| **EXIF 参数相框** | 单张 | 自动读取真实机身、镜头、焦段、光圈、快门、ISO 与日期，内置极简画廊白边 / 暗房黑胶 / 拍立得留白 / 柔焦毛玻璃 4 套模板，支持自定义署名与高清 EXIF 回写 |
+| **包围曝光融合 HDR** | 2–9 张 | 经典 Mertens 多尺度拉普拉斯金字塔曝光融合，自然保留亮部云层与暗部细节，告别生硬光晕 |
+| **微距景深合成** | 2–24 张 | Nayar 改进拉普拉斯锐度图 + 多尺度金字塔融合，将前后不同焦平面合成为全景深照片 |
+
+- **全域手持自动微对齐**：多张堆栈、HDR 融合与景深合成共享纯 Rust 多核 **ZNCC 全域粗定位（支持 ±42% 大位移）+ 亮斑质心候选 + 逐层金字塔精配准**，无论是手持长焦拍月亮还是大曝光差包围连拍都能精准对齐并自动裁切黑边。
+- **独立「✦ 合成」分类 · 绝不写卡**：所有合成作品保存在本地可自定义的「创意合成保存目录」（默认不向 SD 卡写入任何文件），生成后立即出现在顶部筛选条独立的 **「✦ 合成」** 分类中（不污染原片计数），支持看大图、对比、`Ctrl+C` 直发微信、拖出、定位和删除；拔卡后也可通过主页或顶部来源菜单的「创意作品」入口随时回看。
+
+### 4. 轻量无损调色、直出发图与批量归档
+- **WebGL2 实时无损调整**：支持曝光、色温、色调、对比度、高光、阴影、饱和度、旋转与自由裁剪，按住 `\` 实时对比原图；所有配方保存在本地 SQLite，不修改原始底片，支持批量复制/粘贴调色参数及导出 Adobe `.XMP` 伴随文件。
+- **零摩擦发图与外部衔接**：选中照片后按 `Ctrl+C` 或按住卡片/「拖出」把手即可直接粘贴或拖进微信、QQ、桌面、文件夹，支持切换 **JPG 发图 / ARW+JPG / 仅 ARW**；可一键调用 Lightroom / Photoshop / Capture One 等外部修图软件打开原片。
+- **智能批量归档导出**：支持按日期自动建目录（`YYYY-MM-DD` / `YYYY/YYYY-MM-DD` / 平铺），自动记录历史导出指纹并跳过已导底片，支持导出原片、调色直出 JPG 或 `ARW + 调色 JPG`。
+
+### 5. 暗房视觉定制 & 绿色便携
+- **暗房主题体系**：提供 3 种防光晕暗房底色（柔和石墨 / 中性灰 / 纯黑 OLED）、2 种强调色（琥珀金 / 荧光青柠）、多字体预设、界面缩放与动效开关，可设置启动时自动进入索尼存储卡。
+- **零 C 盘足迹**：SQLite 数据库、多级图像缓存与 WebView2 运行数据均保存在程序目录内；设置页支持自定义图片缓存路径、设定 LRU 缓存上限以及按类别清理缓存。
 
 ---
 
-## 🚀 核心特性
+## 常用快捷键
 
-### 1. 索尼相机生态原生支持
-- **插卡即识别**：自动探测可移动存储卡及索尼目录结构（`DCIM/*MSDCF`、`PRIVATE/M4ROOT/CLIP`），直观展示磁盘容量与媒体概况。
-- **同名自动成组**：自动合并同一张快门产生的 `.ARW` + `.JPG` / `.HIF`，静默关联索尼视频伴随元数据 `.XML`（如 `C0001M01.XML`），告别双份重复刷图。
-- **按需全尺寸真解码**：缩略图与选片大图通过字节级 `seek` 直接提取 ARW 内嵌预览（PreviewIFD）与 JPG APP2 MPF 预览，配合 SIMD 缩放与 LIFO 优先工作池，900+ 张图库滚动依然丝滑；100% 放大查对焦或直出 JPG 时，后台按需调用纯 Rust [`rawler`](https://crates.io/crates/rawler) 完成全分辨率去马赛克显影。
+在应用内随时按 `?` 可打开完整快捷键速查表（支持中文输入法下直接响应物理按键）。
 
-### 2. 极速选片、时间轴画廊与三层日历
-- **画廊日期时间轴分隔**：按时间排序时自动按拍摄日期分组，附带星期、当日张数、已入选计数与一键 **「全选当天」**；滚入长日期段自动浮现粘性日期胶囊，跨多月自动出现右侧月份快速跳转刻度条。
-- **年 / 月 / 日三层下钻日历**：顶部日期筛选支持直达年份宫格与 12 月份宫格（实时标注张数），支持按 **全年 / 整月 / 单日** 三级过滤。
-- **顺手的多选体验**：支持任意位置左键拖拽橡皮筋框选、单手 **「多选 / 连选」** 模式（点击整张卡片累加/取消，误点间隙不清空）、`Ctrl` / `Shift` 组合选图，以及默认 **完整比例（不裁切竖图）** / `3:2` 铺满一键切换。
-- **沉浸大图与连拍对比**：大图模式支持方向感知滑入动画（极速连按方向键自动降级为 0ms 瞬切）、首尾边界弹性回弹、双缓冲防黑屏、平滑追焦与拖拽胶片带，以及 2–4 张连拍同步缩放平移对比查对焦。
-
-### 3. 原生剪贴板、跨应用拖出与智能批量归档
-- **像系统一样发图**：实现 Windows 原生 `CF_HDROP` 文件剪贴板与系统级拖出，按 `Ctrl+C` 或按住拖出即可直接扔进 **微信 / QQ / 桌面 / 资源管理器 / Lightroom**。
-- **格式随心切换**：支持随时切换附带 **`JPG 发图`** / **`ARW + JPG`** / **`仅 ARW`**，遇到纯 ARW 或带非破坏性调色的照片发 JPG 时自动按设定画质与长边渲染临时成品。
-- **智能批量归档**：支持 5 种导出策略（`RAW+JPG` / `仅 RAW` / `仅 JPG` / `直出调整后 JPG` / `RAW + 直出调整 JPG`）、按拍摄日期自动建目录、SQLite 指纹增量防重复导出、视频独立子目录与实时进度中断。
-
-### 4. 非破坏性轻量调整与外部工具联动
-- **WebGL2 实时调色引擎**：支持旋转、水平矫正、交互式三分线比例裁剪、曝光、色温、色调、高光、阴影、对比度与饱和度调整，搭配实时联动 RGB 直方图与 `\` 键按住对比原图；所有配方写入 SQLite，绝不改写 SD 卡原片。
-- **一键联动专业修图软件**：内置一键扫描本机 Lightroom / Photoshop / Bridge / Capture One / DxO / Affinity / darktable / RawTherapee，并支持自定义 FFmpeg 路径与实时状态检测。
-
-### 5. 护眼暗房定制与绿色便携（零 C 盘占用）
-- **护眼显示优化**：内置 **柔和石墨灰 / 专业中灰影棚 / 经典纯黑** 3 套暗房底色、**索尼暖橙 / 荧光青柠 `#D5ED65`** 双强调色、现代可变字重字体切换（思源黑体 / 鸿蒙·MiSans / 霞鹜文楷 / 系统默认）以及 Tauri 2 原生引擎级界面缩放（`100%–125%`）。
-- **彻底不占 C 盘**：SQLite 选片数据库、图片缓存与 **WebView2 UserDataFolder** 全部锁定在便携数据目录内，支持自定义缓存盘符（误选 `C:\` 自动警示）、按类别精细清理（缩略图 / 大图预览 / 全尺寸 ARW / 临时发图）以及真实生效的 LRU 容量自动上限裁剪。
-
----
-
-## ⌨️ 快捷键速查
-
-| 类别 | 快捷键 | 功能说明 |
+| 分类 | 按键 | 说明 |
 | :--- | :--- | :--- |
-| **选片评级** | `P` / `X` / `U` | 标为入选 / 标为淘汰 / 清除标记（支持标记后自动下一张） |
-| | `1` – `5` / `0` | 评 1–5 星 / 清除星级 |
-| | `F` | 快速循环筛选（全部 → 仅入选 → 隐藏淘汰） |
-| **浏览缩放** | `←` `→` / `J` `K` / `PageUp` `PageDown` | 切换上一张 / 下一张（兼容中文输入法） |
-| | `Space` / `Enter` / `G` | 网格视图 ↔ 大图检视 / 返回画廊 |
-| | `Z` / 双击画面 | 切换 100% 查对焦放大（倍率可在设置中自定义） |
+| **选片评级** | `P` / `X` / `U` | 标为入选 / 标为淘汰 / 清除标记 |
+| | `1`–`5` / `0` | 评 1–5 星 / 清除星级 |
+| | `F` | 快速循环筛选（全部 / 仅入选 / 隐藏淘汰） |
+| **浏览对比** | `←` `→` / `J` `K` | 上一张 / 下一张（画廊支持 `↑` `↓` `Home` `End`） |
+| | `Space` / `Enter` | 画廊网格 ↔ 大图检视 |
+| | `G` / `Esc` | 返回画廊 / 关闭弹窗或取消选中 |
+| | `Z` / 双击 | 切换放大查对焦（纯 ARW 自动触发全尺寸真解码） |
 | | `C` | 进入 / 退出 2–4 张连拍并排对比 |
-| **调整与传输** | `I` / `E` / `Tab` | 展开右侧 EXIF 信息 / 轻量调整面板 / 沉浸专注模式 |
-| | `[` / `]` / `\` | 左旋 90° / 右旋 90° / 按住对比原图（Before / After） |
-| | `Ctrl+C` | 复制选中照片文件到系统剪贴板（直接 `Ctrl+V` 发微信/粘贴） |
-| | `Ctrl+Shift+C` / `Ctrl+Shift+V` | 复制 / 批量粘贴调色与裁剪配方 |
-| | `Ctrl+E` / `Ctrl+O` / `Esc` / `?` | 批量归档导出 / 打开目录 / 退出或清空选中 / 快捷键面板 |
+| | `A` / `H` | 大图/对比中开关峰值对焦轮廓 / 高光过曝与暗部溢出提示 |
+| | `Tab` | 沉浸模式（一键收起 / 恢复侧边面板） |
+| **调色传图** | `I` / `E` | 打开或收起 EXIF 信息直方图 / 轻量调整面板 |
+| | `[` `]` / `\` | 逆时针 / 顺时针旋转 90° / 按住对比原图 |
+| | `Ctrl+C` | 复制选中照片文件到系统剪贴板（直接 `Ctrl+V` 发微信/贴文件夹） |
+| | `Ctrl+Shift+C` / `V` | 复制 / 粘贴调色与裁剪配方到选中照片 |
+| | `Ctrl+E` / `Ctrl+O` | 打开批量归档导出 / 打开本地文件夹 |
 
 ---
 
-## 🏗️ 架构概览
+## 技术栈
 
-```mermaid
-flowchart LR
-  subgraph UI["Frontend · React 19 + TypeScript + Tailwind CSS v4"]
-    Grid["虚拟化时间轴画廊 / 框选 / 多选"]
-    Loupe["大图双缓冲切图 / 胶片带 / 连拍对比"]
-    WebGL["WebGL2 非破坏性调色 & 实时直方图"]
-    Settings["五分类设置中心 & 日历筛选"]
-  end
-
-  subgraph Core["Backend · Tauri v2 + Rust"]
-    Scan["索尼 SD 卡探测 & 并行成组扫描"]
-    Proto["photoview:// 异步自定义协议 (LIFO 优先池 + HTTP 206 视频流)"]
-    Decode["ARW/MPF 字节级极速预览 + rawler 全尺寸真解码 + FFmpeg"]
-    Transfer["Windows 原生 CF_HDROP 剪贴板 / 跨应用拖出 / 批量归档"]
-    Store["SQLite 持久化 + LRU 磁盘缓存 + 便携 WebView2 目录"]
-  end
-
-  UI <-->|"Tauri IPC / Event"| Core
-  UI -->|"http://photoview.localhost/{thumb,preview,full,video}/{id}"| Proto
-  Proto --> Decode --> Store
-```
-
-| 层级 | 核心技术栈 |
-| :--- | :--- |
-| **桌面框架** | Tauri v2（Windows 无边框原生窗口 + 异步自定义协议 + 便携 WebView2 `data_directory`） |
-| **后端引擎** | Rust 2021、`tokio`、`rayon`、`rusqlite`（bundled）、`rawler`、`fast_image_resize`、`kamadak-exif`、`drag`、`windows-sys` |
-| **前端界面** | React 19、TypeScript、Vite 7、Tailwind CSS v4、Zustand、@tanstack/react-virtual、WebGL2、Lucide Icons |
+- **桌面壳与后端**：Tauri v2 · Rust（`rayon` 多核并行、`image`、`fast_image_resize`、`rawler`、`rusqlite`、`blake3`、`drag`）
+- **前端界面**：React 19 · TypeScript · Tailwind CSS v4 · Zustand · `@tanstack/react-virtual` · WebGL2 实时渲染管线
 
 ---
 
-## 🛠️ 从源码运行与便携打包
+## 从源码构建与测试
 
-### 环境准备
-- **操作系统**：Windows 10 / 11（64 位）
-- **开发工具链**：Node.js 20+、Rust（`x86_64-pc-windows-msvc`）、Visual Studio C++ Build Tools、Microsoft Edge WebView2 Runtime
-- **可选依赖**：`ffmpeg` / `ffprobe`（用于索尼 `.HIF` 解码及视频封面与元信息提取，可配置在系统 `PATH` 或应用内 **设置 → 外部工具** 中指定路径）
+### 环境要求
+- Windows 10 / 11（64 位）
+- Node.js 20+、Rust（MSVC 工具链）、Visual Studio C++ Build Tools、WebView2 Runtime
+- 可选：`ffmpeg` 与 `ffprobe`（用于 `.HIF` 解码及视频封面与参数读取；放入系统 `PATH` 或在「设置 → 外部工具」中手动指定路径即可）
 
-### 开发模式运行
-
-在仓库根目录打开 PowerShell：
+### 开发运行
+`dev.ps1` 会自动把 Cargo 缓存、临时文件与运行数据隔离在项目目录内（`.cache/` 与 `.photoview-data/`），不占用 C 盘空间：
 
 ```powershell
 npm ci
 .\dev.ps1
 ```
 
-> [!TIP]
-> `dev.ps1` 与 `build-portable.ps1` 会自动将 `CARGO_HOME`、npm/Vite 缓存及构建临时目录锁定在项目内的 `.cache/` 中，开发与打包过程均不污染 C 盘。
+### 运行测试
+```powershell
+# 前端单元测试 & TypeScript/Vite 构建检查
+node --test tests/driveDiscovery.test.mjs tests/marquee.test.mjs
+npm run build
 
-### 构建绿色便携版
+# Rust 后端单元测试（含 RAW 提取、扫描分组、批量导出、SQLite 及创意合成算法）
+. .\dev-env.ps1
+cargo test --manifest-path src-tauri\Cargo.toml
+```
 
+### 打包绿色便携版
 ```powershell
 .\build-portable.ps1
 ```
 
-构建完成后将在本机产出 `src-tauri/target/release/koma.exe`。
-
-### 数据与缓存目录说明
-
-| 运行模式 | 默认数据目录（SQLite / 设置 / 缓存 / WebView2） |
-| :--- | :--- |
-| 开发模式（`.\dev.ps1`） | `<项目根目录>\.photoview-data\` |
-| 绿色便携版（`koma.exe`） | `<koma.exe 同级目录>\data\` |
-
-> 图片缓存路径可在 **设置 → 缓存与存储** 中自由更改到任意高速 SSD 分区，并支持按类别清理与自动 LRU 容量上限控制。
+编译产物位于 `src-tauri/target/release/koma.exe`。便携版运行时会自动在 `koma.exe` 同级创建 `data/` 目录存放数据库、缓存与 WebView2 数据，可直接拷贝到移动硬盘或 U 盘随身携带。
 
 ---
 
-## 📁 项目结构
+## 许可证
 
-```text
-.
-├── src/                        # React + TypeScript 前端界面
-│   ├── components/             # 画廊、大图、胶片带、连拍对比、WebGL2、设置中心、三层日历等
-│   ├── hooks/                  # 全局捕获阶段摄影师快捷键引擎
-│   ├── lib/                    # Tauri IPC 强类型封装
-│   ├── store/                  # Zustand 全局状态、方向导航与设置同步
-│   └── types/                  # 前后端共享媒体/设置类型定义
-├── src-tauri/                  # Rust + Tauri v2 后端核心
-│   ├── src/                    # 磁盘探测、成组扫描、ARW 极速提取、rawler 解码、自定义协议、导出、剪贴板/拖出
-│   └── icons/                  # 全套多分辨率品牌图标与 6 档 ICO
-├── scripts/                    # 品牌矢量/多尺寸图标生成脚本
-├── dev.ps1                     # 零 C 盘占用开发启动脚本
-└── build-portable.ps1          # 绿色便携 Release 构建脚本
-```
-
----
-
-## 📄 许可证
-
-Koma 自有代码采用 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）。  
-第三方依赖保留各自的许可，例如 [rawler 0.8.0](https://crates.io/crates/rawler/0.8.0) 使用 LGPL 2.1。完整依赖版本记录在 `Cargo.lock` 和 `package-lock.json` 中。
+Koma 拾帧自有代码采用 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）开源许可。第三方依赖保留各自原始许可协议（例如 [`rawler 0.8.0`](https://crates.io/crates/rawler/0.8.0) 采用 LGPL-2.1），完整依赖与版本信息见 `Cargo.lock` 和 `package-lock.json`。

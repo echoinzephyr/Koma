@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -131,7 +130,7 @@ pub fn read_scan_exif(mut input: impl std::io::Read + std::io::Seek) -> Option<e
 
 // A TIFF strip can begin with SOI but contain lossless CFA data rather than a
 // displayable JPEG. Inspect its frame header before allocating the payload.
-fn jpeg_display_edge(file: &mut File, span: JpegSpan) -> Option<u16> {
+fn jpeg_display_edge(file: &mut (impl Read + Seek), span: JpegSpan) -> Option<u16> {
     let end = span.offset.checked_add(span.length)?;
     file.seek(SeekFrom::Start(span.offset)).ok()?;
     let mut soi = [0; 2];
@@ -171,7 +170,7 @@ fn jpeg_display_edge(file: &mut File, span: JpegSpan) -> Option<u16> {
 }
 
 fn read_preview(
-    file: &mut File,
+    file: &mut (impl Read + Seek),
     span: JpegSpan,
     orientation: u16,
 ) -> std::io::Result<ExtractedPreview> {
@@ -188,13 +187,27 @@ fn read_preview(
 /// Reads only TIFF IFD headers and one display JPEG
 /// (typically ~150KB-400KB) instead of reading the entire 50MB-120MB RAW file from the SD card.
 pub fn extract_arw_embedded_preview(path: &Path) -> Result<ExtractedPreview, String> {
-    let mut file =
-        File::open(path).map_err(|e| format!("Failed to open ARW {}: {e}", path.display()))?;
-    let file_len = file
-        .metadata()
-        .map_err(|e| format!("Failed to stat ARW: {e}"))?
-        .len();
+    extract_arw_with_io(
+        path,
+        &crate::io_scheduler::Request::new(crate::io_scheduler::Priority::Interactive, &|| false),
+    )
+}
 
+pub fn extract_arw_with_io(
+    path: &Path,
+    io: &crate::io_scheduler::Request<'_>,
+) -> Result<ExtractedPreview, String> {
+    io.with_file(path, |file| {
+        Ok(extract_arw_from_reader(file, file.len()?, path))
+    })
+    .map_err(|e| format!("Failed to read ARW {}: {e}", path.display()))?
+}
+
+fn extract_arw_from_reader(
+    file: &mut (impl Read + Seek),
+    file_len: u64,
+    path: &Path,
+) -> Result<ExtractedPreview, String> {
     if file_len < 16 {
         return Err("File too small to be a valid TIFF/ARW".into());
     }
@@ -320,10 +333,9 @@ pub fn extract_arw_embedded_preview(path: &Path) -> Result<ExtractedPreview, Str
                 let span = JpegSpan { offset, length };
                 // Sony's IFD0 commonly points directly at the 1616×1080 monitor image.
                 if ifd_offset == first_ifd
-                    && jpeg_display_edge(&mut file, span)
-                        .is_some_and(|n| (1024..=2560).contains(&n))
+                    && jpeg_display_edge(file, span).is_some_and(|n| (1024..=2560).contains(&n))
                 {
-                    if let Ok(preview) = read_preview(&mut file, span, orientation) {
+                    if let Ok(preview) = read_preview(file, span, orientation) {
                         return Ok(preview);
                     }
                 }
@@ -351,7 +363,7 @@ pub fn extract_arw_embedded_preview(path: &Path) -> Result<ExtractedPreview, Str
 
     let mut previews = spans
         .into_iter()
-        .filter_map(|span| jpeg_display_edge(&mut file, span).map(|edge| (span, edge)))
+        .filter_map(|span| jpeg_display_edge(file, span).map(|edge| (span, edge)))
         .collect::<Vec<_>>();
     // Pick a monitor-sized JPEG first, then the largest small preview, then a
     // full-resolution JPEG. RAW CFA strips never enter the candidate list.
@@ -366,7 +378,7 @@ pub fn extract_arw_embedded_preview(path: &Path) -> Result<ExtractedPreview, Str
         (size_class, edge.abs_diff(1616), span.length)
     });
     for (span, _) in previews {
-        if let Ok(preview) = read_preview(&mut file, span, orientation) {
+        if let Ok(preview) = read_preview(file, span, orientation) {
             return Ok(preview);
         }
     }
@@ -380,9 +392,18 @@ pub fn extract_arw_embedded_preview(path: &Path) -> Result<ExtractedPreview, Str
 /// Surgical seek-only Sony JPG embedded preview extractor.
 /// Scans JPEG APP2 (Sony MPF 1616x1080 preview) without reading the entire 15-30MB full-res JPG,
 /// cutting SD card I/O by 50x-100x when generating grid thumbnails.
-pub fn extract_jpg_mpf_preview(path: &Path) -> Result<Vec<u8>, String> {
-    let mut file = File::open(path).map_err(|e| e.to_string())?;
-    let file_len = file.metadata().map_err(|e| e.to_string())?.len();
+pub fn extract_jpg_mpf_preview(
+    path: &Path,
+    io: &crate::io_scheduler::Request<'_>,
+) -> Result<Vec<u8>, String> {
+    io.with_file(path, |file| Ok(extract_mpf_from_reader(file, file.len()?)))
+        .map_err(|e| e.to_string())?
+}
+
+fn extract_mpf_from_reader(
+    file: &mut (impl Read + Seek),
+    file_len: u64,
+) -> Result<Vec<u8>, String> {
     if file_len < 64 {
         return Err("JPG too small".into());
     }

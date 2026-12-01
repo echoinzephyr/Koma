@@ -7,6 +7,9 @@ import type {
   MediaAsset,
   CacheCategory,
   CacheStats,
+  CreativePreviewResult,
+  CreativeRequest,
+  CreativeSaveResult,
   DetectedEditor,
   DriveInfo,
   EditRecipe,
@@ -19,8 +22,18 @@ import type {
   TransferFormat,
 } from "../types/media";
 
-export async function getDrives(): Promise<DriveInfo[]> {
-  return invoke<DriveInfo[]>("get_drives");
+export function getDrives() {
+  return invoke<{ epoch: number; drives: DriveInfo[] }>("get_drives");
+}
+
+export function onDriveProbed(handler: (epoch: number, drive: DriveInfo) => void) {
+  return listen<{ epoch: number; drive: DriveInfo }>("drive-probed", ({ payload }) => {
+    handler(payload.epoch, payload.drive);
+  });
+}
+
+export function onDrivesProbedComplete(handler: (epoch: number) => void) {
+  return listen<number>("drives-probed-complete", ({ payload }) => handler(payload));
 }
 
 export async function scanFolder(
@@ -131,9 +144,11 @@ export async function enforceCacheLimit(): Promise<
 
 export async function checkFfmpegStatus(
   customPath?: string,
+  forceRefresh = false,
 ): Promise<FfmpegStatus> {
   return invoke<FfmpegStatus>("check_ffmpeg_status", {
     customPath: customPath && customPath.trim().length > 0 ? customPath : null,
+    forceRefresh,
   });
 }
 
@@ -183,6 +198,61 @@ export function videoDetails(ids: string[]) {
   return invoke<[string, string, ExifSummary][]>("video_details", { ids });
 }
 
+export function getCreativeOutputDir(): Promise<string> {
+  return invoke<string>("get_creative_output_dir");
+}
+
+export function previewCreative(
+  req: CreativeRequest,
+): Promise<CreativePreviewResult> {
+  return invoke<CreativePreviewResult>("preview_creative", { req });
+}
+
+export function renderAndSaveCreative(
+  req: CreativeRequest,
+  copyToClipboard: boolean,
+): Promise<CreativeSaveResult> {
+  return invoke<CreativeSaveResult>("render_and_save_creative", {
+    req,
+    copyToClipboard,
+  });
+}
+
+export function saveRenderedCreativeJpeg(params: {
+  jpegBase64: string;
+  primaryAssetId?: string | null;
+  modeKey: string;
+  sourceRoot: string;
+  sourceStems: string[];
+  outputDirOverride?: string | null;
+  copyToClipboard: boolean;
+}): Promise<CreativeSaveResult> {
+  return invoke<CreativeSaveResult>("save_rendered_creative_jpeg", {
+    jpegBase64: params.jpegBase64,
+    primaryAssetId: params.primaryAssetId ?? null,
+    modeKey: params.modeKey,
+    sourceRoot: params.sourceRoot,
+    sourceStems: params.sourceStems,
+    outputDirOverride: params.outputDirOverride ?? null,
+    copyToClipboard: params.copyToClipboard,
+  });
+}
+
+export function listCreativeAssets(
+  sourceRoot?: string | null,
+): Promise<MediaAsset[]> {
+  return invoke<MediaAsset[]>("list_creative_assets", {
+    sourceRoot: sourceRoot ?? null,
+  });
+}
+
+export function deleteCreativeAsset(
+  assetId: string,
+  deleteFile: boolean,
+): Promise<boolean> {
+  return invoke<boolean>("delete_creative_asset", { assetId, deleteFile });
+}
+
 const abandonedTickets = new Set<string>();
 let cancelTimer: number | undefined;
 export function releaseThumbnail(ticket: string) {
@@ -194,4 +264,17 @@ export function releaseThumbnail(ticket: string) {
       cancelTimer = undefined;
       void invoke("cancel_queued_thumbs", { tickets }).catch(() => {});
     }, 16);
+}
+
+const visibleTickets = new Set<string>();
+let promoteTimer: number | undefined;
+export function prioritizeThumbnail(ticket: string) {
+  visibleTickets.add(ticket);
+  if (promoteTimer === undefined)
+    promoteTimer = window.setTimeout(() => {
+      const tickets = [...visibleTickets];
+      visibleTickets.clear();
+      promoteTimer = undefined;
+      void invoke("promote_queued_thumbs", { tickets }).catch(() => {});
+    }, 0);
 }

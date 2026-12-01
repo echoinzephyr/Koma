@@ -14,7 +14,6 @@ import {
   Scissors,
   Send,
   Settings,
-  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   Wrench,
@@ -189,6 +188,15 @@ export const SettingsModal: React.FC = () => {
     }
   };
 
+  const pickCreativeOutputDir = async () => {
+    const dir = await api.pickFolderDialog("选择创意合成作品保存目录（推荐非 C 盘）");
+    if (dir) {
+      await store.updateSettings({ creativeOutputDir: dir });
+      void store.refreshCreativeOutputDir();
+      store.pushToast("已更新创意合成保存目录", "success");
+    }
+  };
+
   const pickEditor = async () => {
     const exe = await api.pickExecutableDialog(
       "选择外部修图软件（如 Lightroom / Photoshop / Capture One）"
@@ -239,7 +247,7 @@ export const SettingsModal: React.FC = () => {
   const handleReprobeFfmpeg = async () => {
     setProbingFfmpeg(true);
     try {
-      const res = await api.checkFfmpegStatus(s.ffmpegPath);
+      const res = await api.checkFfmpegStatus(s.ffmpegPath, true);
       setFfmpegStatus(res);
       store.pushToast(
         res.available ? "FFmpeg 检测正常" : "未检测到可用的 FFmpeg",
@@ -291,8 +299,8 @@ export const SettingsModal: React.FC = () => {
   }[] = [
     {
       id: "thumbs",
-      label: "网格缩略图缓存",
-      desc: "加快千张图库秒开与滚轮浏览",
+      label: "缩略图",
+      desc: "网格视图使用",
       bytes: stats?.thumbsBytes ?? 0,
       files: stats?.thumbsFiles ?? 0,
       dotClass: "bg-amber-400",
@@ -300,8 +308,8 @@ export const SettingsModal: React.FC = () => {
     },
     {
       id: "previews",
-      label: "大图预览缓存",
-      desc: "大图视图方向键零延迟翻页",
+      label: "预览图",
+      desc: "大图翻页使用",
       bytes: stats?.previewsBytes ?? 0,
       files: stats?.previewsFiles ?? 0,
       dotClass: "bg-sky-400",
@@ -309,8 +317,8 @@ export const SettingsModal: React.FC = () => {
     },
     {
       id: "full",
-      label: "全尺寸 ARW 真解码缓存",
-      desc: "100% 放大查对焦与调色时按需生成",
+      label: "全尺寸 RAW",
+      desc: "放大 100% 或调色时生成",
       bytes: stats?.fullBytes ?? 0,
       files: stats?.fullFiles ?? 0,
       dotClass: "bg-violet-400",
@@ -318,8 +326,8 @@ export const SettingsModal: React.FC = () => {
     },
     {
       id: "share",
-      label: "临时发图 JPG 缓存",
-      desc: "复制/拖出纯 ARW 或带调色照片时生成的临时成品",
+      label: "临时发图文件",
+      desc: "复制或拖出 ARW / 调色图时生成",
       bytes: stats?.shareBytes ?? 0,
       files: stats?.shareFiles ?? 0,
       dotClass: "bg-emerald-400",
@@ -394,11 +402,11 @@ export const SettingsModal: React.FC = () => {
                 {NAV_ITEMS.find((i) => i.id === activeTab)?.label}
               </h2>
               <p className="text-[11px] text-zinc-500 mt-0.5">
-                {activeTab === "appearance" && "自定义网格排布、卡片信息密度、品牌强调色与启动习惯"}
-                {activeTab === "culling" && "优化键盘刷卡选片、滚轮翻页、查对焦倍率与对比体验"}
-                {activeTab === "transfer" && "控制微信/QQ 发图画质、默认复制格式与批量归档规则"}
-                {activeTab === "tools" && "配置 Lightroom / Photoshop 等修图工具与 FFmpeg 视频引擎"}
-                {activeTab === "storage" && "零 C 盘占用守护、分类清理图片缓存、自动容量上限与历史维护"}
+                {activeTab === "appearance" && "背景、字体、缩放与网格显示"}
+                {activeTab === "culling" && "按键切图、滚轮与查对焦习惯"}
+                {activeTab === "transfer" && "复制发图画质与批量导出默认值"}
+                {activeTab === "tools" && "外部修图软件与 FFmpeg 路径"}
+                {activeTab === "storage" && "数据目录、缓存位置与空间管理"}
               </p>
             </div>
             <button
@@ -423,10 +431,10 @@ export const SettingsModal: React.FC = () => {
                 <div className="rounded-xl bg-white/[0.025] border border-white/[0.06] p-4 space-y-3">
                   <div>
                     <div className="text-[12.5px] font-semibold text-zinc-100">
-                      护眼显示与文字清晰度
+                      显示与文字
                     </div>
                     <div className="text-[11.5px] text-zinc-400 mt-0.5">
-                      针对 Windows 高分/缩放屏优化字体渲染与暗房底色，缓解黑底白字光晕与视觉疲劳
+                      调整界面底色、字体与缩放比例
                     </div>
                   </div>
 
@@ -436,20 +444,20 @@ export const SettingsModal: React.FC = () => {
                       [
                         {
                           id: "graphite" as SurfaceTone,
-                          name: "柔和石墨灰",
-                          sub: "默认护眼 · 减少眩光",
+                          name: "石墨灰",
+                          sub: "默认深灰",
                           swatch: "#14161C",
                         },
                         {
                           id: "studio" as SurfaceTone,
-                          name: "专业中灰影棚",
-                          sub: "Lightroom 风格零光晕",
+                          name: "中灰影棚",
+                          sub: "偏亮灰底",
                           swatch: "#1E2128",
                         },
                         {
                           id: "oled" as SurfaceTone,
-                          name: "经典纯黑暗房",
-                          sub: "极致深黑沉浸看图",
+                          name: "纯黑",
+                          sub: "极暗背景",
                           swatch: "#0B0C0F",
                         },
                       ] as const
@@ -492,40 +500,24 @@ export const SettingsModal: React.FC = () => {
                   <div className="pt-1 border-t border-white/[0.06]">
                     <SettingRow
                       title="界面字体"
-                      desc="优先使用现代可变字重黑体替代老旧微软雅黑，深底浅字笔画更饱满锐利"
+                      desc="优先使用本机已安装的现代无衬线字体"
                     >
                       <DarkSelect<UiFont>
                         value={s.uiFont}
                         onChange={(uiFont) => void store.updateSettings({ uiFont })}
-                        className="min-w-[186px]"
+                        className="min-w-[172px]"
                         options={[
-                          {
-                            value: "noto",
-                            label: "思源黑体 · 高清防虚（推荐）",
-                            desc: "可变字重 450，暗色最通透锐利",
-                          },
-                          {
-                            value: "harmony",
-                            label: "鸿蒙 / MiSans 现代黑体",
-                            desc: "已安装时优先启用，未安装平滑回退思源",
-                          },
-                          {
-                            value: "wenkai",
-                            label: "霞鹜文楷 · 护眼柔和",
-                            desc: "温和圆润字形，长时间阅读不刺眼",
-                          },
-                          {
-                            value: "system",
-                            label: "系统默认（微软雅黑）",
-                            desc: "Windows 原生字体，方便对比切换效果",
-                          },
+                          { value: "noto", label: "思源黑体" },
+                          { value: "harmony", label: "鸿蒙 / MiSans" },
+                          { value: "wenkai", label: "霞鹜文楷" },
+                          { value: "system", label: "系统默认（微软雅黑）" },
                         ]}
                       />
                     </SettingRow>
 
                     <SettingRow
-                      title="界面全局缩放（引擎级高清缩放）"
-                      desc="调用 WebView2 原生缩放等比放大文字与图标，125% 缩放屏建议尝试 110%"
+                      title="界面缩放"
+                      desc="等比缩放文字和图标"
                     >
                       <SegmentGroup<number>
                         value={s.uiZoom}
@@ -639,25 +631,20 @@ export const SettingsModal: React.FC = () => {
 
                 {/* Accent Theme */}
                 <div className="rounded-xl bg-white/[0.025] border border-white/[0.06] p-4 space-y-3">
-                  <div>
-                    <div className="text-xs font-medium text-zinc-100">界面强调色</div>
-                    <div className="text-[11px] text-zinc-500 mt-0.5">
-                      即时切换暗房主色调，荧光青柠与 Koma 拾帧品牌图标完美呼应
-                    </div>
-                  </div>
+                  <div className="text-xs font-medium text-zinc-100">强调色</div>
                   <div className="grid grid-cols-2 gap-3">
                     {(
                       [
                         {
                           id: "amber" as AccentTheme,
-                          name: "索尼暖橙",
-                          sub: "经典相机暗房风格",
+                          name: "琥珀橙",
+                          sub: "#F59E0B",
                           swatch: "#F59E0B",
                         },
                         {
                           id: "lime" as AccentTheme,
-                          name: "荧光青柠",
-                          sub: "与品牌图标 #D5ED65 统一",
+                          name: "青柠绿",
+                          sub: "#D5ED65",
                           swatch: "#D5ED65",
                         },
                       ] as const
@@ -916,6 +903,58 @@ export const SettingsModal: React.FC = () => {
                     </div>
                   </div>
 
+                  <div className="pt-3 border-t border-white/[0.06]">
+                    <label className="block text-xs font-medium text-zinc-100 mb-1">
+                      创意合成作品保存目录
+                    </label>
+                    <div className="text-[11px] text-zinc-500 mb-2">
+                      多重曝光、堆栈、HDR、景深合成与 EXIF 相框的本地出图目录（绝不写入 SD 卡；留空时自动保存在默认归档目录下的「Koma创意」或软件便携目录）
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={s.creativeOutputDir}
+                        onChange={(e) => {
+                          void store.updateSettings({ creativeOutputDir: e.target.value });
+                          void store.refreshCreativeOutputDir();
+                        }}
+                        placeholder={
+                          store.creativeOutputDirResolved
+                            ? `默认：${store.creativeOutputDirResolved}`
+                            : "未设置（自动使用本地创意目录）"
+                        }
+                        className="flex-1 px-3 py-1.5 rounded-lg bg-[#0b0d12] border border-white/[0.1] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void pickCreativeOutputDir()}
+                        className="px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+                        浏览
+                      </button>
+                      {s.creativeOutputDir && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void store.updateSettings({ creativeOutputDir: "" });
+                            void store.refreshCreativeOutputDir();
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 transition"
+                          title="恢复默认目录"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {isOnCDrive(s.creativeOutputDir) && (
+                      <div className="mt-2 flex items-center gap-1.5 text-[11px] text-amber-300">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        当前指向 C 盘，建议改用非系统盘保存高清合成作品
+                      </div>
+                    )}
+                  </div>
+
                   <div className="pt-1 border-t border-white/[0.06]">
                     <SettingRow
                       title="默认归档目录结构"
@@ -1152,87 +1191,84 @@ export const SettingsModal: React.FC = () => {
             {/* TAB 5: 缓存与存储 */}
             {activeTab === "storage" && (
               <>
-                {/* Zero-C-Drive status & directory config */}
+                {/* Storage directories — clean neutral card, warn only if placed on C: */}
                 <div
                   className={`p-4 rounded-xl border space-y-3 ${
                     cacheRootIsC
-                      ? "bg-rose-500/[0.07] border-rose-500/30"
-                      : "bg-emerald-500/[0.07] border-emerald-500/25"
+                      ? "bg-amber-500/[0.06] border-amber-500/30"
+                      : "bg-white/[0.025] border-white/[0.06]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div
-                      className={`font-semibold flex items-center gap-1.5 ${
-                        cacheRootIsC ? "text-rose-300" : "text-emerald-300"
-                      }`}
-                    >
-                      {cacheRootIsC ? (
-                        <AlertTriangle className="w-4 h-4 shrink-0" />
-                      ) : (
-                        <ShieldCheck className="w-4 h-4 shrink-0" />
-                      )}
-                      {cacheRootIsC
-                        ? "提醒：当前图片缓存位于 C 盘，建议改到 D 盘或其他非系统盘"
-                        : "零 C 盘占用守护中 · 所有运行数据与缓存均在非系统盘"}
+                    <div className="text-[12.5px] font-medium text-zinc-100">
+                      存储位置
                     </div>
-                    {stats && (
-                      <button
-                        type="button"
-                        onClick={() => void api.revealInExplorer(stats.dataRoot)}
-                        className="text-[11px] text-zinc-200 hover:underline shrink-0"
-                      >
-                        打开数据目录
-                      </button>
+                    {cacheRootIsC && (
+                      <span className="text-[11px] text-amber-300 flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        当前缓存在 C 盘，可改到其他盘
+                      </span>
                     )}
                   </div>
 
                   {/* Portable Data Root */}
-                  <div className="space-y-1">
-                    <div className="text-[10px] text-zinc-400">
-                      便携数据根目录（SQLite 选片数据库 + WebView2 浏览器数据）
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-zinc-400">
+                        数据目录（数据库与运行文件）
+                      </span>
+                      {stats && (
+                        <button
+                          type="button"
+                          onClick={() => void api.revealInExplorer(stats.dataRoot)}
+                          className="text-[11px] text-zinc-400 hover:text-zinc-100 transition"
+                        >
+                          打开目录
+                        </button>
+                      )}
                     </div>
-                    <div className="text-[11px] text-zinc-300 break-all bg-black/30 rounded-lg px-2.5 py-1.5 font-mono">
+                    <div className="text-[11px] text-zinc-300 break-all bg-black/25 border border-white/[0.05] rounded-lg px-2.5 py-1.5 font-mono">
                       {stats?.dataRoot || "加载中..."}
                     </div>
                   </div>
 
                   {/* Customizable Image Cache Root */}
-                  <div className="space-y-1.5 pt-1 border-t border-white/[0.07]">
+                  <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-zinc-400">
-                        图片缓存存放目录（缩略图 / 大图 / 全尺寸 ARW / 临时发图）
+                      <span className="text-[11px] text-zinc-400">
+                        缓存目录（缩略图与解码缓存）
                       </span>
                       {stats && (
                         <button
                           type="button"
                           onClick={() => void api.revealInExplorer(stats.cacheRoot)}
-                          className="text-[10px] text-amber-300 hover:underline"
+                          className="text-[11px] text-zinc-400 hover:text-zinc-100 transition"
                         >
-                          打开缓存目录
+                          打开目录
                         </button>
                       )}
                     </div>
                     <div className="flex gap-2">
-                      <div className="flex-1 text-[11px] text-zinc-200 break-all bg-black/30 rounded-lg px-2.5 py-1.5 font-mono">
-                        {stats?.cacheRoot || s.customCacheDir || "默认项目内缓存目录"}
+                      <div className="flex-1 text-[11px] text-zinc-200 break-all bg-black/25 border border-white/[0.05] rounded-lg px-2.5 py-1.5 font-mono">
+                        {stats?.cacheRoot || s.customCacheDir || "默认目录"}
                       </div>
                       <button
                         type="button"
                         onClick={() => void pickCustomCacheDir()}
-                        className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 flex items-center gap-1 shrink-0 transition"
+                        className="px-2.5 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1 shrink-0 transition"
                       >
-                        <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
-                        更改目录
+                        <FolderOpen className="w-3.5 h-3.5 text-zinc-400" />
+                        更改
                       </button>
                       {s.customCacheDir && (
                         <button
                           type="button"
                           onClick={() => {
                             void store.updateSettings({ customCacheDir: "" });
-                            store.pushToast("已恢复为默认 D 盘便携缓存目录", "success");
+                            store.pushToast("已恢复默认缓存目录", "success");
                           }}
-                          className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] text-zinc-300 shrink-0 transition"
-                          title="恢复默认项目内目录"
+                          className="px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 shrink-0 transition"
+                          title="恢复默认目录"
                         >
                           恢复默认
                         </button>
@@ -1245,23 +1281,23 @@ export const SettingsModal: React.FC = () => {
                 <div className="rounded-xl bg-white/[0.025] border border-white/[0.06] p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="text-xs font-medium text-zinc-100">
-                        磁盘缓存分布与精细清理
+                      <div className="text-[12.5px] font-medium text-zinc-100">
+                        缓存占用
                       </div>
-                      <div className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-                        当前图片缓存共 {stats?.totalFiles ?? 0} 个文件，合计{" "}
+                      <div className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
+                        {stats?.totalFiles ?? 0} 个文件，共{" "}
                         <b className="text-zinc-200">{formatBytes(totalImgBytes)}</b>
-                        {s.cacheLimitMb > 0 ? ` / 上限 ${s.cacheLimitMb >= 1024 ? `${(s.cacheLimitMb / 1024).toFixed(s.cacheLimitMb % 1024 === 0 ? 0 : 1)} GB` : `${s.cacheLimitMb} MB`}` : "（不限容量）"}
+                        {s.cacheLimitMb > 0 ? ` / 上限 ${s.cacheLimitMb >= 1024 ? `${(s.cacheLimitMb / 1024).toFixed(s.cacheLimitMb % 1024 === 0 ? 0 : 1)} GB` : `${s.cacheLimitMb} MB`}` : "（不限）"}
                       </div>
                     </div>
                     <button
                       type="button"
                       disabled={busyCategory !== null || totalImgBytes === 0}
                       onClick={() => void handleClearCategory("all")}
-                      className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 disabled:opacity-40 text-rose-200 border border-rose-500/30 flex items-center gap-1.5 transition"
+                      className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 disabled:opacity-40 text-zinc-200 hover:text-rose-200 border border-white/[0.08] hover:border-rose-500/30 flex items-center gap-1.5 transition"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      清空全部图片缓存
+                      全部清空
                     </button>
                   </div>
 
@@ -1321,9 +1357,9 @@ export const SettingsModal: React.FC = () => {
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-2.5 h-2.5 rounded-full shrink-0 bg-zinc-500" />
                         <div className="min-w-0">
-                          <div className="text-zinc-300 font-medium">WebView2 运行时数据</div>
+                          <div className="text-zinc-300 font-medium">WebView2 数据</div>
                           <div className="text-[10px] text-zinc-500">
-                            锁定在便携目录内，避免写入 C:\Users\...\AppData（运行中不可直接删除）
+                            随程序存放在数据目录内（运行中不可删除）
                           </div>
                         </div>
                       </div>
@@ -1337,8 +1373,8 @@ export const SettingsModal: React.FC = () => {
                 {/* Cache Limit (LRU Eviction) */}
                 <div className="rounded-xl bg-white/[0.025] border border-white/[0.06] px-4">
                   <SettingRow
-                    title="图片缓存容量上限（自动按最旧淘汰）"
-                    desc="超过上限时自动清理最久未使用的缩略图与解码文件，防止磁盘无限膨胀"
+                    title="缓存上限"
+                    desc="超出后自动清理最久未用的缓存文件"
                   >
                     <SegmentGroup<number>
                       value={s.cacheLimitMb}

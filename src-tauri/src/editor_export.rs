@@ -5,6 +5,8 @@ use rayon::prelude::*;
 
 use crate::cache::{encode_jpeg, resize_max_edge};
 use crate::hif_video::decode_hif_to_jpeg;
+use crate::io_scheduler::Request;
+use crate::jpeg_meta::inject_source_metadata;
 use crate::models::{AssetKind, EditRecipe, MediaAsset};
 use crate::raw_decode::{apply_orientation, decode_arw_full_resolution};
 
@@ -15,8 +17,9 @@ pub fn render_adjusted_jpeg(
     recipe: Option<&EditRecipe>,
     jpeg_quality: u8,
     max_long_edge: Option<u32>,
+    io: &Request<'_>,
 ) -> Result<Vec<u8>, String> {
-    let base_img = load_full_source_image(asset)?;
+    let base_img = load_full_source_image(asset, io)?;
     let processed = match recipe {
         Some(r) if !r.is_identity() => apply_edit_recipe(base_img, r),
         _ => base_img,
@@ -25,10 +28,11 @@ pub fn render_adjusted_jpeg(
         Some(edge) if edge >= 320 => resize_max_edge(&processed, edge),
         _ => processed,
     };
-    encode_jpeg(&final_img, jpeg_quality)
+    let encoded = encode_jpeg(&final_img, jpeg_quality)?;
+    Ok(inject_source_metadata(asset, encoded, io))
 }
 
-fn load_full_source_image(asset: &MediaAsset) -> Result<DynamicImage, String> {
+pub(crate) fn load_full_source_image(asset: &MediaAsset, io: &Request<'_>) -> Result<DynamicImage, String> {
     let orient = asset.exif.orientation;
     match asset.kind {
         AssetKind::PairedRawJpg | AssetKind::JpgOnly => {
@@ -36,7 +40,11 @@ fn load_full_source_image(asset: &MediaAsset) -> Result<DynamicImage, String> {
                 .jpg_path
                 .as_deref()
                 .ok_or_else(|| "Missing JPG path".to_string())?;
-            let img = image::open(jp).map_err(|e| format!("Failed to open JPG {jp}: {e}"))?;
+            let bytes = io
+                .read(Path::new(jp))
+                .map_err(|e| format!("Failed to read JPG {jp}: {e}"))?;
+            let img = image::load_from_memory(&bytes)
+                .map_err(|e| format!("Failed to decode JPG {jp}: {e}"))?;
             Ok(apply_orientation(img, orient))
         }
         AssetKind::PairedRawHif | AssetKind::HifOnly => {
@@ -44,7 +52,7 @@ fn load_full_source_image(asset: &MediaAsset) -> Result<DynamicImage, String> {
                 .hif_path
                 .as_deref()
                 .ok_or_else(|| "Missing HIF path".to_string())?;
-            let jpeg_bytes = decode_hif_to_jpeg(Path::new(hp), None, 98)?;
+            let jpeg_bytes = decode_hif_to_jpeg(Path::new(hp), None, 98, io)?;
             let img = image::load_from_memory(&jpeg_bytes)
                 .map_err(|e| format!("Failed to decode HIF buffer: {e}"))?;
             Ok(apply_orientation(img, orient))
@@ -54,7 +62,7 @@ fn load_full_source_image(asset: &MediaAsset) -> Result<DynamicImage, String> {
                 .raw_path
                 .as_deref()
                 .ok_or_else(|| "Missing ARW path".to_string())?;
-            let (img, _true_raw) = decode_arw_full_resolution(Path::new(rp), orient)?;
+            let (img, _true_raw) = decode_arw_full_resolution(Path::new(rp), orient, io)?;
             Ok(img)
         }
         AssetKind::Video => Err("Cannot render adjusted JPEG from a video asset".into()),
@@ -161,7 +169,9 @@ fn straighten_bilinear(src: &RgbImage, angle_deg: f32) -> DynamicImage {
     let abs_cos = cos_a.abs();
     let abs_sin = sin_a.abs();
     let aspect = w as f32 / h.max(1) as f32;
-    let zoom = (abs_cos + abs_sin * aspect).max(abs_cos + abs_sin / aspect).max(1.0);
+    let zoom = (abs_cos + abs_sin * aspect)
+        .max(abs_cos + abs_sin / aspect)
+        .max(1.0);
 
     let cx = (w as f32 - 1.0) * 0.5;
     let cy = (h as f32 - 1.0) * 0.5;

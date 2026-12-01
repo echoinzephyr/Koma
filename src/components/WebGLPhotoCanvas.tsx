@@ -17,6 +17,8 @@ interface WebGLPhotoCanvasProps {
   fallbackSrc?: string;
   recipe?: EditRecipe | null;
   bypassEdits?: boolean;
+  focusPeaking?: boolean;
+  showClipping?: boolean;
   cropMode?: boolean;
   onCropChange?: (crop: CropRect | null) => void;
   onImageLoad?: (naturalWidth: number, naturalHeight: number) => void;
@@ -52,6 +54,9 @@ uniform float u_straightenRad;
 uniform float u_zoom;
 uniform float u_aspect;
 uniform vec4 u_crop;
+uniform vec2 u_texel;
+uniform float u_peaking;
+uniform float u_clipping;
 
 void main() {
   vec2 uv = vec2(u_crop.x + v_uv.x * u_crop.z, u_crop.y + v_uv.y * u_crop.w);
@@ -85,9 +90,38 @@ void main() {
 
   float lum2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
   float sat = 1.0 + u_saturation / 100.0;
-  col = mix(vec3(lum2), col, sat);
+  col = clamp(mix(vec3(lum2), col, sat), 0.0, 1.0);
 
-  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  // Highlight / Shadow clipping zebra overlay (red = blown highlights, blue = crushed shadows)
+  if (u_clipping > 0.5) {
+    float maxC = max(col.r, max(col.g, col.b));
+    float minC = min(col.r, min(col.g, col.b));
+    if (maxC >= 0.985) {
+      col = mix(col, vec3(0.96, 0.22, 0.26), 0.78);
+    } else if (minC <= 0.012) {
+      col = mix(col, vec3(0.22, 0.52, 0.98), 0.75);
+    }
+  }
+
+  // GPU Sobel Focus Peaking overlay in Electric Lime (#D5ED65)
+  if (u_peaking > 0.5) {
+    vec2 px = u_texel;
+    float tl = dot(texture(u_tex, clamp(uv + vec2(-px.x, -px.y), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float tc = dot(texture(u_tex, clamp(uv + vec2(  0.0, -px.y), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float tr = dot(texture(u_tex, clamp(uv + vec2( px.x, -px.y), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float ml = dot(texture(u_tex, clamp(uv + vec2(-px.x,   0.0), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float mr = dot(texture(u_tex, clamp(uv + vec2( px.x,   0.0), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float bl = dot(texture(u_tex, clamp(uv + vec2(-px.x,  px.y), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float bc = dot(texture(u_tex, clamp(uv + vec2(  0.0,  px.y), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float br = dot(texture(u_tex, clamp(uv + vec2( px.x,  px.y), 0.0, 1.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+    float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+    float edge = sqrt(gx * gx + gy * gy);
+    float peak = smoothstep(0.32, 0.72, edge);
+    col = mix(col, vec3(0.835, 0.929, 0.396), peak * 0.92);
+  }
+
+  outColor = vec4(col, 1.0);
 }
 `;
 
@@ -104,6 +138,9 @@ interface GlUniforms {
   zoom: WebGLUniformLocation | null;
   aspect: WebGLUniformLocation | null;
   crop: WebGLUniformLocation | null;
+  texel: WebGLUniformLocation | null;
+  peaking: WebGLUniformLocation | null;
+  clipping: WebGLUniformLocation | null;
 }
 
 interface GlContextState {
@@ -198,6 +235,9 @@ function initWebGL(canvas: HTMLCanvasElement): GlContextState | null {
     zoom: gl.getUniformLocation(program, "u_zoom"),
     aspect: gl.getUniformLocation(program, "u_aspect"),
     crop: gl.getUniformLocation(program, "u_crop"),
+    texel: gl.getUniformLocation(program, "u_texel"),
+    peaking: gl.getUniformLocation(program, "u_peaking"),
+    clipping: gl.getUniformLocation(program, "u_clipping"),
   };
 
   return { gl, program, texture, vao, uniforms };
@@ -231,6 +271,8 @@ export const WebGLPhotoCanvas: React.FC<WebGLPhotoCanvasProps> = ({
   fallbackSrc,
   recipe,
   bypassEdits = false,
+  focusPeaking = false,
+  showClipping = false,
   cropMode = false,
   onCropChange,
   onImageLoad,
@@ -430,6 +472,13 @@ export const WebGLPhotoCanvas: React.FC<WebGLPhotoCanvasProps> = ({
         activeCrop.w,
         activeCrop.h
       );
+      gl.uniform2f(
+        uniforms.texel,
+        1.0 / Math.max(1, srcW),
+        1.0 / Math.max(1, srcH)
+      );
+      gl.uniform1f(uniforms.peaking, focusPeaking ? 1.0 : 0.0);
+      gl.uniform1f(uniforms.clipping, showClipping ? 1.0 : 0.0);
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     } else {
@@ -507,6 +556,8 @@ export const WebGLPhotoCanvas: React.FC<WebGLPhotoCanvasProps> = ({
     effectiveRecipe.highlights,
     effectiveRecipe.shadows,
     effectiveRecipe.saturation,
+    focusPeaking,
+    showClipping,
     cropMode,
     webglLost,
   ]);

@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use walkdir::WalkDir;
 
-use crate::models::CacheStats;
+use crate::models::{AppSettings, CacheStats};
 
 /// Manages all persistent application directories.
 /// Guarantees zero C-drive AppData footprint by keeping all runtime data
@@ -95,6 +95,37 @@ impl AppPaths {
 
     pub fn share_dir(&self) -> PathBuf {
         self.cache_root().join("share")
+    }
+
+    pub fn creations_dir(&self) -> PathBuf {
+        self.data_root.join("creations")
+    }
+
+    /// Resolves where creative composite outputs should be saved on local storage.
+    /// Priority: explicit override -> settings.creative_output_dir -> default_export_dir/Koma创意 -> <data_root>/creations
+    pub fn resolve_creative_output_dir(
+        &self,
+        settings: &AppSettings,
+        override_dir: Option<&str>,
+    ) -> Result<PathBuf, String> {
+        let chosen = override_dir
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                let s = settings.creative_output_dir.trim();
+                (!s.is_empty()).then(|| PathBuf::from(s))
+            })
+            .or_else(|| {
+                let s = settings.default_export_dir.trim();
+                (!s.is_empty()).then(|| PathBuf::from(s).join("Koma创意"))
+            })
+            .unwrap_or_else(|| self.creations_dir());
+
+        fs::create_dir_all(&chosen).map_err(|e| {
+            format!("无法创建创意作品保存目录 {}: {e}", chosen.display())
+        })?;
+        Ok(chosen)
     }
 
     pub fn cache_stats(&self) -> CacheStats {

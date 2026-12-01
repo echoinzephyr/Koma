@@ -155,6 +155,10 @@ pub struct MediaAsset {
     pub rating: u8,
     pub edit_recipe: Option<EditRecipe>,
     pub exported_before: bool,
+    #[serde(default)]
+    pub is_creative: bool,
+    #[serde(default)]
+    pub creative_mode: Option<String>,
 }
 
 impl MediaAsset {
@@ -204,6 +208,8 @@ pub struct ScanResult {
     pub root_path: String,
     pub is_sony_card: bool,
     pub assets: Vec<MediaAsset>,
+    #[serde(default)]
+    pub creative_assets: Vec<MediaAsset>,
     pub date_buckets: Vec<DateBucket>,
     pub stats: ScanStats,
     pub ffmpeg_available: bool,
@@ -214,6 +220,10 @@ pub struct ScanResult {
 pub struct DriveInfo {
     pub letter: String,
     pub mount_path: String,
+    #[serde(default)]
+    pub probing: bool,
+    #[serde(default)]
+    pub probe_timed_out: bool,
     pub label: String,
     pub drive_type: String,
     pub is_removable: bool,
@@ -262,6 +272,8 @@ pub struct ExportConfig {
     pub include_videos: bool,
     pub videos_in_subfolder: bool,
     pub include_sidecar_xml: bool,
+    #[serde(default)]
+    pub include_xmp_sidecar: bool,
     pub filename_prefix: String,
     pub move_originals: bool,
     /// JPEG quality for AdjustedJpg (70..=100)
@@ -327,6 +339,7 @@ pub struct AppSettings {
     pub share_jpeg_quality: u8,          // 80..=100
     pub share_max_long_edge: Option<u32>,
     pub default_export_dir: String,
+    pub creative_output_dir: String,
     pub default_export_org: String,      // "byDateYmd" | "byYearAndDate" | "flat"
     pub default_skip_exported: bool,
 
@@ -368,6 +381,7 @@ impl Default for AppSettings {
             share_jpeg_quality: 92,
             share_max_long_edge: None,
             default_export_dir: String::new(),
+            creative_output_dir: String::new(),
             default_export_org: "byDateYmd".to_string(),
             default_skip_exported: true,
 
@@ -413,4 +427,85 @@ pub struct FfmpegStatus {
     pub available: bool,
     pub resolved_path: String,
     pub version_line: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreativeOutputRecord {
+    pub id: String,
+    pub output_path: String,
+    pub mode: String,
+    pub source_root: String,
+    pub source_stems: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreativeRequest {
+    /// "doubleExposure" | "stack" | "hdr" | "focusStack"
+    pub tool: String,
+    pub asset_ids: Vec<String>,
+    pub source_root: String,
+    /// Double Exposure: "average" | "additive" | "lighten" | "darken" | "screen"
+    /// Stack: "mean" | "max" | "median" | "min"
+    #[serde(default)]
+    pub blend_mode: String,
+    /// Double Exposure overlay weight 0.0..=1.0
+    #[serde(default = "default_half")]
+    pub weight: f32,
+    /// Double Exposure normalized overlay offset [-0.5..=0.5]
+    #[serde(default)]
+    pub offset_x: f32,
+    #[serde(default)]
+    pub offset_y: f32,
+    /// Double Exposure overlay scale [0.5..=2.0]
+    #[serde(default = "default_one")]
+    pub scale: f32,
+    #[serde(default)]
+    pub flip_x: bool,
+    /// Auto translation alignment for Stack / HDR / Focus Stack
+    #[serde(default)]
+    pub auto_align: bool,
+    /// HDR fusion natural contrast strength [0.5..=1.5] or Focus sharpness exponent [1.0..=5.0]
+    #[serde(default = "default_one")]
+    pub strength: f32,
+    /// Output options (used for save)
+    #[serde(default = "default_quality")]
+    pub jpeg_quality: u8,
+    #[serde(default)]
+    pub max_long_edge: Option<u32>,
+    #[serde(default)]
+    pub output_dir_override: Option<String>,
+}
+
+fn default_half() -> f32 {
+    0.5
+}
+fn default_one() -> f32 {
+    1.0
+}
+fn default_quality() -> u8 {
+    94
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreativePreviewResult {
+    /// Base64 data URL ("data:image/jpeg;base64,...")
+    pub data_url: String,
+    pub width: u32,
+    pub height: u32,
+    pub elapsed_ms: u64,
+    pub aligned_shifts: Vec<(i32, i32)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreativeSaveResult {
+    pub asset: MediaAsset,
+    pub output_path: String,
+    pub output_dir: String,
+    pub copied_to_clipboard: bool,
+    pub elapsed_ms: u64,
 }

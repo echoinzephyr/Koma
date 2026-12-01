@@ -1,17 +1,21 @@
 pub mod arw_fast;
 pub mod cache;
 pub mod commands;
+pub mod creative;
 pub mod db;
 pub mod drives;
 pub mod editor_export;
 pub mod exporter;
 pub mod hif_video;
+mod io_scheduler;
+pub mod jpeg_meta;
 pub mod models;
 pub mod os_transfer;
 pub mod paths;
 pub mod protocol;
 pub mod raw_decode;
 pub mod scanner;
+pub mod xmp;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -95,9 +99,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_drives,
+            commands::get_io_metrics,
             commands::scan_folder,
             commands::prefetch_assets,
             commands::cancel_queued_thumbs,
+            commands::promote_queued_thumbs,
             commands::video_details,
             commands::set_assets_flag,
             commands::set_assets_rating,
@@ -119,6 +125,12 @@ pub fn run() {
             commands::detect_external_editors,
             commands::copy_assets_to_clipboard,
             commands::start_drag_assets,
+            commands::preview_creative,
+            commands::render_and_save_creative,
+            commands::save_rendered_creative_jpeg,
+            commands::list_creative_assets,
+            commands::delete_creative_asset,
+            commands::get_creative_output_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Koma");

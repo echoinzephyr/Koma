@@ -43,6 +43,11 @@ export function useShortcuts(): void {
           st.setExportModalOpen(false);
           return;
         }
+        if (st.creativeModalOpen) {
+          e.preventDefault();
+          st.closeCreativeStudio();
+          return;
+        }
         if (st.viewMode !== "grid") {
           e.preventDefault();
           st.setViewMode("grid");
@@ -61,7 +66,7 @@ export function useShortcuts(): void {
         return;
       }
 
-      if (st.exportModalOpen || st.settingsModalOpen) return;
+      if (st.exportModalOpen || st.settingsModalOpen || st.creativeModalOpen) return;
 
       // ? Shortcut cheat sheet
       if (e.key === "?" || (e.shiftKey && code === "Slash")) {
@@ -185,7 +190,7 @@ export function useShortcuts(): void {
       switch (code) {
         case "Home":
           e.preventDefault();
-          st.navigate(-100000);
+          st.navigate(-100000, st.viewMode === "grid" ? "home" : "keyboard");
           return;
         case "End":
           e.preventDefault();
@@ -296,6 +301,22 @@ export function useShortcuts(): void {
         case "Backslash":
           e.preventDefault();
           if (!st.showBeforeAfter) st.setShowBeforeAfter(true);
+          return;
+        case "KeyA":
+          e.preventDefault();
+          if (st.viewMode === "loupe" || st.viewMode === "compare") {
+            st.toggleFocusPeaking();
+            const on = usePhotoStore.getState().focusPeaking;
+            st.pushToast(on ? "已开启峰值对焦 (A)" : "已关闭峰值对焦");
+          }
+          return;
+        case "KeyH":
+          e.preventDefault();
+          if (st.viewMode === "loupe" || st.viewMode === "compare") {
+            st.toggleShowClipping();
+            const on = usePhotoStore.getState().showClipping;
+            st.pushToast(on ? "已开启高光/暗部溢出提示 (H)" : "已关闭溢出提示");
+          }
           return;
         case "KeyF":
           e.preventDefault();

@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
@@ -11,6 +10,7 @@ use walkdir::WalkDir;
 use crate::db::Database;
 use crate::drives::probe_sony_card_structure;
 use crate::hif_video::ffmpeg_available;
+use crate::io_scheduler::{scheduler, Priority, Request};
 use crate::models::{
     AssetKind, DateBucket, ExifSummary, MediaAsset, PickFlag, ScanResult, ScanStats,
 };
@@ -33,20 +33,30 @@ struct RawGroupEntry {
 /// Scans a folder or Sony SD card root and groups ARW + JPG/HIF + Video + Sidecar XML.
 #[cfg(test)]
 pub fn scan_directory(root_str: &str, db: &Database) -> Result<ScanResult, String> {
-    scan_progressively(root_str, db, None)
+    scan_progressively(root_str, db, None, &|| false)
 }
 pub fn scan_progressively(
     root_str: &str,
     db: &Database,
     on_first: Option<&dyn Fn(&[MediaAsset]) -> Result<(), String>>,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<ScanResult, String> {
     let start = Instant::now();
     let root = PathBuf::from(root_str);
-    if !root.exists() || !root.is_dir() {
-        return Err(format!("目录不存在或无法访问: {root_str}"));
+    let foreground = Request::new(Priority::Visible, cancelled);
+    let background = Request::new(Priority::Background, cancelled);
+    let check = || foreground.check().map_err(|_| "已切换目录".to_string());
+    let (is_sony_card, has_dcim, has_sony_video) = {
+        let _permit = foreground.acquire(&root).map_err(|_| "已切换目录")?;
+        if !root.is_dir() {
+            return Err(format!("目录不存在或无法访问: {root_str}"));
+        }
+        probe_sony_card_structure(&root)
+    };
+    check()?;
+    if is_sony_card {
+        scheduler().mark_sony(&root);
     }
-
-    let (is_sony_card, has_dcim, has_sony_video) = probe_sony_card_structure(&root);
 
     // If user selected a Sony SD card root, scan only DCIM and PRIVATE/M4ROOT/CLIP
     // to skip System Volume Information and unrelated camera DB files.
@@ -68,7 +78,7 @@ pub fn scan_progressively(
     let mut total_files = 0usize;
 
     for subroot in &scan_roots {
-        for entry in WalkDir::new(subroot)
+        let mut walk = WalkDir::new(subroot)
             .follow_links(false)
             .into_iter()
             .filter_entry(|e| {
@@ -76,9 +86,15 @@ pub fn scan_progressively(
                 !name.starts_with('.')
                     && !name.eq_ignore_ascii_case("System Volume Information")
                     && !name.eq_ignore_ascii_case("$RECYCLE.BIN")
-            })
-            .flatten()
-        {
+            });
+        loop {
+            check()?;
+            let entry = {
+                let _permit = foreground.acquire(subroot).map_err(|_| "已切换目录")?;
+                walk.next()
+            };
+            let Some(entry) = entry else { break };
+            let Ok(entry) = entry else { continue };
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -116,7 +132,10 @@ pub fn scan_progressively(
                 continue;
             }
 
-            let meta = match entry.metadata() {
+            let meta = match {
+                let _permit = foreground.acquire(path).map_err(|_| "已切换目录")?;
+                entry.metadata()
+            } {
                 Ok(m) => m,
                 Err(_) => continue,
             };
@@ -171,32 +190,46 @@ pub fn scan_progressively(
         }
     }
 
-    let has_ffmpeg = ffmpeg_available();
+    check()?;
 
     // Parallel EXIF & asset construction
     let mut entries: Vec<_> = groups.into_values().collect();
     let mut assets = Vec::with_capacity(entries.len());
-    if let Some(send) = on_first.filter(|_| entries.len() > 64) {
+    if entries.len() > 64 {
         // File timestamps are available from the directory walk, before EXIF I/O.
         entries.select_nth_unstable_by(64, |a, b| {
             b.mtime_secs
                 .cmp(&a.mtime_secs)
                 .then_with(|| b.stem.cmp(&a.stem))
         });
-        let mut first: Vec<_> = entries
-            .drain(..64)
-            .collect::<Vec<_>>()
-            .into_par_iter()
-            .filter_map(build_media_asset)
-            .collect();
+
+        let page: Vec<_> = entries.drain(..64).collect();
+        let mut first: Vec<_> = visible_pool().install(|| {
+            page.into_par_iter()
+                .filter_map(|entry| build_media_asset(entry, &foreground))
+                .collect()
+        });
+        check()?;
         hydrate(&mut first, db);
-        send(&first)?;
+        if let Some(send) = on_first {
+            send(&first)?;
+        }
         assets = first;
     }
-    let mut remaining: Vec<_> = entries
-        .into_par_iter()
-        .filter_map(build_media_asset)
-        .collect();
+    check()?;
+    let first_only = assets.is_empty();
+    let (io, pool) = if first_only {
+        (&foreground, visible_pool())
+    } else {
+        (&background, background_pool())
+    };
+    let mut remaining: Vec<_> = pool.install(|| {
+        entries
+            .into_par_iter()
+            .filter_map(|entry| build_media_asset(entry, io))
+            .collect()
+    });
+    check()?;
     hydrate(&mut remaining, db);
     assets.extend(remaining);
 
@@ -247,14 +280,37 @@ pub fn scan_progressively(
         scan_ms: start.elapsed().as_millis() as u64,
     };
 
+    check()?;
+    let has_ffmpeg = ffmpeg_available();
+    check()?;
     Ok(ScanResult {
         root_path: root.to_string_lossy().to_string(),
         is_sony_card,
         assets,
+        creative_assets: Vec::new(),
         date_buckets,
         stats,
         ffmpeg_available: has_ffmpeg,
     })
+}
+
+fn visible_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| exif_pool("visible"))
+}
+
+fn background_pool() -> &'static rayon::ThreadPool {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| exif_pool("background"))
+}
+
+fn exif_pool(priority: &'static str) -> rayon::ThreadPool {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8));
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .thread_name(move |index| format!("scan-{priority}-{index}"))
+        .build()
+        .expect("scan EXIF pool")
 }
 
 fn hydrate(assets: &mut [MediaAsset], db: &Database) {
@@ -273,7 +329,8 @@ fn hydrate(assets: &mut [MediaAsset], db: &Database) {
     }
 }
 
-fn build_media_asset(g: RawGroupEntry) -> Option<MediaAsset> {
+fn build_media_asset(g: RawGroupEntry, io: &Request<'_>) -> Option<MediaAsset> {
+    io.check().ok()?;
     let kind = match (&g.raw_path, &g.jpg_path, &g.hif_path, &g.video_path) {
         (Some(_), Some(_), _, _) => AssetKind::PairedRawJpg,
         (Some(_), None, Some(_), _) => AssetKind::PairedRawHif,
@@ -294,7 +351,7 @@ fn build_media_asset(g: RawGroupEntry) -> Option<MediaAsset> {
         .or(g.hif_path.as_deref());
 
     let (mut exif, exif_datetime) = if let Some(src) = exif_source {
-        read_exif_fast(src)
+        read_exif_fast(src, io)
     } else {
         (ExifSummary::default(), None)
     };
@@ -358,29 +415,34 @@ fn build_media_asset(g: RawGroupEntry) -> Option<MediaAsset> {
         rating: 0,
         edit_recipe: None,
         exported_before: false,
+        is_creative: false,
+        creative_mode: None,
     })
 }
 
-fn read_exif_fast(path: &Path) -> (ExifSummary, Option<NaiveDateTime>) {
+fn read_exif_fast(path: &Path, io: &Request<'_>) -> (ExifSummary, Option<NaiveDateTime>) {
     let mut summary = ExifSummary {
         orientation: 1,
         ..Default::default()
     };
 
-    let file = match File::open(path) {
-        Ok(f) => f,
-        Err(_) => return (summary, None),
-    };
-    let result = if path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("arw"))
-    {
-        crate::arw_fast::read_scan_exif(file)
-    } else {
-        exif::Reader::new()
-            .read_from_container(&mut BufReader::with_capacity(64 * 1024, file))
-            .ok()
-    };
+    let result = io
+        .with_file(path, |file| {
+            Ok(
+                if path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("arw"))
+                {
+                    crate::arw_fast::read_scan_exif(file)
+                } else {
+                    exif::Reader::new()
+                        .read_from_container(&mut BufReader::with_capacity(64 * 1024, file))
+                        .ok()
+                },
+            )
+        })
+        .ok()
+        .flatten();
     let exif = match result {
         Some(e) => e,
         None => return (summary, None),
@@ -480,6 +542,30 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn cancelling_after_first_page_skips_remaining_scan() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let root = tempfile::tempdir().unwrap();
+        let photos = root.path().join("photos");
+        fs::create_dir(&photos).unwrap();
+        for index in 0..130 {
+            fs::write(photos.join(format!("{index:04}.jpg")), []).unwrap();
+        }
+        let db = Database::open(&root.path().join("test.sqlite")).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let scan = scan_progressively(
+            photos.to_str().unwrap(),
+            &db,
+            Some(&|page| {
+                assert_eq!(page.len(), 64);
+                cancelled.store(true, Ordering::Release);
+                Ok(())
+            }),
+            &|| cancelled.load(Ordering::Acquire),
+        );
+        assert_eq!(scan.unwrap_err(), "已切换目录");
+    }
+
+    #[test]
     fn first_page_is_published_once_and_included_in_final_result() {
         let root = tempfile::tempdir().unwrap();
         let photos = root.path().join("photos");
@@ -497,6 +583,7 @@ mod tests {
                 seen.borrow_mut().extend(page.iter().map(|a| a.id.clone()));
                 Ok(())
             }),
+            &|| false,
         )
         .unwrap();
         assert_eq!(seen.borrow().len(), 64);
