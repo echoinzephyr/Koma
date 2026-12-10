@@ -209,21 +209,65 @@ fn extract_arw_from_reader(
     path: &Path,
 ) -> Result<ExtractedPreview, String> {
     if file_len < 16 {
-        return Err("File too small to be a valid TIFF/ARW".into());
+        return Err("File too small to be a valid RAW file".into());
     }
 
-    let mut header = [0u8; 8];
-    file.read_exact(&mut header)
-        .map_err(|e| format!("Failed to read TIFF header: {e}"))?;
+    let mut head16 = [0u8; 16];
+    file.read_exact(&mut head16)
+        .map_err(|e| format!("Failed to read RAW header: {e}"))?;
 
+    // Fast path 1: Fujifilm `.RAF` ("FUJIFILMCCD-RAW ") stores embedded JPEG offset/length at bytes 84..92
+    if &head16[..15] == b"FUJIFILMCCD-RAW" && file_len >= 96 {
+        file.seek(SeekFrom::Start(84))
+            .map_err(|e| format!("Failed to seek RAF header: {e}"))?;
+        let mut raf_meta = [0u8; 8];
+        file.read_exact(&mut raf_meta)
+            .map_err(|e| format!("Failed to read RAF preview span: {e}"))?;
+        let jpg_off = u32::from_be_bytes([raf_meta[0], raf_meta[1], raf_meta[2], raf_meta[3]]) as u64;
+        let jpg_len = u32::from_be_bytes([raf_meta[4], raf_meta[5], raf_meta[6], raf_meta[7]]) as u64;
+        if jpg_off > 0 && jpg_len > 1024 && jpg_off + jpg_len <= file_len {
+            let mut jpeg_bytes = vec![0u8; jpg_len as usize];
+            file.seek(SeekFrom::Start(jpg_off))
+                .map_err(|e| format!("Failed to seek RAF JPEG: {e}"))?;
+            file.read_exact(&mut jpeg_bytes)
+                .map_err(|e| format!("Failed to read RAF JPEG: {e}"))?;
+            if jpeg_bytes.starts_with(&[0xFF, 0xD8]) {
+                return Ok(ExtractedPreview {
+                    jpeg_bytes,
+                    orientation: 1,
+                });
+            }
+        }
+    }
+
+    // Fast path 2: ISO-BMFF Canon `.CR3` ("ftypcrx ") — scan first 8MB for embedded preview JPEG
+    if &head16[4..8] == b"ftyp" {
+        let probe_len = file_len.min(8 * 1024 * 1024) as usize;
+        file.seek(SeekFrom::Start(0))
+            .map_err(|e| format!("Failed to seek CR3: {e}"))?;
+        let mut buf = vec![0u8; probe_len];
+        file.read_exact(&mut buf)
+            .map_err(|e| format!("Failed to read CR3 probe: {e}"))?;
+        if let Some(best) = find_largest_embedded_jpeg(&buf) {
+            return Ok(ExtractedPreview {
+                jpeg_bytes: best,
+                orientation: 1,
+            });
+        }
+        return Err(format!("No embedded preview found in CR3 {}", path.display()));
+    }
+
+    // Fast path 3: Standard TIFF/IFD RAWs (ARW, CR2, NEF, NRW, DNG, ORF, PEF, SRW, 3FR, RW2)
+    let header = &head16[0..8];
     let little_endian = match &header[0..2] {
         b"II" => true,
         b"MM" => false,
-        _ => return Err("Not a TIFF-based ARW file".into()),
+        _ => return Err("Not a supported TIFF/RAF/CR3 RAW file".into()),
     };
 
     let magic = read_u16(&header[2..4], little_endian);
-    if magic != 42 {
+    // Standard TIFF = 42, Panasonic RW2 = 85, Olympus ORF = 0x4F52 / 0x5352
+    if !matches!(magic, 42 | 85 | 0x4F52 | 0x5352) {
         return Err(format!("Unsupported TIFF magic: {magic}"));
     }
 
@@ -515,6 +559,35 @@ fn parse_mpf_preview_span(tiff: &[u8], mpf_base: u64, file_len: u64) -> Option<(
         }
     }
     best
+}
+
+fn find_largest_embedded_jpeg(buf: &[u8]) -> Option<Vec<u8>> {
+    let mut best: Option<&[u8]> = None;
+    let mut pos = 0usize;
+    while pos + 4 < buf.len() {
+        if buf[pos] == 0xFF && buf[pos + 1] == 0xD8 && buf[pos + 2] == 0xFF {
+            let mut end = pos + 3;
+            while end + 1 < buf.len() {
+                if buf[end] == 0xFF && buf[end + 1] == 0xD9 {
+                    let slice = &buf[pos..=end + 1];
+                    if slice.len() > 8 * 1024
+                        && best.map_or(true, |prev| slice.len() > prev.len())
+                    {
+                        best = Some(slice);
+                    }
+                    pos = end + 2;
+                    break;
+                }
+                end += 1;
+            }
+            if end + 1 >= buf.len() {
+                break;
+            }
+        } else {
+            pos += 1;
+        }
+    }
+    best.map(|s| s.to_vec())
 }
 
 fn read_u16(b: &[u8], le: bool) -> u16 {

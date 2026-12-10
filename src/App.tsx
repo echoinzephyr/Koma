@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { FolderOpen, Loader2 } from "lucide-react";
 import { CompareView } from "./components/CompareView";
-import { CreativeStudioModal } from "./components/CreativeStudioModal";
+import { invoke } from "@tauri-apps/api/core";
+import { EjectBusyModal } from "./components/EjectBusyModal";
+import { ExifFrameModal } from "./components/ExifFrameModal";
 import { ExportModal } from "./components/ExportModal";
 import { FilterStrip } from "./components/FilterStrip";
 import { LoupeView } from "./components/LoupeView";
@@ -13,6 +15,8 @@ import { ShortcutsModal } from "./components/ShortcutsModal";
 import { TitleBar } from "./components/TitleBar";
 import type { HistogramData } from "./components/WebGLPhotoCanvas";
 import { WelcomeView } from "./components/WelcomeView";
+import * as api from "./lib/api";
+import { normalizeUiLanguage, translate } from "./i18n";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { usePhotoStore } from "./store/usePhotoStore";
 
@@ -26,6 +30,63 @@ export default function App() {
 
   useEffect(() => {
     void store.init();
+  }, []);
+
+  // Automatically rescan active local folder when external files are added, deleted, or renamed
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let debounceTimer: number | null = null;
+    void api
+      .onFolderChanged((changedRoot) => {
+        const st = usePhotoStore.getState();
+        if (!st.rootPath || st.scanning) return;
+        if (st.rootPath.toLowerCase() !== changedRoot.toLowerCase()) return;
+        if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+        debounceTimer = window.setTimeout(() => {
+          const latest = usePhotoStore.getState();
+          if (latest.rootPath && !latest.scanning) {
+            latest.pushToast(
+              translate(
+                normalizeUiLanguage(latest.settings.uiLanguage),
+                "toast.folderChanged",
+              ),
+            );
+            void latest.openFolder(latest.rootPath);
+          }
+        }, 600);
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!store.settings.mcpGalleryEnabled) return;
+    const publishSelection = () => {
+      const current = usePhotoStore.getState();
+      void invoke("set_mcp_gallery_selection", { root: current.rootPath, ids: current.selectedIds }).catch(() => {});
+    };
+    publishSelection();
+    return usePhotoStore.subscribe((next, previous) => {
+      if (next.rootPath !== previous.rootPath || next.selectedIds !== previous.selectedIds) publishSelection();
+    });
+  }, [store.settings.mcpGalleryEnabled]);
+
+  // Re-sync Windows system accent color whenever the user returns to Koma
+  useEffect(() => {
+    const onFocus = () => {
+      const st = usePhotoStore.getState();
+      if (st.settings.accentTheme === "system") {
+        void st.refreshSystemAccentColor();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
 
   // Completely disable default WebView2/Edge browser context menu outside text inputs
@@ -57,15 +118,16 @@ export default function App() {
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     const isSingleMediaFile = (path: string) =>
-      /\.(arw|jpg|jpeg|hif|heif|heic|mp4|mov|xml)$/i.test(path);
+      /\.(arw|cr2|cr3|nef|nrw|raf|orf|rw2|dng|pef|srw|3fr|jpg|jpeg|png|gif|avif|jxl|tif|tiff|webp|hif|heif|heic|mp4|mov|mkv|webm|mts|m2ts|xml|xmp)$/i.test(
+        path,
+      );
 
     void getCurrentWebview()
       .onDragDropEvent((event) => {
         const st = usePhotoStore.getState();
         if (event.payload.type === "enter") {
           if (st.internalDragActive) return;
-          const first = event.payload.paths[0];
-          if (first && !isSingleMediaFile(first)) {
+          if (event.payload.paths.length > 0) {
             setExternalDragOver(true);
           }
           return;
@@ -79,6 +141,23 @@ export default function App() {
           if (event.payload.paths.length === 0 || st.internalDragActive) return;
           const first = event.payload.paths[0];
           if (isSingleMediaFile(first)) {
+            const sep = Math.max(first.lastIndexOf("\\"), first.lastIndexOf("/"));
+            if (sep > 0) {
+              const parentDir = first.slice(0, sep);
+              const fileName = first.slice(sep + 1);
+              const dot = fileName.lastIndexOf(".");
+              const stem = dot > 0 ? fileName.slice(0, dot) : fileName;
+              void st.openFolder(parentDir).then(() => {
+                const latest = usePhotoStore.getState();
+                const match = latest.assets.find(
+                  (a) => a.stem.toLowerCase() === stem.toLowerCase(),
+                );
+                if (match) {
+                  latest.setSelectedIds([match.id], match.id);
+                  latest.setViewMode("loupe");
+                }
+              });
+            }
             return;
           }
           void st.openFolder(first);
@@ -124,10 +203,10 @@ export default function App() {
                 <FolderOpen className="w-6 h-6" />
               </div>
               <div className="text-sm font-semibold text-zinc-100">
-                松开鼠标以切换照片目录
+                松开鼠标以打开照片或目录
               </div>
               <div className="text-xs text-zinc-400">
-                将自动扫描并合并 ARW + JPG / HIF
+                自动扫描并合并 RAW + JPG / HIF
               </div>
             </div>
           )}
@@ -153,7 +232,8 @@ export default function App() {
       </div>
 
       {/* Modals */}
-      <CreativeStudioModal />
+      <EjectBusyModal />
+      <ExifFrameModal />
       <ExportModal />
       <SettingsModal />
       <ShortcutsModal />

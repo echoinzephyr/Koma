@@ -180,7 +180,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
             }}
             className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 transition whitespace-nowrap ${
               isWholeMonthSelected
-                ? "bg-amber-500 text-zinc-950 font-semibold"
+                ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold"
                 : "bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300"
             }`}
             title={`筛选 ${viewYm.year} 年 ${viewYm.month} 月全部 ${curMonthTotal} 张`}
@@ -199,7 +199,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
             }}
             className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 transition whitespace-nowrap ${
               isWholeYearSelected
-                ? "bg-amber-500 text-zinc-950 font-semibold"
+                ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold"
                 : "bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300"
             }`}
             title={`筛选 ${viewYm.year} 全年 ${curYearTotal} 张`}
@@ -343,7 +343,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                     }}
                     className={`w-full h-14 rounded-xl flex flex-col items-center justify-center transition-all ${
                       isSelectedYear
-                        ? "bg-amber-500 text-zinc-950 font-bold shadow-md shadow-amber-500/25"
+                        ? "bg-amber-500 text-[var(--pv-accent-fg)] font-bold shadow-md shadow-amber-500/25"
                         : hasPhotos
                           ? isCurrent
                             ? "bg-amber-500/14 text-amber-200 border border-amber-400/45 font-semibold"
@@ -355,7 +355,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                     {hasPhotos && (
                       <span
                         className={`text-[10px] tabular-nums mt-0.5 ${
-                          isSelectedYear ? "text-zinc-950/80" : "text-amber-400/90"
+                          isSelectedYear ? "text-[var(--pv-accent-fg-muted)]" : "text-amber-400/90"
                         }`}
                       >
                         {cnt} 张
@@ -371,7 +371,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                         onClose();
                       }}
                       title={`直接筛选 ${y} 全年 ${cnt} 张`}
-                      className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-black/65 hover:bg-amber-500 text-[9px] text-zinc-200 hover:text-zinc-950 font-medium opacity-0 group-hover:opacity-100 transition"
+                      className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-black/65 hover:bg-amber-500 text-[9px] text-zinc-200 hover:text-[var(--pv-accent-fg)] font-medium opacity-0 group-hover:opacity-100 transition"
                     >
                       全年
                     </button>
@@ -403,7 +403,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                   }}
                   className={`w-full h-14 rounded-xl flex flex-col items-center justify-center transition-all ${
                     isSelectedMonth
-                      ? "bg-amber-500 text-zinc-950 font-bold shadow-md shadow-amber-500/25"
+                      ? "bg-amber-500 text-[var(--pv-accent-fg)] font-bold shadow-md shadow-amber-500/25"
                       : hasPhotos
                         ? isViewingMonth
                           ? "bg-amber-500/14 text-amber-200 border border-amber-400/45 font-semibold"
@@ -415,7 +415,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                   {hasPhotos && (
                     <span
                       className={`text-[10px] tabular-nums mt-0.5 ${
-                        isSelectedMonth ? "text-zinc-950/80" : "text-amber-400/90"
+                        isSelectedMonth ? "text-[var(--pv-accent-fg-muted)]" : "text-amber-400/90"
                       }`}
                     >
                       {cnt} 张
@@ -431,7 +431,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                       onClose();
                     }}
                     title={`直接筛选 ${viewYm.year} 年 ${m} 月全部 ${cnt} 张`}
-                    className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-black/65 hover:bg-amber-500 text-[9px] text-zinc-200 hover:text-zinc-950 font-medium opacity-0 group-hover:opacity-100 transition"
+                    className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-black/65 hover:bg-amber-500 text-[9px] text-zinc-200 hover:text-[var(--pv-accent-fg)] font-medium opacity-0 group-hover:opacity-100 transition"
                   >
                     整月
                   </button>
@@ -503,7 +503,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                   title={hasPhotos ? `${cell.key} · ${cell.count} 张` : `${cell.key} · 无拍摄`}
                   className={`h-10 rounded-xl flex flex-col items-center justify-center leading-none transition-all ${
                     isSelected
-                      ? "bg-amber-500 text-zinc-950 font-bold shadow-md shadow-amber-500/25 scale-[1.03]"
+                      ? "bg-amber-500 text-[var(--pv-accent-fg)] font-bold shadow-md shadow-amber-500/25 scale-[1.03]"
                       : inSelectedPeriod
                         ? "bg-amber-500/20 text-amber-200 border border-amber-400/40 font-semibold"
                         : hasPhotos
@@ -515,7 +515,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                   {hasPhotos && (
                     <span
                       className={`text-[9px] tabular-nums mt-0.5 ${
-                        isSelected ? "text-zinc-950/80 font-semibold" : "text-amber-400/90"
+                        isSelected ? "text-[var(--pv-accent-fg-muted)] font-semibold" : "text-amber-400/90"
                       }`}
                     >
                       {cell.count}

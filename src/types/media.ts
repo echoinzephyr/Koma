@@ -7,6 +7,63 @@ export type AssetKind =
   | "video";
 
 export type PickFlag = "none" | "picked" | "rejected";
+export type ColorLabel = "none" | "red" | "yellow" | "green" | "blue" | "purple";
+
+export const COLOR_LABEL_META: Record<
+  Exclude<ColorLabel, "none">,
+  { zh: string; en: string; dotClass: string; badgeClass: string }
+> = {
+  red: {
+    zh: "红色",
+    en: "Red",
+    dotClass: "bg-rose-500",
+    badgeClass: "bg-rose-500/20 text-rose-300 border-rose-500/40",
+  },
+  yellow: {
+    zh: "黄色",
+    en: "Yellow",
+    dotClass: "bg-amber-400",
+    badgeClass: "bg-amber-400/20 text-amber-200 border-amber-400/40",
+  },
+  green: {
+    zh: "绿色",
+    en: "Green",
+    dotClass: "bg-emerald-400",
+    badgeClass: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+  },
+  blue: {
+    zh: "蓝色",
+    en: "Blue",
+    dotClass: "bg-sky-400",
+    badgeClass: "bg-sky-500/20 text-sky-300 border-sky-500/40",
+  },
+  purple: {
+    zh: "紫色",
+    en: "Purple",
+    dotClass: "bg-violet-400",
+    badgeClass: "bg-violet-500/20 text-violet-300 border-violet-500/40",
+  },
+};
+
+export interface StartupTarget {
+  folderPath: string;
+  fileStem?: string | null;
+}
+
+export interface TrashAssetsResult {
+  trashedAssets: number;
+  trashedFiles: number;
+  failedAssets: number;
+  removedIds: string[];
+  errors: string[];
+}
+
+export interface RenameAssetsResult {
+  renamedAssets: number;
+  renamedFiles: number;
+  skippedAssets: number;
+  errors: string[];
+}
 
 export interface ExifSummary {
   cameraModel?: string | null;
@@ -91,10 +148,9 @@ export interface MediaAsset {
   exif: ExifSummary;
   flag: PickFlag;
   rating: number;
+  colorLabel?: ColorLabel;
   editRecipe?: EditRecipe | null;
   exportedBefore: boolean;
-  isCreative?: boolean;
-  creativeMode?: string | null;
 }
 
 export interface DateBucket {
@@ -118,7 +174,6 @@ export interface ScanResult {
   rootPath: string;
   isSonyCard: boolean;
   assets: MediaAsset[];
-  creativeAssets?: MediaAsset[];
   dateBuckets: DateBucket[];
   stats: ScanStats;
   ffmpegAvailable: boolean;
@@ -137,6 +192,78 @@ export interface DriveInfo {
   hasSonyVideo: boolean;
   totalBytes: number;
   freeBytes: number;
+  hardwareKind?: StorageHardwareKind | null;
+  busType?: string;
+  physicalKey?: string;
+  canEject?: boolean;
+  ejectBlockReason?: string | null;
+}
+
+export interface EjectBlocker {
+  pid: number;
+  processName: string;
+  exePath?: string | null;
+  samplePaths: string[];
+  isExplorer: boolean;
+  explorerWindowCount: number;
+  canCloseGently: boolean;
+}
+
+export interface EjectDriveResult {
+  ejected: boolean;
+  letter: string;
+  mountPath: string;
+  ejectedLetters: string[];
+  method: string;
+  message: string;
+  vetoReason?: string | null;
+  blockers: EjectBlocker[];
+}
+
+export function isPathOnMount(
+  path: string | null | undefined,
+  mountPath: string,
+): boolean {
+  if (!path || !mountPath) return false;
+  const p = path.trim().replace(/\//g, "\\").toUpperCase();
+  const m = mountPath.trim().replace(/\//g, "\\").toUpperCase();
+  const bare = m.replace(/\\+$/, "");
+  const norm = bare ? `${bare}\\` : m;
+  return p === bare || p.startsWith(norm);
+}
+
+export function driveDeviceBadge(drive: DriveInfo): {
+  label: string;
+  isCard: boolean;
+} {
+  if (drive.isSonyCard && drive.hardwareKind === "cfexpress") {
+    return { label: "SONY CFx", isCard: true };
+  }
+  if (drive.isSonyCard) {
+    return { label: "SONY SD", isCard: true };
+  }
+  if (drive.hardwareKind === "cfexpress") {
+    return { label: "CF / CFx", isCard: true };
+  }
+  if (drive.hardwareKind === "portableSsd") {
+    return { label: "移动 SSD", isCard: false };
+  }
+  if (
+    drive.hardwareKind === "hdd" &&
+    (drive.busType === "USB" || drive.isRemovable || drive.canEject)
+  ) {
+    return { label: "移动 HDD", isCard: false };
+  }
+  if (drive.hardwareKind === "sdCard") {
+    return { label: "SD / TF", isCard: true };
+  }
+  if (drive.hasDcim) {
+    return { label: "DCIM", isCard: true };
+  }
+  if (drive.isRemovable || drive.canEject) {
+    return { label: "可移动盘", isCard: false };
+  }
+  return { label: "本地磁盘", isCard: false };
 }
 
 export type ExportMode =
@@ -190,12 +317,24 @@ export interface ExportSummary {
 }
 
 export type ThumbFit = "cover" | "contain";
-export type AccentTheme = "amber" | "lime";
-export type SurfaceTone = "graphite" | "studio" | "oled";
+export type AccentTheme =
+  | "amber"
+  | "lime"
+  | "sony"
+  | "cyan"
+  | "cobalt"
+  | "rose"
+  | "violet"
+  | "silver"
+  | "system"
+  | "custom";
+export type SurfaceTone = "graphite" | "studio" | "midnight" | "oled" | "light";
+export type UiLanguage = "zh-CN" | "en";
 export type UiFont = "noto" | "harmony" | "wenkai" | "system";
 export type StartupBehavior = "welcome" | "lastFolder" | "autoSonyCard";
 export type LoupeWheelAction = "zoom" | "navigate";
 export type ExternalEditorPrefer = "raw" | "jpg";
+export type FocusPeakingColor = "lime" | "red" | "cyan" | "yellow";
 
 export interface AppSettings {
   // 1. Browse & Appearance
@@ -206,7 +345,9 @@ export interface AppSettings {
   defaultGridCols: number;
   defaultSortMode: SortMode;
   accentTheme: AccentTheme;
+  customAccentColor: string;
   surfaceTone: SurfaceTone;
+  uiLanguage?: UiLanguage;
   uiFont: UiFont;
   uiZoom: number;
   enableAnimations: boolean;
@@ -219,13 +360,22 @@ export interface AppSettings {
   loupeZoomScale: number;
   defaultFilmstripOpen: boolean;
   defaultCompareSync: boolean;
+  focusPeakingColor: FocusPeakingColor;
+  defaultInspectorOpen: boolean;
+  showLoupeExifBar: boolean;
+  defaultHideRejected: boolean;
 
-  // 3. Transfer & Export
+  // 3. Transfer, EXIF Frame & Export
   defaultTransferFormat: TransferFormat;
   shareJpegQuality: number;
   shareMaxLongEdge: number | null;
   defaultExportDir: string;
-  creativeOutputDir: string;
+  frameOutputDir: string;
+  frameDefaultFormat: ExifFrameFormat;
+  frameDefaultQuality: number;
+  frameDefaultMaxLongEdge: number | null;
+  defaultExportMode: ExportMode;
+  defaultIncludeXmp: boolean;
   defaultExportOrg: FolderOrganization;
   defaultSkipExported: boolean;
 
@@ -236,6 +386,9 @@ export interface AppSettings {
 
   // 5. Cache & Storage
   customCacheDir: string;
+  mcpGalleryEnabled: boolean;
+  mechanicalVolumes: string[];
+  volumeProfileOverrides: Record<string, StorageOverrideMode>;
   cacheLimitMb: number;
   recentFolders: string[];
 }
@@ -248,7 +401,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultGridCols: 5,
   defaultSortMode: "timeDesc",
   accentTheme: "amber",
+  customAccentColor: "#38BDF8",
   surfaceTone: "graphite",
+  uiLanguage: "zh-CN",
   uiFont: "noto",
   uiZoom: 1.0,
   enableAnimations: true,
@@ -260,12 +415,21 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   loupeZoomScale: 2.2,
   defaultFilmstripOpen: true,
   defaultCompareSync: true,
+  focusPeakingColor: "lime",
+  defaultInspectorOpen: true,
+  showLoupeExifBar: true,
+  defaultHideRejected: false,
 
   defaultTransferFormat: "jpgPreferred",
   shareJpegQuality: 92,
   shareMaxLongEdge: null,
   defaultExportDir: "",
-  creativeOutputDir: "",
+  frameOutputDir: "",
+  frameDefaultFormat: "jpg",
+  frameDefaultQuality: 94,
+  frameDefaultMaxLongEdge: null,
+  defaultExportMode: "rawAndJpg",
+  defaultIncludeXmp: true,
   defaultExportOrg: "byDateYmd",
   defaultSkipExported: true,
 
@@ -274,9 +438,75 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   ffmpegPath: "",
 
   customCacheDir: "",
+  mcpGalleryEnabled: false,
+  mechanicalVolumes: [],
+  volumeProfileOverrides: {},
   cacheLimitMb: 2048,
   recentFolders: [],
 };
+
+export type StorageHardwareKind =
+  | "nvmeSsd"
+  | "sataSsd"
+  | "cfexpress"
+  | "portableSsd"
+  | "sdCard"
+  | "hdd"
+  | "network"
+  | "unknown";
+
+export type StorageMediaMode =
+  | "fast"
+  | "fastCard"
+  | "constrained"
+  | "mechanical";
+
+export type StorageOverrideMode =
+  | "auto"
+  | "fast"
+  | "constrained"
+  | "mechanical";
+
+export interface StorageVolumeProfile {
+  letter: string;
+  mountPath: string;
+  label: string;
+  physicalKey: string;
+  driveType: string;
+  busType: string;
+  detectedKind: StorageHardwareKind;
+  effectiveMedia: StorageMediaMode;
+  overrideMode: StorageOverrideMode;
+  readConcurrency: number;
+  exportStreams: number;
+  isSonyCard: boolean;
+  totalBytes: number;
+  freeBytes: number;
+}
+
+export interface McpStatusInfo {
+  galleryEnabled: boolean;
+  pipeName: string;
+  binaryAvailable: boolean;
+  binaryPath: string;
+  dataRoot: string;
+  toolsCount: number;
+}
+
+export interface FileHashEntry {
+  role: "raw" | "jpg" | "hif" | "video" | "xml" | string;
+  label: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  blake3: string;
+}
+
+export interface AssetHashResult {
+  assetId: string;
+  files: FileHashEntry[];
+  elapsedMs: number;
+}
 
 export interface CacheStats {
   dataRoot: string;
@@ -308,75 +538,33 @@ export interface FfmpegStatus {
 }
 
 export type ViewMode = "grid" | "loupe" | "compare";
-export type FormatFilter = "all" | "paired" | "raw" | "jpg" | "video" | "creative";
-export type CreativeTool =
-  | "doubleExposure"
-  | "stack"
-  | "exifFrame"
-  | "hdr"
-  | "focusStack";
-export type DoubleExposureBlend =
-  | "average"
-  | "additive"
-  | "lighten"
-  | "darken"
-  | "screen";
-export type StackMode = "mean" | "max" | "median" | "min";
+export type FormatFilter = "all" | "paired" | "raw" | "jpg" | "video";
+export type ExifFrameFormat = "jpg" | "png" | "webp";
 
-export interface CreativeRequest {
-  tool: "doubleExposure" | "stack" | "hdr" | "focusStack";
-  assetIds: string[];
-  sourceRoot: string;
-  blendMode: string;
-  weight?: number;
-  offsetX?: number;
-  offsetY?: number;
-  scale?: number;
-  flipX?: boolean;
-  autoAlign?: boolean;
-  strength?: number;
-  jpegQuality?: number;
-  maxLongEdge?: number | null;
-  outputDirOverride?: string | null;
-}
-
-export interface CreativePreviewResult {
-  dataUrl: string;
-  width: number;
-  height: number;
-  elapsedMs: number;
-  alignedShifts: [number, number][];
-}
-
-export interface CreativeSaveResult {
-  asset: MediaAsset;
+export interface ExifFrameSaveResult {
   outputPath: string;
   outputDir: string;
   copiedToClipboard: boolean;
+  clipboardError: string | null;
   elapsedMs: number;
 }
 
-export function creativeModeLabel(mode?: string | null): string {
-  switch (mode) {
-    case "doubleExposure":
-      return "重曝";
-    case "stackMean":
-      return "慢门堆栈";
-    case "stackMax":
-      return "星轨叠加";
-    case "stackMedian":
-      return "去路人";
-    case "stackMin":
-      return "暗部堆栈";
-    case "hdrFusion":
-      return "HDR 融合";
-    case "focusStack":
-      return "景深合成";
-    case "exifFrame":
-      return "EXIF 相框";
-    default:
-      return "合成";
-  }
+export function externalEditorLabel(path?: string | null): string {
+  const trimmed = path?.trim();
+  if (!trimmed) return "外部修图";
+  const file = trimmed.split(/[\\/]/).pop() ?? "";
+  const stem = file.replace(/\.exe$/i, "");
+  const lower = stem.toLowerCase();
+  if (lower.includes("photocraft")) return "PhotoCraft";
+  if (lower.includes("lightcraft")) return "LightCraft";
+  if (lower.includes("lightroom")) return "Lightroom";
+  if (lower.includes("photoshop")) return "Photoshop";
+  if (lower.includes("captureone")) return "Capture One";
+  if (lower.includes("photolab")) return "DxO PhotoLab";
+  if (lower === "photo") return "Affinity Photo";
+  if (lower.includes("darktable")) return "darktable";
+  if (lower.includes("rawtherapee")) return "RawTherapee";
+  return stem || "外部修图";
 }
 export type FlagFilter = "all" | "picked" | "unflagged" | "hideRejected" | "rejected";
 export type SortMode =
@@ -389,10 +577,19 @@ export type SortMode =
   | "sizeAsc";
 export type TransferFormat = "jpgPreferred" | "rawAndJpg" | "rawOnly";
 
-export function mediaUrl(tier: "thumb" | "preview" | "full" | "video", assetId: string): string {
-  // Tauri v2 on Windows maps custom URI schemes to http://<scheme>.localhost/
+export function mediaUrl(
+  tier: "thumb" | "preview" | "full" | "video",
+  assetId: string,
+): string {
+  // Tauri v2 maps custom schemes to http://<scheme>.localhost/ on Windows
+  // and <scheme>://localhost/ on macOS / Linux WebKit.
+  const isWindows =
+    typeof navigator === "undefined" || /Win/i.test(navigator.userAgent);
+  const base = isWindows
+    ? "http://photoview.localhost"
+    : "photoview://localhost";
   const version = tier === "preview" ? "?v=2" : "";
-  return `http://photoview.localhost/${tier}/${encodeURIComponent(assetId)}${version}`;
+  return `${base}/${tier}/${encodeURIComponent(assetId)}${version}`;
 }
 
 export function formatBytes(bytes: number): string {
@@ -419,21 +616,32 @@ export function formatDuration(secs?: number | null): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export function kindBadge(kind: AssetKind): { label: string; className: string } {
+function rawExtLabel(rawPath?: string | null): string {
+  if (!rawPath) return "RAW";
+  const dot = rawPath.lastIndexOf(".");
+  if (dot < 0 || dot >= rawPath.length - 1) return "RAW";
+  return rawPath.slice(dot + 1).toUpperCase();
+}
+
+export function kindBadge(
+  kind: AssetKind,
+  rawPath?: string | null,
+): { label: string; className: string } {
+  const rawLabel = rawExtLabel(rawPath);
   switch (kind) {
     case "pairedRawJpg":
       return {
-        label: "ARW+JPG",
+        label: `${rawLabel}+JPG`,
         className: "bg-amber-500/20 text-amber-300 border-amber-500/40",
       };
     case "pairedRawHif":
       return {
-        label: "ARW+HIF",
+        label: `${rawLabel}+HIF`,
         className: "bg-orange-500/20 text-orange-300 border-orange-500/40",
       };
     case "rawOnly":
       return {
-        label: "ARW",
+        label: rawLabel,
         className: "bg-sky-500/20 text-sky-300 border-sky-500/40",
       };
     case "jpgOnly":

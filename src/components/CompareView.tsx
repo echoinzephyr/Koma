@@ -10,6 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { getFocusPeakingOption } from "../lib/accentTheme";
 import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
 import { kindBadge, mediaUrl } from "../types/media";
 import { Filmstrip } from "./Filmstrip";
@@ -111,7 +112,7 @@ export const CompareView: React.FC = () => {
         <div className="text-sm text-zinc-300">请在网格中至少选择 2 张照片进行并排对比</div>
         <button
           onClick={() => store.setViewMode("grid")}
-          className="mt-3 px-3.5 py-1.5 rounded-lg bg-amber-500 text-zinc-950 text-xs font-semibold"
+          className="mt-3 px-3.5 py-1.5 rounded-lg bg-amber-500 text-[var(--pv-accent-fg)] text-xs font-semibold"
         >
           返回网格
         </button>
@@ -139,9 +140,18 @@ export const CompareView: React.FC = () => {
           <button
             onClick={() => store.toggleFocusPeaking()}
             title="实时峰值对焦轮廓 (A) — 快速看出哪张最锐"
+            style={
+              store.focusPeaking
+                ? {
+                    backgroundColor: `${getFocusPeakingOption(store.settings.focusPeakingColor).hex}2e`,
+                    borderColor: `${getFocusPeakingOption(store.settings.focusPeakingColor).hex}80`,
+                    color: getFocusPeakingOption(store.settings.focusPeakingColor).hex,
+                  }
+                : undefined
+            }
             className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs transition ${
               store.focusPeaking
-                ? "bg-[#D5ED65]/20 border-[#D5ED65]/50 text-[#D5ED65] font-medium"
+                ? "font-medium"
                 : "bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -334,6 +344,7 @@ export const CompareView: React.FC = () => {
                     fallbackSrc={mediaUrl("preview", asset.id)}
                     recipe={asset.editRecipe}
                     focusPeaking={store.focusPeaking}
+                    peakingColor={getFocusPeakingOption(store.settings.focusPeakingColor).rgb01}
                     showClipping={store.showClipping}
                     className="max-w-full max-h-full"
                   />

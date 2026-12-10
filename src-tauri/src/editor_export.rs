@@ -4,9 +4,12 @@ use image::{DynamicImage, Rgb, RgbImage};
 use rayon::prelude::*;
 
 use crate::cache::{encode_jpeg, resize_max_edge};
+use crate::color_mgmt::{
+    convert_jpeg_image_to_srgb_if_needed, linear_to_srgb, srgb_to_linear,
+};
 use crate::hif_video::decode_hif_to_jpeg;
 use crate::io_scheduler::Request;
-use crate::jpeg_meta::inject_source_metadata;
+use crate::jpeg_meta::inject_source_metadata_with_options;
 use crate::models::{AssetKind, EditRecipe, MediaAsset};
 use crate::raw_decode::{apply_orientation, decode_arw_full_resolution};
 
@@ -19,7 +22,7 @@ pub fn render_adjusted_jpeg(
     max_long_edge: Option<u32>,
     io: &Request<'_>,
 ) -> Result<Vec<u8>, String> {
-    let base_img = load_full_source_image(asset, io)?;
+    let (base_img, converted_to_srgb) = load_source_for_export(asset, io)?;
     let processed = match recipe {
         Some(r) if !r.is_identity() => apply_edit_recipe(base_img, r),
         _ => base_img,
@@ -29,10 +32,20 @@ pub fn render_adjusted_jpeg(
         _ => processed,
     };
     let encoded = encode_jpeg(&final_img, jpeg_quality)?;
-    Ok(inject_source_metadata(asset, encoded, io))
+    // Avoid stamping wide-gamut embedded ICC onto pixels already converted or developed to sRGB.
+    let preserve_source_icc = !converted_to_srgb;
+    Ok(inject_source_metadata_with_options(
+        asset,
+        encoded,
+        preserve_source_icc,
+        io,
+    ))
 }
 
-pub(crate) fn load_full_source_image(asset: &MediaAsset, io: &Request<'_>) -> Result<DynamicImage, String> {
+fn load_source_for_export(
+    asset: &MediaAsset,
+    io: &Request<'_>,
+) -> Result<(DynamicImage, bool), String> {
     let orient = asset.exif.orientation;
     match asset.kind {
         AssetKind::PairedRawJpg | AssetKind::JpgOnly => {
@@ -45,7 +58,37 @@ pub(crate) fn load_full_source_image(asset: &MediaAsset, io: &Request<'_>) -> Re
                 .map_err(|e| format!("Failed to read JPG {jp}: {e}"))?;
             let img = image::load_from_memory(&bytes)
                 .map_err(|e| format!("Failed to decode JPG {jp}: {e}"))?;
-            Ok(apply_orientation(img, orient))
+            let upright = apply_orientation(img, orient);
+            Ok(convert_jpeg_image_to_srgb_if_needed(upright, &bytes))
+        }
+        AssetKind::RawOnly => {
+            let (img, is_true_full) = load_source_with_resolution(asset, io)?;
+            Ok((img, is_true_full))
+        }
+        _ => {
+            let (img, _) = load_source_with_resolution(asset, io)?;
+            Ok((img, false))
+        }
+    }
+}
+
+pub(crate) fn load_source_with_resolution(
+    asset: &MediaAsset,
+    io: &Request<'_>,
+) -> Result<(DynamicImage, bool), String> {
+    let orient = asset.exif.orientation;
+    match asset.kind {
+        AssetKind::PairedRawJpg | AssetKind::JpgOnly => {
+            let jp = asset
+                .jpg_path
+                .as_deref()
+                .ok_or_else(|| "Missing JPG path".to_string())?;
+            let bytes = io
+                .read(Path::new(jp))
+                .map_err(|e| format!("Failed to read JPG {jp}: {e}"))?;
+            let img = image::load_from_memory(&bytes)
+                .map_err(|e| format!("Failed to decode JPG {jp}: {e}"))?;
+            Ok((apply_orientation(img, orient), true))
         }
         AssetKind::PairedRawHif | AssetKind::HifOnly => {
             let hp = asset
@@ -55,15 +98,14 @@ pub(crate) fn load_full_source_image(asset: &MediaAsset, io: &Request<'_>) -> Re
             let jpeg_bytes = decode_hif_to_jpeg(Path::new(hp), None, 98, io)?;
             let img = image::load_from_memory(&jpeg_bytes)
                 .map_err(|e| format!("Failed to decode HIF buffer: {e}"))?;
-            Ok(apply_orientation(img, orient))
+            Ok((apply_orientation(img, orient), true))
         }
         AssetKind::RawOnly => {
             let rp = asset
                 .raw_path
                 .as_deref()
                 .ok_or_else(|| "Missing ARW path".to_string())?;
-            let (img, _true_raw) = decode_arw_full_resolution(Path::new(rp), orient, io)?;
-            Ok(img)
+            decode_arw_full_resolution(Path::new(rp), orient, io)
         }
         AssetKind::Video => Err("Cannot render adjusted JPEG from a video asset".into()),
     }
@@ -120,17 +162,24 @@ pub fn apply_edit_recipe(mut img: DynamicImage, recipe: &EditRecipe) -> DynamicI
         let raw = rgb.as_mut();
         raw.par_chunks_mut(3 * 4096).for_each(|chunk| {
             for px in chunk.chunks_exact_mut(3) {
-                let mut r = (px[0] as f32 / 255.0) * exp_mult * r_gain;
-                let mut g = (px[1] as f32 / 255.0) * exp_mult * g_gain;
-                let mut b = (px[2] as f32 / 255.0) * exp_mult * b_gain;
+                // Physical linear-light exposure and white balance (exact match to WebGL2 shader)
+                let mut r = srgb_to_linear(px[0] as f32 / 255.0) * exp_mult * r_gain;
+                let mut g = srgb_to_linear(px[1] as f32 / 255.0) * exp_mult * g_gain;
+                let mut b = srgb_to_linear(px[2] as f32 / 255.0) * exp_mult * b_gain;
 
-                let lum = (0.2126 * r + 0.7152 * g + 0.0722 * b).clamp(0.0, 1.0);
-                let hi_mask = smoothstep(0.45, 1.0, lum);
-                let sh_mask = 1.0 - smoothstep(0.0, 0.55, lum);
-                let tone_delta = hi_strength * hi_mask + sh_strength * sh_mask;
-                r += tone_delta;
-                g += tone_delta;
-                b += tone_delta;
+                // Soft highlight roll-off in linear space before OETF
+                let lin_lum = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(0.0);
+                let hi_mask = smoothstep(0.22, 1.0, lin_lum);
+                let sh_mask = 1.0 - smoothstep(0.0, 0.28, lin_lum);
+                let tone_mult = (1.0 + hi_strength * hi_mask + sh_strength * sh_mask).max(0.0);
+                r *= tone_mult;
+                g *= tone_mult;
+                b *= tone_mult;
+
+                // Back to sRGB perceptual space for contrast & saturation
+                r = linear_to_srgb(r);
+                g = linear_to_srgb(g);
+                b = linear_to_srgb(b);
 
                 r = (r - 0.5) * contrast + 0.5;
                 g = (g - 0.5) * contrast + 0.5;
@@ -253,6 +302,11 @@ mod tests {
         assert_eq!(out.width(), 30);
         assert_eq!(out.height(), 50);
         let center = out.to_rgb8().get_pixel(15, 25).0;
-        assert!(center[0] >= 195 && center[0] <= 205);
+        // In physical linear light, +1 EV doubles linear radiance of sRGB 100/255 (~0.127 -> ~0.255 -> sRGB ~138)
+        assert!(
+            center[0] >= 134 && center[0] <= 143,
+            "expected linear +1 EV around 138, got {}",
+            center[0]
+        );
     }
 }

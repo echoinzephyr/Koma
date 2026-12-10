@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use walkdir::WalkDir;
@@ -17,12 +18,13 @@ pub struct AppPaths {
     pub db_path: PathBuf,
     pub webview2_dir: PathBuf,
     cache_root: RwLock<PathBuf>,
+    cache_epoch: AtomicU64,
 }
 
 impl AppPaths {
     pub fn resolve() -> Result<Self, String> {
-        let data_root = if let Ok(custom) = std::env::var("PHOTOVIEW_DATA_DIR") {
-            PathBuf::from(custom)
+        let data_root = if let Some(custom) = env_data_dir() {
+            custom
         } else if cfg!(debug_assertions) {
             let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
             manifest_dir
@@ -32,9 +34,11 @@ impl AppPaths {
         } else {
             let exe = std::env::current_exe()
                 .map_err(|e| format!("Failed to locate executable path: {e}"))?;
-            exe.parent()
-                .map(|p| p.join("data"))
-                .unwrap_or_else(|| PathBuf::from("data"))
+            let exe_dir = exe
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from("."));
+            resolve_release_data_root(&exe_dir, default_user_data_dir(), is_portable_dir_writable)
         };
 
         Self::from_root(data_root)
@@ -57,6 +61,7 @@ impl AppPaths {
             db_path: db_dir.join("photoview.sqlite"),
             webview2_dir,
             cache_root: RwLock::new(default_cache),
+            cache_epoch: AtomicU64::new(0),
         })
     }
 
@@ -65,6 +70,10 @@ impl AppPaths {
             .read()
             .map(|g| g.clone())
             .unwrap_or_else(|_| self.data_root.join("cache"))
+    }
+
+    pub fn cache_epoch(&self) -> u64 {
+        self.cache_epoch.load(Ordering::Acquire)
     }
 
     pub fn set_custom_cache_dir(&self, custom: &str) -> Result<PathBuf, String> {
@@ -76,6 +85,9 @@ impl AppPaths {
         };
         ensure_cache_subdirs(&next)?;
         if let Ok(mut guard) = self.cache_root.write() {
+            if *guard != next {
+                self.cache_epoch.fetch_add(1, Ordering::AcqRel);
+            }
             *guard = next.clone();
         }
         Ok(next)
@@ -97,13 +109,13 @@ impl AppPaths {
         self.cache_root().join("share")
     }
 
-    pub fn creations_dir(&self) -> PathBuf {
-        self.data_root.join("creations")
+    pub fn frames_dir(&self) -> PathBuf {
+        self.data_root.join("frames")
     }
 
-    /// Resolves where creative composite outputs should be saved on local storage.
-    /// Priority: explicit override -> settings.creative_output_dir -> default_export_dir/Koma创意 -> <data_root>/creations
-    pub fn resolve_creative_output_dir(
+    /// Resolves where EXIF framed photos should be saved on local storage.
+    /// Priority: explicit override -> settings.frame_output_dir -> default_export_dir/Koma相框 -> <data_root>/frames
+    pub fn resolve_frame_output_dir(
         &self,
         settings: &AppSettings,
         override_dir: Option<&str>,
@@ -113,17 +125,17 @@ impl AppPaths {
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
             .or_else(|| {
-                let s = settings.creative_output_dir.trim();
+                let s = settings.frame_output_dir.trim();
                 (!s.is_empty()).then(|| PathBuf::from(s))
             })
             .or_else(|| {
                 let s = settings.default_export_dir.trim();
-                (!s.is_empty()).then(|| PathBuf::from(s).join("Koma创意"))
+                (!s.is_empty()).then(|| PathBuf::from(s).join("Koma相框"))
             })
-            .unwrap_or_else(|| self.creations_dir());
+            .unwrap_or_else(|| self.frames_dir());
 
         fs::create_dir_all(&chosen).map_err(|e| {
-            format!("无法创建创意作品保存目录 {}: {e}", chosen.display())
+            format!("无法创建相框保存目录 {}: {e}", chosen.display())
         })?;
         Ok(chosen)
     }
@@ -154,6 +166,7 @@ impl AppPaths {
     }
 
     pub fn clear_cache_category(&self, category: &str) -> Result<CacheStats, String> {
+        self.cache_epoch.fetch_add(1, Ordering::AcqRel);
         let root = self.cache_root();
         let targets: Vec<PathBuf> = match category {
             "thumbs" => vec![root.join("thumbs")],
@@ -191,6 +204,8 @@ impl AppPaths {
         }
         let limit_bytes = limit_mb.saturating_mul(1024 * 1024);
         let root = self.cache_root();
+        let background = crate::io_scheduler::Request::new(crate::io_scheduler::Priority::Background, &|| false);
+        let mechanical = crate::io_scheduler::is_mechanical(&root);
 
         let mut entries: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
         let mut total_bytes = 0u64;
@@ -200,6 +215,7 @@ impl AppPaths {
             if let Ok(rd) = fs::read_dir(&dir) {
                 for e in rd.flatten() {
                     let p = e.path();
+                    let _permit = mechanical.then(|| background.acquire(&p).ok()).flatten();
                     if let Ok(meta) = e.metadata() {
                         if meta.is_file() {
                             let len = meta.len();
@@ -225,6 +241,7 @@ impl AppPaths {
             if total_bytes <= limit_bytes {
                 break;
             }
+            let _permit = mechanical.then(|| background.acquire(&path).ok()).flatten();
             if fs::remove_file(&path).is_ok() {
                 total_bytes = total_bytes.saturating_sub(len);
                 removed_files += 1;
@@ -234,6 +251,83 @@ impl AppPaths {
 
         Ok((removed_files, freed_bytes, self.cache_stats()))
     }
+}
+
+fn env_data_dir() -> Option<PathBuf> {
+    for key in ["KOMA_DATA_DIR", "PHOTOVIEW_DATA_DIR"] {
+        if let Ok(val) = std::env::var(key) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(PathBuf::from(trimmed));
+            }
+        }
+    }
+    None
+}
+
+fn default_user_data_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let p = PathBuf::from(local);
+            if !p.as_os_str().is_empty() {
+                return p.join("Koma");
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            let p = PathBuf::from(xdg);
+            if !p.as_os_str().is_empty() {
+                return p.join("koma");
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            let p = PathBuf::from(home);
+            if !p.as_os_str().is_empty() {
+                return p.join(".local").join("share").join("koma");
+            }
+        }
+    }
+    std::env::temp_dir().join("Koma")
+}
+
+/// Checks whether a candidate data directory (or its parent executable folder) is writable
+/// without leaving probe artifacts behind.
+fn is_portable_dir_writable(dir: &Path) -> bool {
+    let probe_target = if dir.is_dir() {
+        dir
+    } else if let Some(parent) = dir.parent() {
+        parent
+    } else {
+        return false;
+    };
+    tempfile::Builder::new()
+        .prefix(".koma-write-probe-")
+        .tempfile_in(probe_target)
+        .is_ok()
+}
+
+/// Resolves the release data root with portable/installed dual mode:
+/// - Explicit `portable.flag` next to the executable prefers `<exe_dir>/data` when writable.
+/// - Writable `<exe_dir>` keeps zero-C-drive portable layout `<exe_dir>/data`.
+/// - Read-only installation directories (such as `C:\Program Files\Koma`) safely fall back
+///   to the per-user data directory instead of crashing on startup.
+fn resolve_release_data_root(
+    exe_dir: &Path,
+    user_data_fallback: PathBuf,
+    can_write: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    let portable_dir = exe_dir.join("data");
+    let has_portable_flag = exe_dir.join("portable.flag").is_file();
+    if has_portable_flag && can_write(&portable_dir) {
+        return portable_dir;
+    }
+    if can_write(&portable_dir) {
+        return portable_dir;
+    }
+    user_data_fallback
 }
 
 fn ensure_cache_subdirs(cache_root: &Path) -> Result<(), String> {
@@ -322,5 +416,26 @@ mod tests {
         assert!(stats.total_bytes <= 1024 * 1024);
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn release_data_root_uses_portable_when_writable_and_falls_back_when_read_only() {
+        let exe_dir = tempfile::tempdir().unwrap();
+        let fallback = exe_dir.path().join("user-local-data");
+
+        // Writable exe dir -> portable <exe_dir>/data
+        let portable = resolve_release_data_root(exe_dir.path(), fallback.clone(), |_| true);
+        assert_eq!(portable, exe_dir.path().join("data"));
+
+        // Read-only install dir (e.g. C:\Program Files) -> falls back to per-user data dir
+        let installed = resolve_release_data_root(exe_dir.path(), fallback.clone(), |_| false);
+        assert_eq!(installed, fallback);
+
+        // Explicit portable.flag still falls back safely if directory is unwritable
+        fs::write(exe_dir.path().join("portable.flag"), "portable").unwrap();
+        let forced_ro = resolve_release_data_root(exe_dir.path(), fallback.clone(), |_| false);
+        assert_eq!(forced_ro, fallback);
+        let forced_rw = resolve_release_data_root(exe_dir.path(), fallback, |_| true);
+        assert_eq!(forced_rw, exe_dir.path().join("data"));
     }
 }

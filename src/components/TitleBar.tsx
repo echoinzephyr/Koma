@@ -10,6 +10,7 @@ import {
   HardDrive,
   HelpCircle,
   Info,
+  Loader2,
   Maximize2,
   MemoryStick,
   Minus,
@@ -17,7 +18,6 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
-  Sparkles,
   Square,
   X,
 } from "lucide-react";
@@ -26,8 +26,13 @@ import {
   assetCounts,
   usePhotoStore,
 } from "../store/usePhotoStore";
-import { formatBytes } from "../types/media";
+import {
+  driveDeviceBadge,
+  formatBytes,
+  isPathOnMount,
+} from "../types/media";
 import { BrandIcon } from "./BrandIcon";
+import { EjectIcon } from "./EjectIcon";
 
 export const TitleBar: React.FC = () => {
   const store = usePhotoStore();
@@ -131,21 +136,21 @@ export const TitleBar: React.FC = () => {
             title="返回主页"
             className="flex shrink-0 items-center gap-2 px-1.5 py-1 -ml-1.5 rounded-lg hover:bg-white/[0.06] text-zinc-100 transition active:scale-[0.98]"
           >
-            <BrandIcon className="w-6 h-6" />
+            <BrandIcon variant="small" className="w-6 h-6" />
             <span className="hidden text-xs font-semibold whitespace-nowrap min-[1200px]:inline">
               Koma 拾帧
             </span>
           </button>
         ) : (
           <div className="flex shrink-0 items-center gap-2">
-            <BrandIcon className="w-6 h-6" />
+            <BrandIcon variant="small" className="w-6 h-6" />
             <span className="hidden text-xs font-semibold whitespace-nowrap min-[1200px]:inline">
               Koma 拾帧
             </span>
           </div>
         )}
 
-        <div className="relative">
+        <div className="relative flex items-center gap-1">
           <button
             onClick={() => {
               setSourceMenuOpen((v) => !v);
@@ -171,17 +176,49 @@ export const TitleBar: React.FC = () => {
             />
           </button>
 
+          {(() => {
+            const activeDrive = store.rootPath
+              ? store.drives.find(
+                  (d) =>
+                    d.canEject && isPathOnMount(store.rootPath, d.mountPath),
+                )
+              : undefined;
+            if (!activeDrive) return null;
+            const ejecting = store.ejectingMounts.some(
+              (m) => m.toUpperCase() === activeDrive.mountPath.toUpperCase(),
+            );
+            return (
+              <button
+                type="button"
+                disabled={ejecting}
+                onClick={() => {
+                  setSourceMenuOpen(false);
+                  void store.ejectDrive(activeDrive.mountPath);
+                }}
+                title={`安全弹出 ${activeDrive.label} (${activeDrive.letter})（会自动关闭当前浏览视图）`}
+                aria-label={`安全弹出 ${activeDrive.label} (${activeDrive.letter})`}
+                className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-amber-500/18 border border-white/[0.06] hover:border-amber-400/40 text-zinc-300 hover:text-amber-300 disabled:opacity-50 transition active:scale-95"
+              >
+                {ejecting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                ) : (
+                  <EjectIcon className="w-3.5 h-3.5" />
+                )}
+              </button>
+            );
+          })()}
+
           {/* Source Switcher Popover (replaces clunky permanent left sidebar) */}
           {sourceMenuOpen && (
             <div className="pv-popover-in absolute left-0 top-full mt-2 w-80 rounded-2xl bg-[#15171f]/98 border border-white/[0.1] shadow-2xl backdrop-blur-xl p-3 space-y-3 z-50">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-zinc-400">
-                  存储卡与本地磁盘
+                  存储卡、移动设备与本地磁盘
                 </span>
                 <button
                   onClick={() => void store.refreshDrives()}
                   className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
-                  title="刷新存储卡"
+                  title="刷新磁盘与存储卡"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${store.loadingDrives ? "animate-spin text-amber-400" : ""}`}
@@ -200,14 +237,29 @@ export const TitleBar: React.FC = () => {
                           ),
                         )
                       : 0;
+                  const badge = driveDeviceBadge(d);
+                  const isEjecting = store.ejectingMounts.some(
+                    (m) => m.toUpperCase() === d.mountPath.toUpperCase(),
+                  );
+                  const showEject = Boolean(d.canEject || d.ejectBlockReason);
+
                   return (
-                    <button
+                    <div
                       key={d.mountPath}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
                         setSourceMenuOpen(false);
                         void store.openFolder(d.mountPath);
                       }}
-                      className={`w-full text-left px-3 py-2 rounded-xl border transition ${
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSourceMenuOpen(false);
+                          void store.openFolder(d.mountPath);
+                        }
+                      }}
+                      className={`w-full text-left px-3 py-2 rounded-xl border transition cursor-pointer ${
                         d.isSonyCard
                           ? "bg-amber-500/[0.07] border-amber-500/25 hover:border-amber-400/60"
                           : "bg-white/[0.02] border-white/[0.05] hover:bg-white/[0.06]"
@@ -215,30 +267,74 @@ export const TitleBar: React.FC = () => {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          {d.isSonyCard || d.isRemovable ? (
+                          {badge.isCard ? (
                             <MemoryStick
                               className={`w-3.5 h-3.5 shrink-0 ${
                                 d.isSonyCard ? "text-amber-400" : "text-sky-400"
                               }`}
                             />
                           ) : (
-                            <HardDrive className="w-3.5 h-3.5 shrink-0 text-zinc-500" />
+                            <HardDrive
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                d.canEject ? "text-sky-400" : "text-zinc-500"
+                              }`}
+                            />
                           )}
                           <span className="text-xs font-medium text-zinc-100 truncate">
                             {d.label} ({d.letter})
                             {d.probing ? " · 检测中…" : d.probeTimedOut ? " · 检测超时" : ""}
                           </span>
                         </div>
-                        {d.isSonyCard && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
-                            SONY SD
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {(d.isSonyCard || d.canEject) && (
+                            <span
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                                d.isSonyCard
+                                  ? "bg-amber-500/20 text-amber-300"
+                                  : "bg-sky-500/15 text-sky-300"
+                              }`}
+                            >
+                              {badge.label}
+                            </span>
+                          )}
+                          {showEject && (
+                            <button
+                              type="button"
+                              disabled={!d.canEject || isEjecting}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSourceMenuOpen(false);
+                                void store.ejectDrive(d.mountPath);
+                              }}
+                              title={
+                                d.canEject
+                                  ? `安全弹出 ${d.label} (${d.letter})`
+                                  : (d.ejectBlockReason ?? "当前不可弹出")
+                              }
+                              aria-label={`安全弹出 ${d.label} (${d.letter})`}
+                              className={`p-1 rounded-md transition ${
+                                d.canEject
+                                  ? "text-zinc-400 hover:text-amber-300 hover:bg-amber-500/18"
+                                  : "text-zinc-600 cursor-not-allowed"
+                              }`}
+                            >
+                              {isEjecting ? (
+                                <Loader2 className="w-3 h-3 animate-spin text-amber-400" />
+                              ) : (
+                                <EjectIcon className="w-3 h-3" />
+                              )}
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="mt-1.5 h-1 rounded-full bg-white/[0.07] overflow-hidden">
                         <div
                           className={`h-full rounded-full ${
-                            d.isSonyCard ? "bg-amber-400" : "bg-zinc-500"
+                            d.isSonyCard
+                              ? "bg-amber-400"
+                              : d.canEject
+                                ? "bg-sky-400"
+                                : "bg-zinc-500"
                           }`}
                           style={{ width: `${usedPct}%` }}
                         />
@@ -250,7 +346,7 @@ export const TitleBar: React.FC = () => {
                           {d.hasSonyVideo ? " · 视频" : ""}
                         </span>
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -283,19 +379,9 @@ export const TitleBar: React.FC = () => {
                 <button
                   onClick={() => {
                     setSourceMenuOpen(false);
-                    void store.openCreativeLibraryFolder();
-                  }}
-                  className="w-full py-1.5 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/18 text-amber-300 border border-amber-500/25 font-medium text-xs flex items-center justify-center gap-1.5 transition"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  打开本地创意作品目录
-                </button>
-                <button
-                  onClick={() => {
-                    setSourceMenuOpen(false);
                     void store.browseAndOpenFolder();
                   }}
-                  className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
+                  className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold text-xs flex items-center justify-center gap-1.5 transition"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
                   浏览本地文件夹 (Ctrl+O)
@@ -445,7 +531,7 @@ export const TitleBar: React.FC = () => {
             <button
               onClick={() => store.setExportModalOpen(true)}
               title="批量导出 (Ctrl+E)"
-              className="ml-1 flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-500 hover:bg-amber-400 text-zinc-950 transition"
+              className="ml-1 flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] transition"
             >
               <Download className="w-3 h-3" />
               导出

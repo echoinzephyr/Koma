@@ -18,6 +18,7 @@ interface WebGLPhotoCanvasProps {
   recipe?: EditRecipe | null;
   bypassEdits?: boolean;
   focusPeaking?: boolean;
+  peakingColor?: [number, number, number];
   showClipping?: boolean;
   cropMode?: boolean;
   onCropChange?: (crop: CropRect | null) => void;
@@ -56,7 +57,21 @@ uniform float u_aspect;
 uniform vec4 u_crop;
 uniform vec2 u_texel;
 uniform float u_peaking;
+uniform vec3 u_peakingColor;
 uniform float u_clipping;
+
+vec3 srgbToLinear(vec3 c) {
+  vec3 low = c / 12.92;
+  vec3 high = pow((c + 0.055) / 1.055, vec3(2.4));
+  return mix(high, low, lessThanEqual(c, vec3(0.04045)));
+}
+
+vec3 linearToSrgb(vec3 c) {
+  vec3 clamped = clamp(c, 0.0, 1.0);
+  vec3 low = clamped * 12.92;
+  vec3 high = 1.055 * pow(clamped, vec3(1.0 / 2.4)) - 0.055;
+  return mix(high, low, lessThanEqual(clamped, vec3(0.0031308)));
+}
 
 void main() {
   vec2 uv = vec2(u_crop.x + v_uv.x * u_crop.z, u_crop.y + v_uv.y * u_crop.w);
@@ -73,17 +88,21 @@ void main() {
 
   vec3 col = texture(u_tex, clamp(uv, 0.0, 1.0)).rgb;
 
+  // Physical linear-light exposure, white balance, and highlight/shadow tone mapping (matches Rust CPU export)
+  vec3 lin = srgbToLinear(col);
   float expMult = pow(2.0, u_exposure);
   float t = u_temperature / 100.0;
   float ti = u_tint / 100.0;
   vec3 wb = vec3(1.0 + t * 0.22 + ti * 0.08, 1.0 - ti * 0.14, 1.0 - t * 0.22 + ti * 0.08);
-  col = col * expMult * wb;
+  lin = lin * expMult * wb;
 
-  float lum = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-  float hiMask = smoothstep(0.45, 1.0, lum);
-  float shMask = 1.0 - smoothstep(0.0, 0.55, lum);
-  float toneDelta = (u_highlights / 100.0) * 0.35 * hiMask + (u_shadows / 100.0) * 0.35 * shMask;
-  col += vec3(toneDelta);
+  float linLum = max(dot(lin, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+  float hiMask = smoothstep(0.22, 1.0, linLum);
+  float shMask = 1.0 - smoothstep(0.0, 0.28, linLum);
+  float toneMult = max(1.0 + (u_highlights / 100.0) * 0.35 * hiMask + (u_shadows / 100.0) * 0.35 * shMask, 0.0);
+  lin *= toneMult;
+
+  col = linearToSrgb(lin);
 
   float cFactor = 1.0 + (u_contrast / 100.0) * 0.6;
   col = (col - 0.5) * cFactor + 0.5;
@@ -118,7 +137,7 @@ void main() {
     float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
     float edge = sqrt(gx * gx + gy * gy);
     float peak = smoothstep(0.32, 0.72, edge);
-    col = mix(col, vec3(0.835, 0.929, 0.396), peak * 0.92);
+    col = mix(col, u_peakingColor, peak * 0.92);
   }
 
   outColor = vec4(col, 1.0);
@@ -140,6 +159,7 @@ interface GlUniforms {
   crop: WebGLUniformLocation | null;
   texel: WebGLUniformLocation | null;
   peaking: WebGLUniformLocation | null;
+  peakingColor: WebGLUniformLocation | null;
   clipping: WebGLUniformLocation | null;
 }
 
@@ -237,6 +257,7 @@ function initWebGL(canvas: HTMLCanvasElement): GlContextState | null {
     crop: gl.getUniformLocation(program, "u_crop"),
     texel: gl.getUniformLocation(program, "u_texel"),
     peaking: gl.getUniformLocation(program, "u_peaking"),
+    peakingColor: gl.getUniformLocation(program, "u_peakingColor"),
     clipping: gl.getUniformLocation(program, "u_clipping"),
   };
 
@@ -272,6 +293,7 @@ export const WebGLPhotoCanvas: React.FC<WebGLPhotoCanvasProps> = ({
   recipe,
   bypassEdits = false,
   focusPeaking = false,
+  peakingColor = [0.835, 0.929, 0.396],
   showClipping = false,
   cropMode = false,
   onCropChange,
@@ -478,6 +500,12 @@ export const WebGLPhotoCanvas: React.FC<WebGLPhotoCanvasProps> = ({
         1.0 / Math.max(1, srcH)
       );
       gl.uniform1f(uniforms.peaking, focusPeaking ? 1.0 : 0.0);
+      gl.uniform3f(
+        uniforms.peakingColor,
+        peakingColor[0],
+        peakingColor[1],
+        peakingColor[2],
+      );
       gl.uniform1f(uniforms.clipping, showClipping ? 1.0 : 0.0);
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -557,6 +585,9 @@ export const WebGLPhotoCanvas: React.FC<WebGLPhotoCanvasProps> = ({
     effectiveRecipe.shadows,
     effectiveRecipe.saturation,
     focusPeaking,
+    peakingColor[0],
+    peakingColor[1],
+    peakingColor[2],
     showClipping,
     cropMode,
     webglLost,

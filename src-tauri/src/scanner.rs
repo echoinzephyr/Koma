@@ -10,7 +10,7 @@ use walkdir::WalkDir;
 use crate::db::Database;
 use crate::drives::probe_sony_card_structure;
 use crate::hif_video::ffmpeg_available;
-use crate::io_scheduler::{scheduler, Priority, Request};
+use crate::io_scheduler::{is_constrained, is_mechanical, scheduler, Priority, Request};
 use crate::models::{
     AssetKind, DateBucket, ExifSummary, MediaAsset, PickFlag, ScanResult, ScanStats,
 };
@@ -28,6 +28,7 @@ struct RawGroupEntry {
     jpg_size: u64,
     other_size: u64,
     mtime_secs: i64,
+    files: Vec<(PathBuf, u64, u128, u128)>,
 }
 
 /// Scans a folder or Sony SD card root and groups ARW + JPG/HIF + Video + Sidecar XML.
@@ -75,11 +76,13 @@ pub fn scan_progressively(
 
     let mut groups: HashMap<(String, String), RawGroupEntry> = HashMap::new();
     let mut xml_sidecars: HashMap<(String, String), PathBuf> = HashMap::new();
+    let mut xmp_sidecars: HashMap<(String, String), PathBuf> = HashMap::new();
     let mut total_files = 0usize;
 
     for subroot in &scan_roots {
         let mut walk = WalkDir::new(subroot)
             .follow_links(false)
+            .follow_root_links(false)
             .into_iter()
             .filter_entry(|e| {
                 let name = e.file_name().to_string_lossy();
@@ -125,15 +128,58 @@ pub fn scan_progressively(
                 continue;
             }
 
+            if ext == "xmp" {
+                // Match both `DSC0001.xmp` and `DSC0001.<RAW|JPG|HIF>.xmp` across camera brands
+                let normalized_stem = [
+                    ".arw", ".cr2", ".cr3", ".nef", ".nrw", ".raf", ".orf", ".rw2", ".dng",
+                    ".pef", ".srw", ".3fr", ".jpg", ".jpeg", ".hif", ".heif", ".heic",
+                ]
+                .iter()
+                .find_map(|sfx| key_stem.strip_suffix(sfx))
+                .unwrap_or(&key_stem)
+                .to_string();
+                xmp_sidecars.insert((key_folder, normalized_stem), path.to_path_buf());
+                continue;
+            }
+
             if !matches!(
                 ext.as_str(),
-                "arw" | "jpg" | "jpeg" | "hif" | "heif" | "heic" | "mp4" | "mov"
+                "arw"
+                    | "cr2"
+                    | "cr3"
+                    | "nef"
+                    | "nrw"
+                    | "raf"
+                    | "orf"
+                    | "rw2"
+                    | "dng"
+                    | "pef"
+                    | "srw"
+                    | "3fr"
+                    | "jpg"
+                    | "jpeg"
+                    | "png"
+                    | "gif"
+                    | "avif"
+                    | "jxl"
+                    | "tif"
+                    | "tiff"
+                    | "webp"
+                    | "hif"
+                    | "heif"
+                    | "heic"
+                    | "mp4"
+                    | "mov"
+                    | "mkv"
+                    | "webm"
+                    | "mts"
+                    | "m2ts"
             ) {
                 continue;
             }
 
             let meta = match {
-                let _permit = foreground.acquire(path).map_err(|_| "已切换目录")?;
+                let _permit = foreground.acquire(path.parent().unwrap_or(path)).map_err(|_| "已切换目录")?;
                 entry.metadata()
             } {
                 Ok(m) => m,
@@ -157,12 +203,17 @@ pub fn scan_progressively(
                     ..Default::default()
                 });
 
+            let nanos = |time: std::io::Result<SystemTime>| time.ok()
+                .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .map_or(0, |duration| duration.as_nanos());
+            group.files.push((path.to_path_buf(), size, nanos(meta.modified()), nanos(meta.created())));
             if mtime_secs > 0 && (group.mtime_secs == 0 || mtime_secs < group.mtime_secs) {
                 group.mtime_secs = mtime_secs;
             }
 
             match ext.as_str() {
-                "arw" => {
+                "arw" | "cr2" | "cr3" | "nef" | "nrw" | "raf" | "orf" | "rw2" | "dng" | "pef"
+                | "srw" | "3fr" => {
                     group.raw_path = Some(path.to_path_buf());
                     group.raw_size = size;
                 }
@@ -170,11 +221,19 @@ pub fn scan_progressively(
                     group.jpg_path = Some(path.to_path_buf());
                     group.jpg_size = size;
                 }
+                "png" | "gif" | "avif" | "jxl" | "tif" | "tiff" | "webp" => {
+                    if group.jpg_path.is_none() {
+                        group.jpg_path = Some(path.to_path_buf());
+                        group.jpg_size = size;
+                    } else {
+                        group.other_size += size;
+                    }
+                }
                 "hif" | "heif" | "heic" => {
                     group.hif_path = Some(path.to_path_buf());
                     group.other_size += size;
                 }
-                "mp4" | "mov" => {
+                "mp4" | "mov" | "mkv" | "webm" | "mts" | "m2ts" => {
                     group.video_path = Some(path.to_path_buf());
                     group.other_size += size;
                 }
@@ -192,7 +251,14 @@ pub fn scan_progressively(
 
     check()?;
 
-    // Parallel EXIF & asset construction
+    // Parallel EXIF & asset construction (reuse SQLite scan cache on both HDD and slow SD/NAS media)
+    let mechanical = is_mechanical(&root);
+    let use_metadata_cache = mechanical || is_constrained(&root);
+    let stored = if use_metadata_cache {
+        db.scan_metadata(root_str).unwrap_or_default()
+    } else {
+        HashMap::new()
+    };
     let mut entries: Vec<_> = groups.into_values().collect();
     let mut assets = Vec::with_capacity(entries.len());
     if entries.len() > 64 {
@@ -204,13 +270,18 @@ pub fn scan_progressively(
         });
 
         let page: Vec<_> = entries.drain(..64).collect();
-        let mut first: Vec<_> = visible_pool().install(|| {
-            page.into_par_iter()
-                .filter_map(|entry| build_media_asset(entry, &foreground))
-                .collect()
-        });
+        let mut first = build_groups(
+            page,
+            &foreground,
+            visible_pool(),
+            mechanical,
+            use_metadata_cache,
+            &stored,
+            db,
+            root_str,
+        );
         check()?;
-        hydrate(&mut first, db);
+        hydrate(&mut first, db, &xmp_sidecars);
         if let Some(send) = on_first {
             send(&first)?;
         }
@@ -223,14 +294,18 @@ pub fn scan_progressively(
     } else {
         (&background, background_pool())
     };
-    let mut remaining: Vec<_> = pool.install(|| {
-        entries
-            .into_par_iter()
-            .filter_map(|entry| build_media_asset(entry, io))
-            .collect()
-    });
+    let mut remaining = build_groups(
+        entries,
+        io,
+        pool,
+        mechanical,
+        use_metadata_cache,
+        &stored,
+        db,
+        root_str,
+    );
     check()?;
-    hydrate(&mut remaining, db);
+    hydrate(&mut remaining, db, &xmp_sidecars);
     assets.extend(remaining);
 
     // Sort chronologically, then by stem
@@ -287,7 +362,6 @@ pub fn scan_progressively(
         root_path: root.to_string_lossy().to_string(),
         is_sony_card,
         assets,
-        creative_assets: Vec::new(),
         date_buckets,
         stats,
         ffmpeg_available: has_ffmpeg,
@@ -313,20 +387,139 @@ fn exif_pool(priority: &'static str) -> rayon::ThreadPool {
         .expect("scan EXIF pool")
 }
 
-fn hydrate(assets: &mut [MediaAsset], db: &Database) {
+fn hydrate(
+    assets: &mut [MediaAsset],
+    db: &Database,
+    xmp_sidecars: &HashMap<(String, String), PathBuf>,
+) {
     let fingerprints: Vec<String> = assets.iter().map(|a| a.fingerprint.clone()).collect();
-    if let Ok((states, exported)) = db.load_asset_states(&fingerprints) {
-        for asset in assets.iter_mut() {
-            if let Some(st) = states.get(&asset.fingerprint) {
-                asset.flag = st.flag;
-                asset.rating = st.rating;
-                asset.edit_recipe = st.edit_recipe.clone();
+    let (states, exported) = db
+        .load_asset_states(&fingerprints)
+        .unwrap_or_default();
+    for asset in assets.iter_mut() {
+        if let Some(st) = states.get(&asset.fingerprint) {
+            asset.flag = st.flag;
+            asset.rating = st.rating;
+            asset.color_label = st.color_label;
+            asset.edit_recipe = st.edit_recipe.clone();
+        } else if !xmp_sidecars.is_empty() {
+            let key = (
+                asset.folder.to_ascii_lowercase(),
+                asset.stem.to_ascii_lowercase(),
+            );
+            if let Some(xmp_path) = xmp_sidecars.get(&key) {
+                if let Some(xmp) = crate::xmp::read_xmp_sidecar(xmp_path) {
+                    if let Some(flag) = xmp.flag {
+                        asset.flag = flag;
+                    }
+                    if let Some(rating) = xmp.rating {
+                        asset.rating = rating;
+                    }
+                    if let Some(color_label) = xmp.color_label {
+                        asset.color_label = color_label;
+                    }
+                    if let Some(recipe) = xmp.edit_recipe {
+                        asset.edit_recipe = Some(recipe);
+                    }
+                }
             }
-            if exported.contains(&asset.fingerprint) {
-                asset.exported_before = true;
+        }
+        if exported.contains(&asset.fingerprint) {
+            asset.exported_before = true;
+        }
+    }
+}
+
+fn scan_cache_key(entry: &mut RawGroupEntry) -> String {
+    entry.files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let encoded = serde_json::to_vec(&(
+        &entry.files,
+        &entry.raw_path,
+        &entry.jpg_path,
+        &entry.hif_path,
+        &entry.video_path,
+        &entry.sidecar_xml,
+    ))
+    .unwrap_or_default();
+    format!("v1-{}", blake3::hash(&encoded).to_hex())
+}
+
+fn build_groups(
+    mut entries: Vec<RawGroupEntry>,
+    io: &Request<'_>,
+    pool: &rayon::ThreadPool,
+    mechanical: bool,
+    use_metadata_cache: bool,
+    cached: &HashMap<String, MediaAsset>,
+    db: &Database,
+    root: &str,
+) -> Vec<MediaAsset> {
+    if !use_metadata_cache {
+        return pool.install(|| {
+            entries
+                .into_par_iter()
+                .filter_map(|entry| build_media_asset(entry, io))
+                .collect()
+        });
+    }
+    if !mechanical {
+        // Constrained media (SD card / USB reader / NAS): return cached hits instantly without I/O,
+        // and build only misses in parallel under the scheduler's Constrained permit cap.
+        let mut results = Vec::with_capacity(entries.len());
+        let mut misses = Vec::new();
+        for mut entry in entries {
+            let key = scan_cache_key(&mut entry);
+            if let Some(asset) = cached.get(&key) {
+                results.push(asset.clone());
+            } else {
+                misses.push((key, entry));
+            }
+        }
+        if !misses.is_empty() {
+            let built: Vec<(String, MediaAsset)> = pool.install(|| {
+                misses
+                    .into_par_iter()
+                    .filter_map(|(key, entry)| build_media_asset(entry, io).map(|asset| (key, asset)))
+                    .collect()
+            });
+            if !built.is_empty() && io.check().is_ok() {
+                for chunk in built.chunks(128) {
+                    if io.check().is_err() {
+                        break;
+                    }
+                    let _ = db.save_scan_metadata(root, chunk);
+                }
+            }
+            results.extend(built.into_iter().map(|(_, asset)| asset));
+        }
+        return results;
+    }
+    entries.sort_unstable_by(|a, b| (&a.folder, &a.stem).cmp(&(&b.folder, &b.stem)));
+    let mut results = Vec::with_capacity(entries.len());
+    let mut updates = Vec::new();
+    for mut entry in entries {
+        if io.check().is_err() {
+            break;
+        }
+        let key = scan_cache_key(&mut entry);
+        if let Some(asset) = cached.get(&key) {
+            results.push(asset.clone());
+        } else if let Some(asset) = build_media_asset(entry, io) {
+            updates.push((key, asset.clone()));
+            results.push(asset);
+            if updates.len() == 128 {
+                if io.check().is_err() {
+                    break;
+                }
+                let _ = db.save_scan_metadata(root, &updates);
+                updates.clear();
             }
         }
     }
+    if !updates.is_empty() && io.check().is_ok() {
+        let _ = db.save_scan_metadata(root, &updates);
+    }
+    results
 }
 
 fn build_media_asset(g: RawGroupEntry, io: &Request<'_>) -> Option<MediaAsset> {
@@ -358,6 +551,17 @@ fn build_media_asset(g: RawGroupEntry, io: &Request<'_>) -> Option<MediaAsset> {
 
     if exif.orientation == 0 {
         exif.orientation = 1;
+    }
+    if exif.width.is_none() {
+        if let Some(src) = g.jpg_path.as_deref() {
+            if let Ok((w, h)) = io.with_file(src, |file| {
+                image::ImageReader::new(BufReader::with_capacity(64 * 1024, file))
+                    .with_guessed_format()?.into_dimensions().map_err(std::io::Error::other)
+            }) {
+                exif.width = Some(w);
+                exif.height = Some(h);
+            }
+        }
     }
 
     let (captured_at, date_group) = match exif_datetime {
@@ -413,10 +617,9 @@ fn build_media_asset(g: RawGroupEntry, io: &Request<'_>) -> Option<MediaAsset> {
         exif,
         flag: PickFlag::None,
         rating: 0,
+        color_label: crate::models::ColorLabel::None,
         edit_recipe: None,
         exported_before: false,
-        is_creative: false,
-        creative_mode: None,
     })
 }
 
@@ -429,10 +632,12 @@ fn read_exif_fast(path: &Path, io: &Request<'_>) -> (ExifSummary, Option<NaiveDa
     let result = io
         .with_file(path, |file| {
             Ok(
-                if path
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("arw"))
-                {
+                if path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                    matches!(
+                        e.to_ascii_lowercase().as_str(),
+                        "arw" | "cr2" | "nef" | "nrw" | "dng" | "orf" | "pef" | "srw" | "3fr"
+                    )
+                }) {
                     crate::arw_fast::read_scan_exif(file)
                 } else {
                     exif::Reader::new()
@@ -627,5 +832,35 @@ mod tests {
 
         drop(db);
         let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn hydrates_unpersisted_assets_from_xmp_sidecars() {
+        let dir = tempfile::tempdir().unwrap();
+        let photos = dir.path().join("shoot");
+        fs::create_dir(&photos).unwrap();
+        fs::write(photos.join("DSC00100.ARW"), vec![0u8; 512]).unwrap();
+        fs::write(
+            photos.join("DSC00100.xmp"),
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmp:Rating=\"5\" xmp:Label=\"Green\" crs:Exposure2012=\"+0.50\"/></rdf:RDF></x:xmpmeta>",
+        )
+        .unwrap();
+
+        let db = Database::open(&dir.path().join("xmp.sqlite")).unwrap();
+        let res = scan_directory(photos.to_str().unwrap(), &db).unwrap();
+        assert_eq!(res.assets.len(), 1);
+        let asset = &res.assets[0];
+        assert_eq!(asset.rating, 5);
+        assert_eq!(asset.flag, PickFlag::Picked);
+        assert!((asset.edit_recipe.as_ref().unwrap().exposure - 0.5).abs() < 0.01);
+
+        // Local SQLite state must take precedence over sidecar on subsequent scans
+        db.update_assets(
+            &[asset.fingerprint.clone()],
+            &crate::db::AssetChange::Rating(2),
+        )
+        .unwrap();
+        let res2 = scan_directory(photos.to_str().unwrap(), &db).unwrap();
+        assert_eq!(res2.assets[0].rating, 2);
     }
 }

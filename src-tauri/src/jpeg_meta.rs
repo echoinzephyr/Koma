@@ -24,11 +24,27 @@ pub fn inject_source_metadata(
     encoded_jpeg: Vec<u8>,
     io: &Request<'_>,
 ) -> Vec<u8> {
+    inject_source_metadata_with_options(asset, encoded_jpeg, true, io)
+}
+
+/// Injects original EXIF (with Orientation normalized to 1) and optionally ICC color profile segments
+/// from the source JPG/ARW into a freshly encoded JPEG byte buffer.
+/// Pass `preserve_source_icc = false` when pixels were re-developed into sRGB (e.g. via `rawler`)
+/// so a camera Adobe RGB ICC profile from an embedded preview is never stamped onto sRGB pixels.
+pub fn inject_source_metadata_with_options(
+    asset: &MediaAsset,
+    encoded_jpeg: Vec<u8>,
+    preserve_source_icc: bool,
+    io: &Request<'_>,
+) -> Vec<u8> {
     if encoded_jpeg.len() < 4 || encoded_jpeg[0] != 0xFF || encoded_jpeg[1] != 0xD8 {
         return encoded_jpeg;
     }
 
-    let segs = extract_segments_for_asset(asset, io);
+    let mut segs = extract_segments_for_asset(asset, io);
+    if !preserve_source_icc {
+        segs.icc_app2.clear();
+    }
     if segs.exif_app1.is_none() && segs.icc_app2.is_empty() {
         return encoded_jpeg;
     }
@@ -351,6 +367,14 @@ mod tests {
         // Verify ICC_PROFILE marker survived injection
         let re_extracted = extract_segments_from_jpeg(&injected);
         assert_eq!(re_extracted.icc_app2.len(), 1);
+
+        // When source ICC is stripped (e.g. RAW developed to sRGB), EXIF stays intact without ICC
+        let mut exif_only = segs;
+        exif_only.icc_app2.clear();
+        let injected_srgb = inject_segments_into_jpeg(&fresh, &exif_only);
+        let re_srgb = extract_segments_from_jpeg(&injected_srgb);
+        assert!(re_srgb.exif_app1.is_some());
+        assert!(re_srgb.icc_app2.is_empty());
     }
 
     #[test]

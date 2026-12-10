@@ -1,26 +1,35 @@
 pub mod arw_fast;
 pub mod cache;
+pub mod color_mgmt;
 pub mod commands;
-pub mod creative;
 pub mod db;
 pub mod drives;
 pub mod editor_export;
+pub mod eject;
+pub mod exif_frame;
 pub mod exporter;
+pub mod file_ops;
 pub mod hif_video;
 mod io_scheduler;
 pub mod jpeg_meta;
+pub mod media_registry;
+pub mod mcp;
 pub mod models;
 pub mod os_transfer;
 pub mod paths;
+pub mod platform;
 pub mod protocol;
 pub mod raw_decode;
 pub mod scanner;
+mod storage_device;
+pub mod watcher;
 pub mod xmp;
 
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::cache::ImageCache;
 use crate::commands::AppState;
@@ -36,8 +45,12 @@ pub fn run() {
     );
     let db = Arc::new(Database::open(&paths.db_path).expect("Failed to open Koma SQLite DB"));
 
-    // Restore persisted custom cache dir, cache limit, and FFmpeg path on startup
+    // Restore persisted custom cache dir, cache limit, volume overrides, and FFmpeg path on startup
     let startup_settings = db.get_settings().unwrap_or_default();
+    io_scheduler::scheduler().set_volume_overrides(
+        &startup_settings.mechanical_volumes,
+        &startup_settings.volume_profile_overrides,
+    );
     if !startup_settings.custom_cache_dir.trim().is_empty() {
         let _ = paths.set_custom_cache_dir(&startup_settings.custom_cache_dir);
     }
@@ -61,6 +74,7 @@ pub fn run() {
     let scheduler = Arc::new(ProtocolScheduler::new(Arc::clone(&registry)));
     let webview2_dir = paths.webview2_dir.clone();
     let initial_zoom = startup_settings.ui_zoom.clamp(0.9, 1.5);
+    let mcp = mcp::desktop::DesktopMcp::new(paths.clone(), db.clone(), registry.clone());
 
     let state = AppState {
         paths,
@@ -68,17 +82,22 @@ pub fn run() {
         registry,
         exporting: AtomicBool::new(false),
         export_cancel: Arc::new(AtomicBool::new(false)),
+        allowed_blocker_pids: Mutex::new(HashSet::new()),
     };
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(state)
+        .manage(mcp)
         .manage(scheduler.clone())
         .register_asynchronous_uri_scheme_protocol("photoview", move |_ctx, request, responder| {
             scheduler.dispatch(request, responder);
         })
         .setup(move |app| {
+            let watcher = watcher::FolderWatcher::start(app.handle().clone());
+            app.manage(watcher);
+
             let builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("Koma 拾帧")
@@ -98,8 +117,15 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_startup_path,
             commands::get_drives,
+            commands::eject_drive,
+            commands::close_explorer_windows_for_drive,
+            commands::request_close_blocker_process,
             commands::get_io_metrics,
+            commands::get_storage_profiles,
+            commands::get_mcp_status,
+            commands::compute_asset_hashes,
             commands::scan_folder,
             commands::prefetch_assets,
             commands::cancel_queued_thumbs,
@@ -107,7 +133,10 @@ pub fn run() {
             commands::video_details,
             commands::set_assets_flag,
             commands::set_assets_rating,
+            commands::set_assets_color_label,
             commands::save_assets_edit_recipe,
+            commands::trash_assets,
+            commands::batch_rename_assets,
             commands::start_batch_export,
             commands::cancel_batch_export,
             commands::reveal_in_explorer,
@@ -115,6 +144,9 @@ pub fn run() {
             commands::get_app_settings,
             commands::save_app_settings,
             commands::reset_app_settings,
+            commands::get_system_accent_color,
+            commands::export_settings_to_file,
+            commands::import_settings_from_file,
             commands::clear_recent_folders,
             commands::clear_export_history,
             commands::get_cache_stats,
@@ -124,13 +156,12 @@ pub fn run() {
             commands::check_ffmpeg_status,
             commands::detect_external_editors,
             commands::copy_assets_to_clipboard,
+            commands::copy_file_path_to_clipboard,
             commands::start_drag_assets,
-            commands::preview_creative,
-            commands::render_and_save_creative,
-            commands::save_rendered_creative_jpeg,
-            commands::list_creative_assets,
-            commands::delete_creative_asset,
-            commands::get_creative_output_dir,
+            commands::get_frame_output_dir,
+            commands::prepare_exif_frame_source,
+            commands::save_exif_frame,
+            mcp::desktop::set_mcp_gallery_selection,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Koma");

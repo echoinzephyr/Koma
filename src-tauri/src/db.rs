@@ -5,18 +5,20 @@ use std::sync::Mutex;
 use chrono::Utc;
 use rusqlite::{params, Connection};
 
-use crate::models::{AppSettings, CreativeOutputRecord, EditRecipe, PickFlag};
+use crate::models::{AppSettings, ColorLabel, EditRecipe, MediaAsset, PickFlag};
 
 #[derive(Debug, Clone)]
 pub struct PersistedAssetState {
     pub flag: PickFlag,
     pub rating: u8,
+    pub color_label: ColorLabel,
     pub edit_recipe: Option<EditRecipe>,
 }
 
 pub enum AssetChange {
     Flag(PickFlag),
     Rating(u8),
+    ColorLabel(ColorLabel),
     Recipe(Option<EditRecipe>),
 }
 
@@ -24,20 +26,24 @@ pub struct Database {
     conn: Mutex<Connection>,
 }
 
+const SCHEMA_VERSION: i64 = 2;
+const SCAN_METADATA_RETENTION_SECS: i64 = 30 * 24 * 60 * 60;
+
 impl Database {
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn = Connection::open(path)
             .map_err(|e| format!("Failed to open SQLite database {}: {e}", path.display()))?;
         conn.execute_batch(
             "
+            PRAGMA busy_timeout = 5000;
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = NORMAL;
-            PRAGMA busy_timeout = 5000;
 
             CREATE TABLE IF NOT EXISTS asset_state (
                 fingerprint TEXT PRIMARY KEY,
                 flag TEXT NOT NULL DEFAULT 'none',
                 rating INTEGER NOT NULL DEFAULT 0,
+                color_label TEXT NOT NULL DEFAULT 'none',
                 edit_recipe_json TEXT,
                 updated_at INTEGER NOT NULL
             );
@@ -59,24 +65,78 @@ impl Database {
                 value TEXT NOT NULL
             );
 
-            CREATE TABLE IF NOT EXISTS creative_outputs (
-                id TEXT PRIMARY KEY,
-                output_path TEXT NOT NULL UNIQUE,
-                mode TEXT NOT NULL,
-                source_root TEXT NOT NULL,
-                source_stems TEXT NOT NULL,
-                created_at INTEGER NOT NULL
+            CREATE TABLE IF NOT EXISTS scan_metadata (
+                root TEXT NOT NULL,
+                signature TEXT NOT NULL,
+                asset_json TEXT NOT NULL,
+                saved_at INTEGER NOT NULL,
+                PRIMARY KEY(root, signature)
             );
 
-            CREATE INDEX IF NOT EXISTS idx_creative_outputs_root
-                ON creative_outputs(source_root);
+            CREATE INDEX IF NOT EXISTS idx_scan_metadata_saved_at
+                ON scan_metadata(saved_at);
             ",
         )
         .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
 
-        Ok(Self {
+        let current_version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap_or(0);
+        if current_version < 2 {
+            // Migrate v0/v1 databases that lack `color_label` on `asset_state`
+            let _ = conn.execute(
+                "ALTER TABLE asset_state ADD COLUMN color_label TEXT NOT NULL DEFAULT 'none'",
+                [],
+            );
+        }
+        if current_version < SCHEMA_VERSION {
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)
+                .map_err(|e| format!("Failed to update SQLite schema version: {e}"))?;
+        }
+
+        let db = Self {
             conn: Mutex::new(conn),
-        })
+        };
+        let _ = db.prune_stale_scan_metadata(SCAN_METADATA_RETENTION_SECS);
+        Ok(db)
+    }
+
+    pub fn schema_version(&self) -> Result<i64, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Evicts stale `scan_metadata` rows older than `max_age_secs` so SQLite does not grow unbounded.
+    pub fn prune_stale_scan_metadata(&self, max_age_secs: i64) -> Result<usize, String> {
+        let cutoff = Utc::now().timestamp().saturating_sub(max_age_secs.max(0));
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM scan_metadata WHERE saved_at < ?1", params![cutoff])
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn scan_metadata(&self, root: &str) -> Result<HashMap<String, MediaAsset>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare("SELECT signature, asset_json FROM scan_metadata WHERE root = ?1")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt.query_map([root], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().filter_map(|(key, data)| serde_json::from_str(&data).ok().map(|asset| (key, asset))).collect())
+    }
+
+    pub fn save_scan_metadata(&self, root: &str, items: &[(String, MediaAsset)]) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        {
+            let mut stmt = tx.prepare("INSERT OR IGNORE INTO scan_metadata (root, signature, asset_json, saved_at) VALUES (?1, ?2, ?3, ?4)")
+                .map_err(|e| e.to_string())?;
+            let time = Utc::now().timestamp();
+            for (key, asset) in items {
+                let data = serde_json::to_string(asset).map_err(|e| e.to_string())?;
+                stmt.execute(params![root, key, data, time]).map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn load_asset_states(
@@ -96,7 +156,7 @@ impl Database {
             let placeholders = vec!["?"; chunk.len()].join(",");
 
             let sql_state = format!(
-                "SELECT fingerprint, flag, rating, edit_recipe_json FROM asset_state WHERE fingerprint IN ({placeholders})"
+                "SELECT fingerprint, flag, rating, color_label, edit_recipe_json FROM asset_state WHERE fingerprint IN ({placeholders})"
             );
             let mut stmt = conn.prepare(&sql_state).map_err(|e| e.to_string())?;
             let rows = stmt
@@ -104,14 +164,15 @@ impl Database {
                     let fp: String = row.get(0)?;
                     let flag_s: String = row.get(1)?;
                     let rating: u8 = row.get(2)?;
-                    let edit_json: Option<String> = row.get(3)?;
-                    Ok((fp, flag_s, rating, edit_json))
+                    let color_s: String = row.get(3).unwrap_or_else(|_| "none".to_string());
+                    let edit_json: Option<String> = row.get(4)?;
+                    Ok((fp, flag_s, rating, color_s, edit_json))
                 })
                 .map_err(|e| e.to_string())?;
 
             for row in rows.flatten() {
                 let edit_recipe = row
-                    .3
+                    .4
                     .as_deref()
                     .and_then(|s| serde_json::from_str::<EditRecipe>(s).ok());
                 states.insert(
@@ -119,6 +180,7 @@ impl Database {
                     PersistedAssetState {
                         flag: PickFlag::from_str(&row.1),
                         rating: row.2.min(5),
+                        color_label: ColorLabel::from_str(&row.3),
                         edit_recipe,
                     },
                 );
@@ -146,6 +208,7 @@ impl Database {
         let (column, value) = match change {
             AssetChange::Flag(f) => ("flag", Value::Text(f.as_str().into())),
             AssetChange::Rating(r) => ("rating", Value::Integer(i64::from((*r).min(5)))),
+            AssetChange::ColorLabel(c) => ("color_label", Value::Text(c.as_str().into())),
             AssetChange::Recipe(r) => (
                 "edit_recipe_json",
                 match r {
@@ -254,110 +317,6 @@ impl Database {
         self.save_settings(&defaults)?;
         Ok(defaults)
     }
-
-    pub fn insert_creative_output(&self, rec: &CreativeOutputRecord) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        conn.execute(
-            "INSERT INTO creative_outputs (id, output_path, mode, source_root, source_stems, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(output_path) DO UPDATE SET
-               id = excluded.id,
-               mode = excluded.mode,
-               source_root = excluded.source_root,
-               source_stems = excluded.source_stems,
-               created_at = excluded.created_at",
-            params![
-                rec.id,
-                rec.output_path,
-                rec.mode,
-                rec.source_root,
-                rec.source_stems,
-                rec.created_at
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    pub fn list_creative_outputs(
-        &self,
-        source_root: Option<&str>,
-    ) -> Result<Vec<CreativeOutputRecord>, String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let mut out = Vec::new();
-        if let Some(root) = source_root {
-            let norm = normalize_root_key(root);
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, output_path, mode, source_root, source_stems, created_at
-                     FROM creative_outputs
-                     ORDER BY created_at DESC",
-                )
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |row| {
-                    Ok(CreativeOutputRecord {
-                        id: row.get(0)?,
-                        output_path: row.get(1)?,
-                        mode: row.get(2)?,
-                        source_root: row.get(3)?,
-                        source_stems: row.get(4)?,
-                        created_at: row.get(5)?,
-                    })
-                })
-                .map_err(|e| e.to_string())?;
-            for row in rows.flatten() {
-                if normalize_root_key(&row.source_root) == norm {
-                    out.push(row);
-                }
-            }
-        } else {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, output_path, mode, source_root, source_stems, created_at
-                     FROM creative_outputs
-                     ORDER BY created_at DESC",
-                )
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([], |row| {
-                    Ok(CreativeOutputRecord {
-                        id: row.get(0)?,
-                        output_path: row.get(1)?,
-                        mode: row.get(2)?,
-                        source_root: row.get(3)?,
-                        source_stems: row.get(4)?,
-                        created_at: row.get(5)?,
-                    })
-                })
-                .map_err(|e| e.to_string())?;
-            for row in rows.flatten() {
-                out.push(row);
-            }
-        }
-        Ok(out)
-    }
-
-    pub fn delete_creative_output(&self, id: &str) -> Result<Option<String>, String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let path: Option<String> = conn
-            .query_row(
-                "SELECT output_path FROM creative_outputs WHERE id = ?1",
-                params![id],
-                |row| row.get(0),
-            )
-            .ok();
-        conn.execute("DELETE FROM creative_outputs WHERE id = ?1", params![id])
-            .map_err(|e| e.to_string())?;
-        Ok(path)
-    }
-}
-
-fn normalize_root_key(path: &str) -> String {
-    path.trim()
-        .replace('/', "\\")
-        .trim_end_matches('\\')
-        .to_ascii_lowercase()
 }
 
 #[cfg(test)]
@@ -367,7 +326,7 @@ mod tests {
 
     #[test]
     fn legacy_settings_json_deserializes_with_defaults() {
-        let legacy = r#"{"defaultExportDir":"D:/Out","externalEditorPath":"","autoAdvanceOnFlag":false,"recentFolders":["E:/"],"cacheLimitMb":1024}"#;
+        let legacy = r#"{"defaultExportDir":"D:/Out","creativeOutputDir":"D:/Frames","creativeDefaultFormat":"png","creativeDefaultQuality":90,"externalEditorPath":"","autoAdvanceOnFlag":false,"recentFolders":["E:/"],"cacheLimitMb":1024}"#;
         let parsed: AppSettings = serde_json::from_str(legacy).unwrap();
         assert_eq!(parsed.default_export_dir, "D:/Out");
         assert!(!parsed.auto_advance_on_flag);
@@ -376,29 +335,16 @@ mod tests {
         assert_eq!(parsed.default_sort_mode, "timeDesc");
         assert_eq!(parsed.loupe_wheel_action, "zoom");
         assert_eq!(parsed.share_jpeg_quality, 92);
-        assert_eq!(parsed.creative_output_dir, "");
-    }
-
-    #[test]
-    fn creative_outputs_sqlite_roundtrip() {
-        let root = tempfile::tempdir().unwrap();
-        let db = Database::open(&root.path().join("creative.sqlite")).unwrap();
-        let rec = CreativeOutputRecord {
-            id: "cr_1".into(),
-            output_path: "D:\\Creations\\Koma_重曝_1.jpg".into(),
-            mode: "doubleExposure".into(),
-            source_root: "E:\\".into(),
-            source_stems: "DSC00001, DSC00002".into(),
-            created_at: 1700000000,
-        };
-        db.insert_creative_output(&rec).unwrap();
-        let list = db.list_creative_outputs(Some("e:/")).unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].mode, "doubleExposure");
-
-        let removed = db.delete_creative_output("cr_1").unwrap();
-        assert_eq!(removed.as_deref(), Some("D:\\Creations\\Koma_重曝_1.jpg"));
-        assert!(db.list_creative_outputs(None).unwrap().is_empty());
+        assert_eq!(parsed.frame_output_dir, "D:/Frames");
+        assert_eq!(parsed.custom_accent_color, "#38BDF8");
+        assert_eq!(parsed.focus_peaking_color, "lime");
+        assert!(parsed.default_inspector_open);
+        assert!(parsed.show_loupe_exif_bar);
+        assert!(!parsed.default_hide_rejected);
+        assert_eq!(parsed.frame_default_format, "png");
+        assert_eq!(parsed.frame_default_quality, 90);
+        assert_eq!(parsed.default_export_mode, "rawAndJpg");
+        assert!(parsed.default_include_xmp);
     }
 
     #[test]
@@ -469,5 +415,39 @@ mod tests {
 
         drop(db);
         let _ = std::fs::remove_file(tmp);
+    }
+
+    #[test]
+    fn tracks_schema_version_and_prunes_stale_scan_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("hygiene.sqlite")).unwrap();
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+
+        {
+            let conn = db.conn.lock().unwrap();
+            let old_ts = Utc::now().timestamp() - 40 * 24 * 60 * 60;
+            let fresh_ts = Utc::now().timestamp();
+            conn.execute(
+                "INSERT INTO scan_metadata (root, signature, asset_json, saved_at) VALUES (?1, ?2, ?3, ?4)",
+                params!["E:/old", "sig_old", "{}", old_ts],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO scan_metadata (root, signature, asset_json, saved_at) VALUES (?1, ?2, ?3, ?4)",
+                params!["E:/new", "sig_new", "{}", fresh_ts],
+            )
+            .unwrap();
+        }
+
+        let removed = db.prune_stale_scan_metadata(30 * 24 * 60 * 60).unwrap();
+        assert_eq!(removed, 1);
+
+        let remaining: i64 = db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(1) FROM scan_metadata", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(remaining, 1);
     }
 }

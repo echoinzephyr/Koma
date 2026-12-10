@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -277,7 +277,7 @@ fn export_single_asset(
             continue;
         }
         let mut tmp = tempfile::NamedTempFile::new_in(&dest_dir).map_err(err)?;
-        match read_export_chunks(source, &io, |bytes| tmp.write_all(bytes)) {
+        match read_export_chunks(source, &io, |bytes| io.write(&dest_dir, &mut tmp, bytes)) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::Interrupted && cancelled() => {
                 return Ok((0, 0))
@@ -297,7 +297,7 @@ fn export_single_asset(
                 &io,
             )?;
             let mut tmp = tempfile::NamedTempFile::new_in(&dest_dir).map_err(err)?;
-            std::io::Write::write_all(tmp.as_file_mut(), &data).map_err(err)?;
+            io.write(&dest_dir, tmp.as_file_mut(), &data).map_err(err)?;
             pending.push((tmp, candidate, None));
         }
     }
@@ -607,10 +607,9 @@ mod tests {
             exif: ExifSummary::default(),
             flag: PickFlag::Picked,
             rating: 5,
+            color_label: crate::models::ColorLabel::None,
             edit_recipe: None,
             exported_before: false,
-            is_creative: false,
-            creative_mode: None,
         };
 
         let cfg = ExportConfig {

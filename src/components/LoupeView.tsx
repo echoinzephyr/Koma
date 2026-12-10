@@ -9,17 +9,18 @@ import {
   Film,
   Focus,
   FolderSearch,
+  Frame,
   GripVertical,
   Loader2,
   RotateCcw,
   RotateCw,
-  Sparkles,
   Star,
   Sun,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { getFocusPeakingOption } from "../lib/accentTheme";
 import * as api from "../lib/api";
 import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
 import {
@@ -466,7 +467,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             zoom > 1.05)) && (
           <div className="absolute top-3 right-4 z-20 flex items-center gap-2 pointer-events-none">
             {store.showBeforeAfter && (
-              <span className="pv-popover-in px-2.5 py-1 rounded-full bg-amber-500 text-zinc-950 text-[11px] font-bold shadow">
+              <span className="pv-popover-in px-2.5 py-1 rounded-full bg-amber-500 text-[var(--pv-accent-fg)] text-[11px] font-bold shadow">
                 原图对比 (Before)
               </span>
             )}
@@ -603,6 +604,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   recipe={renderAsset.editRecipe}
                   bypassEdits={store.showBeforeAfter}
                   focusPeaking={store.focusPeaking}
+                  peakingColor={getFocusPeakingOption(store.settings.focusPeakingColor).rgb01}
                   showClipping={store.showClipping}
                   cropMode={cropMode}
                   onCropChange={handleCropChange}
@@ -629,7 +631,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
           <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">
             {activeIdx + 1} / {filtered.length}
           </span>
-          {asset.exif.focalLength && (
+          {store.settings.showLoupeExifBar && asset.exif.focalLength && (
             <span className="hidden lg:inline text-[11px] text-zinc-400 tabular-nums border-l border-white/[0.08] pl-2 truncate">
               {[
                 asset.exif.focalLength,
@@ -785,9 +787,17 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   e.currentTarget.blur();
                   store.toggleFocusPeaking();
                 }}
+                style={
+                  store.focusPeaking
+                    ? {
+                        backgroundColor: `${getFocusPeakingOption(store.settings.focusPeakingColor).hex}33`,
+                        color: getFocusPeakingOption(store.settings.focusPeakingColor).hex,
+                      }
+                    : undefined
+                }
                 className={`p-1 rounded-full active:scale-90 transition ${
                   store.focusPeaking
-                    ? "bg-[#D5ED65]/20 text-[#D5ED65]"
+                    ? ""
                     : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
                 }`}
                 title="峰值对焦轮廓 (A)"
@@ -825,19 +835,19 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
           )}
         </div>
 
-        {/* Right: Creative / Copy / Drag-Out / External / Filmstrip toggle */}
+        {/* Right: EXIF Frame / Copy / Drag-Out / External / Filmstrip toggle */}
         <div className="flex items-center gap-1 shrink-0">
           {asset.kind !== "video" && (
             <button
               type="button"
               onClick={(e) => {
                 e.currentTarget.blur();
-                store.openCreativeStudio("exifFrame", [asset.id]);
+                store.openExifFrame([asset.id]);
               }}
               className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
-              title="打开创意工坊添加 EXIF 参数相框或合成"
+              title="打开 EXIF 参数相框并保存或复制发微信"
             >
-              <Sparkles className="w-3 h-3 text-amber-400" />
+              <Frame className="w-3 h-3 text-amber-400" />
               相框
             </button>
           )}
@@ -869,9 +879,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             type="button"
             onClick={(e) => {
               e.currentTarget.blur();
-              void api
-                .openInExternalEditor(asset.id)
-                .catch((err) => store.pushToast(String(err), "error"));
+              void store.openSelectionInExternalEditor([asset.id]);
             }}
             className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
             title="用外部修图软件打开原片"

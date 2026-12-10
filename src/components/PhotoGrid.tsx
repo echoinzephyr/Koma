@@ -20,20 +20,19 @@ import {
   Download,
   ExternalLink,
   FolderSearch,
+  Frame,
   GripVertical,
   Layers,
   Play,
   SlidersHorizontal,
-  Sparkles,
   Star,
-  Trash2,
   X,
 } from "lucide-react";
 import * as api from "../lib/api";
 import { computeMarqueeRect, type MarqueeRect } from "../lib/marquee";
 import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
 import {
-  creativeModeLabel,
+  externalEditorLabel,
   formatBytes,
   formatDuration,
   kindBadge,
@@ -42,6 +41,8 @@ import {
 } from "../types/media";
 
 interface ContextMenuState {
+  anchorX: number;
+  anchorY: number;
   x: number;
   y: number;
   asset: MediaAsset;
@@ -248,7 +249,6 @@ export const PhotoGrid: React.FC = () => {
     () => selectFilteredAssets(store),
     [
       store.assets,
-      store.creativeAssets,
       store.selectedDate,
       store.lensFilter,
       store.editedOnly,
@@ -260,6 +260,7 @@ export const PhotoGrid: React.FC = () => {
     ],
   );
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
@@ -656,15 +657,45 @@ export const PhotoGrid: React.FC = () => {
     rowVirtualizer.scrollToIndex(rowIdx, { align: "auto" });
   }, [store.navSeq, store.navSource, store.activeAssetId]);
 
-  // Close context menu on outside click
+  // Measure actual rendered context menu dimensions (accounting for dynamic items & UI zoom)
+  // and flip/clamp strictly inside the viewport before paint.
+  useLayoutEffect(() => {
+    if (!contextMenu || !contextMenuRef.current) return;
+    const el = contextMenuRef.current;
+    const rect = el.getBoundingClientRect();
+    const pad = 10;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let nextX = contextMenu.anchorX;
+    let nextY = contextMenu.anchorY;
+    if (nextX + rect.width + pad > vw) {
+      nextX = contextMenu.anchorX - rect.width;
+    }
+    nextX = Math.max(pad, Math.min(nextX, vw - rect.width - pad));
+    if (nextY + rect.height + pad > vh) {
+      nextY = contextMenu.anchorY - rect.height;
+    }
+    nextY = Math.max(pad, Math.min(nextY, vh - rect.height - pad));
+    el.style.left = `${Math.round(nextX)}px`;
+    el.style.top = `${Math.round(nextY)}px`;
+  }, [contextMenu]);
+
+  // Close context menu on outside click, Escape, or window resize
   useEffect(() => {
     if (!contextMenu) return;
     const close = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setContextMenu(null);
+    };
     window.addEventListener("click", close);
     window.addEventListener("contextmenu", close);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("click", close);
       window.removeEventListener("contextmenu", close);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", onKey);
     };
   }, [contextMenu]);
 
@@ -697,7 +728,7 @@ export const PhotoGrid: React.FC = () => {
     const startClientX = e.clientX;
     const startClientY = e.clientY;
     const anchorContentX = e.clientX - containerRect.left;
-    const anchorContentY = e.clientY - containerRect.top + scrollEl.scrollTop;
+    const initialAnchorContentY = e.clientY - containerRect.top + scrollEl.scrollTop;
 
     const additive = e.ctrlKey || e.metaKey || store.multiSelectMode;
     const baseSelected = additive ? [...store.selectedIds] : [];
@@ -705,47 +736,72 @@ export const PhotoGrid: React.FC = () => {
     let lastClientY = e.clientY;
     let rafId: number | null = null;
 
-    // Measure actual row heights & horizontal geometry (symmetric px-4)
     const padLeft = 16; // pl-4
     const padRight = 16; // pr-4
     const padY = 14; // py-3.5
     const gap = 12; // gap-3
-    const innerWidth = Math.max(1, scrollEl.clientWidth - padLeft - padRight);
-    const colWidth = (innerWidth - gap * (cols - 1)) / cols;
 
-    const samplePhoto = scrollEl.querySelector(
-      "[data-photo-row]",
-    ) as HTMLElement | null;
-    const sampleHeader = scrollEl.querySelector(
-      "[data-header-row]",
-    ) as HTMLElement | null;
-    const photoRowH = samplePhoto
-      ? samplePhoto.getBoundingClientRect().height
-      : estPhotoRowHeight;
-    const headerRowH = sampleHeader
-      ? sampleHeader.getBoundingClientRect().height
-      : 48;
+    const getLiveRowRange = (r: number): [number, number] => {
+      const m = rowVirtualizer.measurementsCache[r];
+      if (m && m.size > 0) {
+        return [padY + m.start, m.size];
+      }
+      const prev = r > 0 ? rowVirtualizer.measurementsCache[r - 1] : undefined;
+      const top = prev ? padY + prev.end : padY;
+      const fallbackH =
+        virtualRows[r].type === "header" ? 48 : estPhotoRowHeight;
+      return [top, fallbackH];
+    };
 
-    // Precompute exact vertical layout ranges for every virtual row
-    const cachedMeasures = rowVirtualizer.measurementsCache;
-    const rowTops = new Float64Array(virtualRows.length);
-    const rowHeights = new Float64Array(virtualRows.length);
-    let cursorY = padY;
+    // Pin the vertical drag anchor to a specific virtual row + offset so
+    // TanStack Virtual measuring unmeasured rows during upward scroll never drifts the anchor!
+    let anchorRowIdx = -1;
+    let anchorRowOffset = 0;
     for (let r = 0; r < virtualRows.length; r++) {
-      const m = cachedMeasures[r];
-      const h =
-        m && m.size > 0
-          ? m.size
-          : virtualRows[r].type === "header"
-            ? headerRowH
-            : photoRowH;
-      rowTops[r] = cursorY;
-      rowHeights[r] = h;
-      cursorY += h;
+      const [rTop, rH] = getLiveRowRange(r);
+      if (initialAnchorContentY >= rTop && initialAnchorContentY <= rTop + rH) {
+        anchorRowIdx = r;
+        anchorRowOffset = initialAnchorContentY - rTop;
+        break;
+      }
     }
+
+    const resolveLiveAnchorY = () => {
+      if (anchorRowIdx >= 0 && anchorRowIdx < virtualRows.length) {
+        const [rTop] = getLiveRowRange(anchorRowIdx);
+        return rTop + anchorRowOffset;
+      }
+      return initialAnchorContentY;
+    };
+
+    const measureColumnBounds = (rectLeft: number): [number[], number[]] => {
+      const colLefts: number[] = [];
+      const colRights: number[] = [];
+      const rows = scrollEl.querySelectorAll("[data-photo-row]");
+      for (const rowEl of rows) {
+        const cards = rowEl.querySelectorAll("[data-asset-card]");
+        if (cards.length === cols) {
+          for (let c = 0; c < cols; c++) {
+            const cr = cards[c].getBoundingClientRect();
+            colLefts.push(cr.left - rectLeft);
+            colRights.push(cr.right - rectLeft);
+          }
+          return [colLefts, colRights];
+        }
+      }
+      const innerWidth = Math.max(1, scrollEl.clientWidth - padLeft - padRight);
+      const colWidth = (innerWidth - gap * (cols - 1)) / cols;
+      for (let c = 0; c < cols; c++) {
+        const left = padLeft + c * (colWidth + gap);
+        colLefts.push(left);
+        colRights.push(left + colWidth);
+      }
+      return [colLefts, colRights];
+    };
 
     const updateSelection = () => {
       const rect = scrollEl.getBoundingClientRect();
+      const anchorContentY = resolveLiveAnchorY();
       const curContentX = lastClientX - rect.left;
       const curContentY = lastClientY - rect.top + scrollEl.scrollTop;
 
@@ -768,18 +824,19 @@ export const PhotoGrid: React.FC = () => {
         }),
       );
 
+      const [colLefts, colRights] = measureColumnBounds(rect.left);
       const hit = new Set<string>(baseSelected);
       for (let r = 0; r < virtualRows.length; r++) {
-        const rowTop = rowTops[r];
+        const [rowTop, rowH] = getLiveRowRange(r);
         if (rowTop > cBottom) break;
         const row = virtualRows[r];
         if (row.type !== "photos") continue;
-        const cardBottom = rowTop + rowHeights[r] - gap;
+        const cardBottom = rowTop + rowH - gap;
         if (cardBottom < cTop) continue;
 
         for (let c = 0; c < row.items.length; c++) {
-          const cardLeft = padLeft + c * (colWidth + gap);
-          const cardRight = cardLeft + colWidth;
+          const cardLeft = colLefts[c];
+          const cardRight = colRights[c];
           if (cardRight >= cLeft && cardLeft <= cRight) {
             hit.add(row.items[c].id);
           }
@@ -787,6 +844,12 @@ export const PhotoGrid: React.FC = () => {
       }
 
       usePhotoStore.getState().setSelectedIds(Array.from(hit));
+    };
+
+    const onScrollDuringDrag = () => {
+      if (didDragRef.current) {
+        updateSelection();
+      }
     };
 
     const tickAutoScroll = () => {
@@ -823,6 +886,7 @@ export const PhotoGrid: React.FC = () => {
     const onUp = () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       setMarquee(null);
+      scrollEl.removeEventListener("scroll", onScrollDuringDrag);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       window.removeEventListener("blur", onUp);
@@ -831,10 +895,39 @@ export const PhotoGrid: React.FC = () => {
       }, 0);
     };
 
+    scrollEl.addEventListener("scroll", onScrollDuringDrag, { passive: true });
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
     window.addEventListener("blur", onUp);
   };
+
+  const vItems = filtered.length > 0 ? rowVirtualizer.getVirtualItems() : [];
+
+  // Determine the currently visible top row for the sticky date pill & active month scrubber highlight
+  const currentScrollTop = parentRef.current?.scrollTop ?? 0;
+  const currentScrollBottom = currentScrollTop + (parentRef.current?.clientHeight ?? 0);
+  const topVisibleItem =
+    vItems.find((vi) => vi.end > currentScrollTop + 16) ?? vItems[0];
+  const topVisibleRow = topVisibleItem
+    ? virtualRows[topVisibleItem.index]
+    : undefined;
+  const activeMonthKey = filtered.length > 0 ? (topVisibleRow?.monthKey ?? "") : "";
+
+  // Briefly reveal the right-edge month ruler ONLY when scrolling crosses into a different month
+  useEffect(() => {
+    if (!showMonthScrubber || !activeMonthKey) return;
+    const prev = prevActiveMonthRef.current;
+    prevActiveMonthRef.current = activeMonthKey;
+    if (!prev || prev === activeMonthKey) return;
+    setTimelineMonthFlash(true);
+    if (timelineFlashTimerRef.current !== null) {
+      window.clearTimeout(timelineFlashTimerRef.current);
+    }
+    timelineFlashTimerRef.current = window.setTimeout(() => {
+      setTimelineMonthFlash(false);
+      timelineFlashTimerRef.current = null;
+    }, 1100);
+  }, [activeMonthKey, showMonthScrubber]);
 
   if (filtered.length === 0) {
     return (
@@ -853,33 +946,6 @@ export const PhotoGrid: React.FC = () => {
   }
 
   const selectedSet = new Set(store.selectedIds);
-  const vItems = rowVirtualizer.getVirtualItems();
-
-  // Determine the currently visible top row for the sticky date pill & active month scrubber highlight
-  const currentScrollTop = parentRef.current?.scrollTop ?? 0;
-  const currentScrollBottom = currentScrollTop + (parentRef.current?.clientHeight ?? 0);
-  const topVisibleItem =
-    vItems.find((vi) => vi.end > currentScrollTop + 16) ?? vItems[0];
-  const topVisibleRow = topVisibleItem
-    ? virtualRows[topVisibleItem.index]
-    : undefined;
-  const activeMonthKey = topVisibleRow?.monthKey ?? "";
-
-  // Briefly reveal the right-edge month ruler ONLY when scrolling crosses into a different month
-  useEffect(() => {
-    if (!showMonthScrubber || !activeMonthKey) return;
-    const prev = prevActiveMonthRef.current;
-    prevActiveMonthRef.current = activeMonthKey;
-    if (!prev || prev === activeMonthKey) return;
-    setTimelineMonthFlash(true);
-    if (timelineFlashTimerRef.current !== null) {
-      window.clearTimeout(timelineFlashTimerRef.current);
-    }
-    timelineFlashTimerRef.current = window.setTimeout(() => {
-      setTimelineMonthFlash(false);
-      timelineFlashTimerRef.current = null;
-    }, 1100);
-  }, [activeMonthKey, showMonthScrubber]);
   const stickyDateInfo =
     showDateGroups && scrolledPastTop && topVisibleRow?.type === "photos"
       ? {
@@ -906,11 +972,11 @@ export const PhotoGrid: React.FC = () => {
     if (!selectedSet.has(asset.id)) {
       store.selectAsset(asset.id, "single", "click");
     }
-    const menuW = 228;
-    const menuH = 340;
-    const x = Math.min(e.clientX, window.innerWidth - menuW - 12);
-    const y = Math.min(e.clientY, window.innerHeight - menuH - 12);
-    setContextMenu({ x, y, asset });
+    const anchorX = e.clientX;
+    const anchorY = e.clientY;
+    const x = Math.max(10, Math.min(anchorX, window.innerWidth - 252));
+    const y = Math.max(10, Math.min(anchorY, window.innerHeight - 440));
+    setContextMenu({ anchorX, anchorY, x, y, asset });
   };
 
   const toggleSelectDay = (dayIds: string[]) => {
@@ -1200,7 +1266,7 @@ export const PhotoGrid: React.FC = () => {
                               className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1 backdrop-blur-md border transition active:scale-95 ${
                                 burst.expanded
                                   ? "bg-sky-500/85 text-zinc-950 border-sky-300"
-                                  : "bg-black/75 hover:bg-amber-500 text-amber-300 hover:text-zinc-950 border-amber-400/50"
+                                  : "bg-black/75 hover:bg-amber-500 text-amber-300 hover:text-[var(--pv-accent-fg)] border-amber-400/50"
                               }`}
                             >
                               <Layers className="w-2.5 h-2.5" />
@@ -1229,23 +1295,18 @@ export const PhotoGrid: React.FC = () => {
                         {/* Top-left: Clean format badge + selected indicator (no fiddly tiny checkbox!) */}
                         <div className="absolute top-2 left-2 flex items-center gap-1.5 z-10 pointer-events-none">
                           {isSelected && (
-                            <span className="w-4 h-4 rounded-full bg-amber-400 text-zinc-950 flex items-center justify-center shadow">
+                            <span className="w-4 h-4 rounded-full bg-amber-400 text-[var(--pv-accent-fg)] flex items-center justify-center shadow">
                               <Check className="w-2.5 h-2.5 stroke-[3.2]" />
                             </span>
                           )}
 
-                          {store.settings.showFormatBadge &&
-                            (asset.isCreative ? (
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md border backdrop-blur-md bg-amber-500/22 text-amber-200 border-amber-400/50">
-                                ✦ {creativeModeLabel(asset.creativeMode)}
-                              </span>
-                            ) : (
-                              <span
-                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md border backdrop-blur-md ${badge.className}`}
-                              >
-                                {badge.label}
-                              </span>
-                            ))}
+                          {store.settings.showFormatBadge && (
+                            <span
+                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md border backdrop-blur-md ${badge.className}`}
+                            >
+                              {badge.label}
+                            </span>
+                          )}
                           {asset.kind === "video" &&
                             asset.exif.durationSecs && (
                               <span className="text-[9px] font-medium px-1.5 py-0.5 rounded-md bg-black/70 text-zinc-200 tabular-nums flex items-center gap-0.5">
@@ -1268,7 +1329,7 @@ export const PhotoGrid: React.FC = () => {
                               void cur.dragSelectionOut(dragIds);
                             }}
                             title="按住拖出窗口，直接扔进微信 / QQ / 桌面 / 文件夹"
-                            className="h-5 px-1.5 rounded-md bg-black/65 hover:bg-amber-500 text-zinc-200 hover:text-zinc-950 border border-white/15 flex items-center gap-0.5 text-[9px] font-semibold cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition backdrop-blur-sm"
+                            className="h-5 px-1.5 rounded-md bg-black/65 hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/15 flex items-center gap-0.5 text-[9px] font-semibold cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition backdrop-blur-sm"
                           >
                             <GripVertical className="w-2.5 h-2.5" />
                             拖出
@@ -1443,7 +1504,7 @@ export const PhotoGrid: React.FC = () => {
           <button
             onClick={() => void store.copySelectionToOsClipboard()}
             title="复制到系统剪贴板，去微信/QQ/文件夹直接 Ctrl+V (Ctrl+C)"
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold transition whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold transition whitespace-nowrap"
           >
             <ClipboardCopy className="w-3.5 h-3.5" />
             复制文件
@@ -1470,12 +1531,20 @@ export const PhotoGrid: React.FC = () => {
             </button>
           )}
           <button
-            onClick={() => store.openCreativeStudio()}
-            title="打开创意工坊：多重曝光 / 多张堆栈 / EXIF 相框 / HDR 融合 / 景深合成"
+            onClick={() => store.openExifFrame()}
+            title="为选中照片添加 EXIF 参数相框并保存或复制发微信"
             className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/14 hover:bg-amber-500/24 text-amber-300 border border-amber-400/35 font-medium transition whitespace-nowrap"
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            创意工坊
+            <Frame className="w-3.5 h-3.5" />
+            EXIF 相框
+          </button>
+          <button
+            onClick={() => void store.openSelectionInExternalEditor()}
+            title={`将选中的 ${store.selectedIds.length} 张照片送入 ${externalEditorLabel(store.settings.externalEditorPath)} 打开`}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-full hover:bg-white/[0.08] text-zinc-200 transition whitespace-nowrap"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
+            {externalEditorLabel(store.settings.externalEditorPath)}
           </button>
           <button
             onClick={() => void store.flagTargetAssets("picked")}
@@ -1545,7 +1614,7 @@ export const PhotoGrid: React.FC = () => {
                   });
                 }}
                 title={`定位到当前照片 (${activeAsset?.stem ?? ""})`}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#181b25]/92 hover:bg-amber-500 text-zinc-200 hover:text-zinc-950 border border-white/[0.12] hover:border-amber-400 shadow-2xl backdrop-blur-xl text-xs font-medium transition-all"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#181b25]/92 hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.12] hover:border-amber-400 shadow-2xl backdrop-blur-xl text-xs font-medium transition-all"
               >
                 <Crosshair className="w-3.5 h-3.5" />
                 回到当前
@@ -1562,7 +1631,7 @@ export const PhotoGrid: React.FC = () => {
                   rowVirtualizer.scrollToOffset(0);
                 }}
                 title="一键回到顶部 (Home)"
-                className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#181b25]/92 hover:bg-amber-500 text-zinc-200 hover:text-zinc-950 border border-white/[0.12] hover:border-amber-400 shadow-2xl backdrop-blur-xl text-xs font-medium transition-all"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#181b25]/92 hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.12] hover:border-amber-400 shadow-2xl backdrop-blur-xl text-xs font-medium transition-all"
               >
                 <ArrowUpToLine className="w-3.5 h-3.5" />
                 置顶
@@ -1576,10 +1645,11 @@ export const PhotoGrid: React.FC = () => {
       {contextMenu &&
         createPortal(
           <div
+            ref={contextMenuRef}
             data-context-menu
             onMouseDown={(e) => e.stopPropagation()}
             style={{ left: contextMenu.x, top: contextMenu.y }}
-            className="pv-popover-in fixed z-50 w-56 py-1.5 rounded-xl bg-[#161922]/98 border border-white/[0.12] shadow-2xl backdrop-blur-xl text-xs text-zinc-200"
+            className="pv-popover-in fixed z-50 w-60 max-h-[calc(100vh-20px)] overflow-y-auto py-1.5 rounded-xl bg-[#161922]/98 border border-white/[0.12] shadow-2xl backdrop-blur-xl text-xs text-zinc-200"
           >
           <button
             onClick={() =>
@@ -1631,13 +1701,14 @@ export const PhotoGrid: React.FC = () => {
             <span className="text-[10px] text-zinc-500">C</span>
           </button>
           <button
-            onClick={() => store.openCreativeStudio()}
+            onClick={() => store.openExifFrame()}
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center justify-between text-amber-300"
           >
             <span className="flex items-center gap-2">
-              <Sparkles className="w-3.5 h-3.5" />
-              创意工坊（重曝 / 堆栈 / 相框 / HDR）
+              <Frame className="w-3.5 h-3.5 shrink-0" />
+              添加 EXIF 参数相框
             </span>
+            <span className="text-[10px] text-zinc-500">发图边框</span>
           </button>
           <button
             onClick={() => store.setExportModalOpen(true)}
@@ -1696,14 +1767,19 @@ export const PhotoGrid: React.FC = () => {
 
           <button
             onClick={() => {
-              void api
-                .openInExternalEditor(contextMenu.asset.id)
-                .catch((err) => store.pushToast(String(err), "error"));
+              const targetIds = store.selectedIds.includes(contextMenu.asset.id)
+                ? store.selectedIds
+                : [contextMenu.asset.id];
+              void store.openSelectionInExternalEditor(targetIds);
             }}
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2"
           >
             <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
-            用外部修图软件打开
+            用 {externalEditorLabel(store.settings.externalEditorPath)} 打开
+            {store.selectedIds.includes(contextMenu.asset.id) &&
+            store.selectedIds.length > 1
+              ? ` (${store.selectedIds.length} 张)`
+              : ""}
           </button>
           <button
             onClick={() => {
@@ -1723,20 +1799,6 @@ export const PhotoGrid: React.FC = () => {
             <FolderSearch className="w-3.5 h-3.5 text-zinc-400" />
             在资源管理器中定位
           </button>
-          {contextMenu.asset.isCreative && (
-            <>
-              <div className="my-1 border-t border-white/[0.07]" />
-              <button
-                onClick={() =>
-                  void store.deleteCreativeAsset(contextMenu.asset.id, true)
-                }
-                className="w-full px-3 py-1.5 text-left hover:bg-rose-500/15 text-rose-300 flex items-center gap-2"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                删除合成作品文件
-              </button>
-            </>
-          )}
           </div>,
           document.body,
         )}

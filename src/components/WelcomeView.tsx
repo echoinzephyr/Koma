@@ -7,15 +7,20 @@ import {
   FolderOpen,
   HardDrive,
   Keyboard,
+  Loader2,
   MemoryStick,
   RefreshCw,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import { usePhotoStore } from "../store/usePhotoStore";
-import { formatBytes, type DriveInfo } from "../types/media";
+import {
+  driveDeviceBadge,
+  formatBytes,
+  type DriveInfo,
+} from "../types/media";
 import { BrandIcon } from "./BrandIcon";
+import { EjectIcon } from "./EjectIcon";
 
 interface WelcomeViewProps {
   isDragOver?: boolean;
@@ -83,10 +88,11 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
   const {
     drives,
     loadingDrives,
+    ejectingMounts,
     refreshDrives,
+    ejectDrive,
     openFolder,
     browseAndOpenFolder,
-    openCreativeLibraryFolder,
     settings,
     updateSettings,
     clearRecentFolders,
@@ -94,7 +100,12 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
   } = usePhotoStore();
 
   const cardDrives = drives.filter(
-    (d) => d.isSonyCard || d.isRemovable || d.hasDcim,
+    (d) =>
+      d.isSonyCard ||
+      d.isRemovable ||
+      d.hasDcim ||
+      Boolean(d.canEject) ||
+      Boolean(d.ejectBlockReason),
   );
   const isProbing = loadingDrives || drives.some((d) => d.probing);
   const recentFolders = settings.recentFolders.slice(0, 6);
@@ -122,7 +133,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
         <section
           className={`relative rounded-3xl px-6 py-8 sm:px-10 sm:py-9 text-center transition-all duration-200 overflow-hidden ${
             isDragOver
-              ? "bg-amber-500/[0.08] border border-amber-400/75 shadow-[0_0_0_1px_rgba(251,191,36,0.22),0_24px_60px_rgba(0,0,0,0.45)] scale-[1.01]"
+              ? "bg-amber-500/[0.08] border border-amber-400/75 ring-1 ring-amber-400/30 shadow-[0_24px_60px_rgba(0,0,0,0.45)] scale-[1.01]"
               : "bg-[var(--pv-panel)]/70 border border-white/[0.07] shadow-[0_20px_50px_rgba(0,0,0,0.32)] backdrop-blur-sm"
           }`}
         >
@@ -149,15 +160,16 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
           />
 
           <div className="flex flex-col items-center">
-            {/* Brand Emblem Medallion */}
+            {/* Optical Large Brand Emblem (auto-follows Amber / Lime accent theme) */}
             <div
-              className={`w-16 h-16 rounded-2xl flex items-center justify-center mb-4 border transition-all duration-200 ${
-                isDragOver
-                  ? "bg-amber-500/15 border-amber-400/50 shadow-[0_12px_32px_rgba(245,158,11,0.2)] scale-105"
-                  : "bg-[var(--pv-stage)]/90 border-white/[0.08] shadow-[0_14px_32px_rgba(0,0,0,0.5)]"
+              className={`mb-4 transition-transform duration-200 ${
+                isDragOver ? "scale-105" : ""
               }`}
             >
-              <BrandIcon className="w-11 h-11 drop-shadow-[0_6px_14px_rgba(0,0,0,0.5)]" />
+              <BrandIcon
+                variant="large"
+                className="w-16 h-16 drop-shadow-[0_14px_32px_rgba(0,0,0,0.55)]"
+              />
             </div>
 
             <h1 className="text-[25px] font-semibold tracking-tight text-zinc-100 leading-tight">
@@ -193,11 +205,11 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => void browseAndOpenFolder()}
-                className="flex items-center gap-2 pl-4 pr-3.5 py-2.5 rounded-full bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs shadow-lg shadow-amber-500/20 transition active:scale-[0.98]"
+                className="flex items-center gap-2 pl-4 pr-3.5 py-2.5 rounded-full bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold text-xs shadow-lg shadow-amber-500/20 transition active:scale-[0.98]"
               >
                 <FolderOpen className="w-4 h-4" />
                 <span>打开文件夹</span>
-                <kbd className="ml-0.5 px-1.5 py-0.5 rounded-md bg-black/15 text-[10px] font-semibold tracking-tight text-zinc-950/80">
+                <kbd className="ml-0.5 px-1.5 py-0.5 rounded-md bg-black/15 text-[10px] font-semibold tracking-tight text-[var(--pv-accent-fg-muted)]">
                   Ctrl+O
                 </kbd>
               </button>
@@ -213,25 +225,16 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                 />
                 <span>{isProbing ? "正在扫描…" : "扫描存储卡"}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => void openCreativeLibraryFolder()}
-                title="查看已保存到本地的多重曝光、堆栈、HDR、景深与 EXIF 相框作品"
-                className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-amber-500/12 text-zinc-300 hover:text-amber-300 border border-white/[0.07] hover:border-amber-400/35 text-xs font-medium transition active:scale-[0.98]"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>创意作品</span>
-              </button>
             </div>
           </div>
         </section>
 
-        {/* Detected SD / Removable Cards */}
+        {/* Detected SD / CF / Portable SSD & HDD */}
         <section className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
             <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-400">
               <MemoryStick className="w-3.5 h-3.5 text-amber-400/90" />
-              <span>已就绪的存储卡</span>
+              <span>存储卡与移动设备</span>
               {cardDrives.length > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-white/[0.06] text-[10px] text-zinc-400 tabular-nums">
                   {cardDrives.length}
@@ -267,13 +270,25 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                   : 0;
                 const nearFull = usedPct >= 90;
                 const isSingle = cardDrives.length === 1;
+                const badge = driveDeviceBadge(d);
+                const isEjecting = ejectingMounts.some(
+                  (m) => m.toUpperCase() === d.mountPath.toUpperCase(),
+                );
+                const showEjectControl = Boolean(d.canEject || d.ejectBlockReason);
 
                 return (
-                  <button
+                  <div
                     key={d.mountPath}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => void openFolder(d.mountPath)}
-                    className={`group rounded-2xl bg-[var(--pv-card)]/75 hover:bg-[var(--pv-card)] border transition-all text-left ${
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        void openFolder(d.mountPath);
+                      }
+                    }}
+                    className={`group rounded-2xl bg-[var(--pv-card)]/75 hover:bg-[var(--pv-card)] border transition-all text-left cursor-pointer focus:outline-none focus:ring-1 focus:ring-amber-400/50 ${
                       d.isSonyCard
                         ? "border-amber-500/25 hover:border-amber-400/60 shadow-[0_8px_24px_rgba(0,0,0,0.22)]"
                         : "border-white/[0.07] hover:border-white/[0.18]"
@@ -288,7 +303,11 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                               : "bg-sky-500/12 border-sky-400/25 text-sky-400"
                           }`}
                         >
-                          <MemoryStick className="w-5 h-5" />
+                          {badge.isCard ? (
+                            <MemoryStick className="w-5 h-5" />
+                          ) : (
+                            <HardDrive className="w-5 h-5" />
+                          )}
                         </div>
 
                         <div className="min-w-0">
@@ -316,13 +335,9 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                                   : "bg-white/[0.05] text-zinc-300 border-white/[0.08]"
                               }`}
                             >
-                              {d.isSonyCard
-                                ? "SONY SD"
-                                : d.hasDcim
-                                  ? "DCIM"
-                                  : "可移动盘"}
+                              {badge.label}
                             </span>
-                            {d.hasDcim && d.isSonyCard && (
+                            {d.hasDcim && (d.isSonyCard || !badge.isCard) && (
                               <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-white/[0.04] text-zinc-400 border border-white/[0.06]">
                                 DCIM
                               </span>
@@ -337,11 +352,40 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-zinc-400 group-hover:text-amber-300 transition">
-                        {isSingle && (
-                          <span className="hidden sm:inline">进入选片</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {showEjectControl && (
+                          <button
+                            type="button"
+                            disabled={!d.canEject || isEjecting}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void ejectDrive(d.mountPath);
+                            }}
+                            title={
+                              d.canEject
+                                ? `安全弹出 ${d.label} (${d.letter})`
+                                : (d.ejectBlockReason ?? "当前不可弹出")
+                            }
+                            aria-label={`安全弹出 ${d.label} (${d.letter})`}
+                            className={`p-2 rounded-xl border transition ${
+                              d.canEject
+                                ? "bg-white/[0.04] hover:bg-amber-500/18 border-white/[0.08] hover:border-amber-400/45 text-zinc-300 hover:text-amber-300 active:scale-95"
+                                : "bg-white/[0.02] border-white/[0.05] text-zinc-600 cursor-not-allowed"
+                            }`}
+                          >
+                            {isEjecting ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                            ) : (
+                              <EjectIcon className="w-3.5 h-3.5" />
+                            )}
+                          </button>
                         )}
-                        <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-400 group-hover:text-amber-300 transition pl-1">
+                          {isSingle && (
+                            <span className="hidden sm:inline">进入选片</span>
+                          )}
+                          <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                        </div>
                       </div>
                     </div>
 
@@ -364,7 +408,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                           {hasCapacity
                             ? `已用 ${formatBytes(usedBytes)} / ${formatBytes(d.totalBytes)}`
                             : d.probing
-                              ? "正在读取存储卡容量…"
+                              ? "正在读取设备容量…"
                               : "容量信息不可用"}
                         </span>
                         {hasCapacity && (
@@ -377,7 +421,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                         )}
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

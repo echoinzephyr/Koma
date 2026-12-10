@@ -1,18 +1,34 @@
+import { ask } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
+import { normalizeUiLanguage, translate } from "../i18n";
+import { applyAccentPaletteToDocument } from "../lib/accentTheme";
 import * as api from "../lib/api";
 import { DriveDiscovery } from "./driveDiscovery";
+import { selectFilteredAssets } from "./filterAssets";
 import {
+  createUndoState,
+  popRedo,
+  popUndo,
+  pushHistoryEntry,
+  type AssetSnapshot,
+  type UndoState,
+} from "./undoHistory";
+import {
+  COLOR_LABEL_META,
   DEFAULT_APP_SETTINGS,
   DEFAULT_EDIT_RECIPE,
+  externalEditorLabel,
+  isPathOnMount,
   isRecipeIdentity,
   type AccentTheme,
   type AppSettings,
   type CacheCategory,
   type CacheStats,
-  type CreativeTool,
+  type ColorLabel,
   type DateBucket,
   type DriveInfo,
   type EditRecipe,
+  type EjectDriveResult,
   type FlagFilter,
   type FormatFilter,
   type MediaAsset,
@@ -22,8 +38,11 @@ import {
   type SurfaceTone,
   type TransferFormat,
   type UiFont,
+  type UiLanguage,
   type ViewMode,
 } from "../types/media";
+
+export { selectFilteredAssets } from "./filterAssets";
 
 let scanSequence = 0;
 const driveDiscovery = new DriveDiscovery();
@@ -38,10 +57,12 @@ function openStartupCard() {
   if (path) void store.openFolder(path);
 }
 
-function applyAccentTheme(theme: AccentTheme) {
-  if (typeof document !== "undefined") {
-    document.documentElement.dataset.accent = theme;
-  }
+function applyAccentTheme(
+  theme: AccentTheme,
+  customHex?: string | null,
+  systemHex?: string | null,
+) {
+  applyAccentPaletteToDocument(theme, customHex, systemHex);
 }
 
 function applySurfaceTone(tone: SurfaceTone) {
@@ -53,6 +74,12 @@ function applySurfaceTone(tone: SurfaceTone) {
 function applyUiFont(font: UiFont) {
   if (typeof document !== "undefined") {
     document.documentElement.dataset.font = font;
+  }
+}
+
+function applyUiLanguage(lang?: UiLanguage | string) {
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = normalizeUiLanguage(lang);
   }
 }
 
@@ -80,24 +107,27 @@ interface PhotoStoreState {
   // Drives & scan state
   drives: DriveInfo[];
   loadingDrives: boolean;
+  ejectingMounts: string[];
+  ejectBusyState: { driveLabel: string; result: EjectDriveResult } | null;
   scanning: boolean;
   rootPath: string | null;
   isSonyCard: boolean;
   ffmpegAvailable: boolean;
   assets: MediaAsset[];
-  creativeAssets: MediaAsset[];
   dateBuckets: DateBucket[];
   scanStats: ScanStats | null;
 
   // Filters & sorting
   formatFilter: FormatFilter;
   flagFilter: FlagFilter;
+  colorLabelFilter: ColorLabel | "all";
   minRating: number;
   selectedDate: string | null;
   lensFilter: string | null;
   editedOnly: boolean;
   searchQuery: string;
   sortMode: SortMode;
+  undoState: UndoState;
 
   // View & layout state
   viewMode: ViewMode;
@@ -132,24 +162,30 @@ interface PhotoStoreState {
   exportModalOpen: boolean;
   settingsModalOpen: boolean;
   shortcutsModalOpen: boolean;
-  creativeModalOpen: boolean;
-  creativeInitialTool: CreativeTool;
-  creativeAssetIds: string[];
-  creativeOutputDirResolved: string;
+  frameModalOpen: boolean;
+  frameAssetIds: string[];
+  frameOutputDirResolved: string;
   copiedRecipe: EditRecipe | null;
   settings: AppSettings;
+  systemAccentColor: string | null;
   cacheStats: CacheStats | null;
   toasts: ToastItem[];
 
   // Actions
   init: () => Promise<void>;
   refreshDrives: () => Promise<void>;
+  ejectDrive: (
+    mountPath: string,
+    skipMultiPartitionConfirm?: boolean,
+  ) => Promise<boolean>;
+  dismissEjectBusy: () => void;
   openFolder: (path: string) => Promise<void>;
   closeFolder: () => void;
   browseAndOpenFolder: () => Promise<void>;
 
   setFormatFilter: (f: FormatFilter) => void;
   setFlagFilter: (f: FlagFilter) => void;
+  setColorLabelFilter: (c: ColorLabel | "all") => void;
   setMinRating: (r: number) => void;
   setSelectedDate: (d: string | null) => void;
   setLensFilter: (lens: string | null) => void;
@@ -188,6 +224,18 @@ interface PhotoStoreState {
 
   flagTargetAssets: (flag: PickFlag, idsOverride?: string[]) => Promise<void>;
   rateTargetAssets: (rating: number, idsOverride?: string[]) => Promise<void>;
+  colorLabelTargetAssets: (
+    colorLabel: ColorLabel,
+    idsOverride?: string[],
+  ) => Promise<void>;
+  undo: () => Promise<void>;
+  redo: () => Promise<void>;
+  trashTargetAssets: (idsOverride?: string[]) => Promise<void>;
+  batchRenameTargetAssets: (
+    pattern: string,
+    startIndex?: number,
+    idsOverride?: string[],
+  ) => Promise<void>;
   rotateActive: (deltaDeg: number) => Promise<void>;
   updateActiveEditRecipe: (
     recipe: EditRecipe | null,
@@ -208,13 +256,13 @@ interface PhotoStoreState {
   setExportModalOpen: (v: boolean) => void;
   setSettingsModalOpen: (v: boolean) => void;
   setShortcutsModalOpen: (v: boolean) => void;
-  openCreativeStudio: (tool?: CreativeTool, idsOverride?: string[]) => void;
-  closeCreativeStudio: () => void;
-  registerCreativeAsset: (asset: MediaAsset) => void;
-  deleteCreativeAsset: (assetId: string, deleteFile: boolean) => Promise<void>;
-  refreshCreativeOutputDir: () => Promise<void>;
-  openCreativeLibraryFolder: () => Promise<void>;
+  openExifFrame: (idsOverride?: string[]) => void;
+  closeExifFrame: () => void;
+  refreshFrameOutputDir: () => Promise<void>;
+  openSelectionInExternalEditor: (idsOverride?: string[]) => Promise<void>;
   updateSettings: (partial: Partial<AppSettings>) => Promise<void>;
+  refreshSystemAccentColor: () => Promise<string | null>;
+  importSettingsFromFile: (path: string) => Promise<void>;
   refreshCacheStats: () => Promise<void>;
   clearCache: () => Promise<void>;
   clearCacheCategory: (category: CacheCategory) => Promise<void>;
@@ -233,115 +281,41 @@ let lastNavAt = 0;
 let lastEdgeToastAt = 0;
 let persistRecipeTimer: number | null = null;
 
-export function selectFilteredAssets(state: PhotoStoreState): MediaAsset[] {
-  const q = state.searchQuery.trim().toLowerCase();
-  const sourceList =
-    state.formatFilter === "creative" ? state.creativeAssets : state.assets;
-  const list = sourceList.filter((a) => {
-    if (
-      state.formatFilter !== "creative" &&
-      state.selectedDate &&
-      !a.dateGroup.startsWith(state.selectedDate)
-    )
-      return false;
-    if (
-      state.formatFilter !== "creative" &&
-      state.lensFilter &&
-      (a.exif.lensModel ?? "") !== state.lensFilter
-    )
-      return false;
-    if (state.editedOnly && !a.editRecipe) return false;
-    if (state.minRating > 0 && a.rating < state.minRating) return false;
-
-    switch (state.formatFilter) {
-      case "creative":
-        break;
-      case "paired":
-        if (a.kind !== "pairedRawJpg" && a.kind !== "pairedRawHif")
-          return false;
-        break;
-      case "raw":
-        if (!a.rawPath) return false;
-        break;
-      case "jpg":
-        if (!a.jpgPath && !a.hifPath) return false;
-        break;
-      case "video":
-        if (a.kind !== "video") return false;
-        break;
-    }
-
-    switch (state.flagFilter) {
-      case "picked":
-        if (a.flag !== "picked") return false;
-        break;
-      case "unflagged":
-        if (a.flag !== "none") return false;
-        break;
-      case "hideRejected":
-        if (a.flag === "rejected") return false;
-        break;
-      case "rejected":
-        if (a.flag !== "rejected") return false;
-        break;
-    }
-
-    if (q) {
-      const hay =
-        `${a.stem} ${a.exif.cameraModel ?? ""} ${a.exif.lensModel ?? ""} ${a.dateGroup}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  const sorted = [...list];
-  sorted.sort((a, b) => {
-    switch (state.sortMode) {
-      case "timeDesc":
-        return (
-          b.capturedAt.localeCompare(a.capturedAt) ||
-          b.stem.localeCompare(a.stem)
-        );
-      case "timeAsc":
-        return (
-          a.capturedAt.localeCompare(b.capturedAt) ||
-          a.stem.localeCompare(b.stem)
-        );
-      case "nameAsc":
-        return a.stem.localeCompare(b.stem);
-      case "nameDesc":
-        return b.stem.localeCompare(a.stem);
-      case "ratingDesc":
-        return b.rating - a.rating || b.capturedAt.localeCompare(a.capturedAt);
-      case "sizeDesc":
-        return b.totalSizeBytes - a.totalSizeBytes;
-      case "sizeAsc":
-        return a.totalSizeBytes - b.totalSizeBytes;
-    }
-  });
-  return sorted;
+function captureSnapshots(assets: MediaAsset[], ids: Set<string>): AssetSnapshot[] {
+  return assets
+    .filter((a) => ids.has(a.id))
+    .map((a) => ({
+      id: a.id,
+      flag: a.flag,
+      rating: a.rating,
+      colorLabel: a.colorLabel ?? "none",
+      editRecipe: a.editRecipe ? { ...a.editRecipe } : null,
+    }));
 }
 
 export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   drives: [],
   loadingDrives: false,
+  ejectingMounts: [],
+  ejectBusyState: null,
   scanning: false,
   rootPath: null,
   isSonyCard: false,
   ffmpegAvailable: true,
   assets: [],
-  creativeAssets: [],
   dateBuckets: [],
   scanStats: null,
 
   formatFilter: "all",
   flagFilter: "all",
+  colorLabelFilter: "all",
   minRating: 0,
   selectedDate: null,
   lensFilter: null,
   editedOnly: false,
   searchQuery: "",
   sortMode: "timeDesc",
+  undoState: createUndoState(),
 
   viewMode: "grid",
   gridCols: 5,
@@ -373,39 +347,65 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   exportModalOpen: false,
   settingsModalOpen: false,
   shortcutsModalOpen: false,
-  creativeModalOpen: false,
-  creativeInitialTool: "doubleExposure",
-  creativeAssetIds: [],
-  creativeOutputDirResolved: "",
+  frameModalOpen: false,
+  frameAssetIds: [],
+  frameOutputDirResolved: "",
   copiedRecipe: null,
   settings: { ...DEFAULT_APP_SETTINGS },
+  systemAccentColor: null,
   cacheStats: null,
   toasts: [],
 
   init: async () => {
     try {
       void get().refreshDrives();
-      const rawSettings = await api.getAppSettings();
+      const [rawSettings, sysAccent] = await Promise.all([
+        api.getAppSettings(),
+        api.getSystemAccentColor().catch(() => null),
+      ]);
       void api.getCacheStats().then((cacheStats) => set({ cacheStats })).catch(() => {});
       void api
-        .getCreativeOutputDir()
-        .then((creativeOutputDirResolved) => set({ creativeOutputDirResolved }))
+        .getFrameOutputDir()
+        .then((frameOutputDirResolved) => set({ frameOutputDirResolved }))
         .catch(() => {});
       const settings: AppSettings = { ...DEFAULT_APP_SETTINGS, ...rawSettings };
-      applyAccentTheme(settings.accentTheme);
+      applyAccentTheme(settings.accentTheme, settings.customAccentColor, sysAccent);
       applySurfaceTone(settings.surfaceTone);
       applyUiFont(settings.uiFont);
+      applyUiLanguage(settings.uiLanguage);
       applyMotionPreference(settings.enableAnimations);
       set({
         settings,
+        systemAccentColor: sysAccent,
         gridCols: Math.max(3, Math.min(9, settings.defaultGridCols || 5)),
         sortMode: settings.defaultSortMode || "timeDesc",
         transferFormat: settings.defaultTransferFormat || "jpgPreferred",
         filmstripOpen: settings.defaultFilmstripOpen,
         compareSyncLocked: settings.defaultCompareSync,
+        rightPanelOpen: settings.defaultInspectorOpen,
+        flagFilter: settings.defaultHideRejected ? "hideRejected" : "all",
       });
 
       startupSettingsLoaded = true;
+      // Highest priority: folder or single photo passed via CLI / OS "Open With"
+      const cliTarget = await api.getStartupPath().catch(() => null);
+      if (cliTarget?.folderPath) {
+        await get().openFolder(cliTarget.folderPath);
+        if (cliTarget.fileStem) {
+          const match = get().assets.find(
+            (a) => a.stem.toLowerCase() === cliTarget.fileStem!.toLowerCase(),
+          );
+          if (match) {
+            set({
+              activeAssetId: match.id,
+              selectedIds: [match.id],
+              viewMode: "loupe",
+            });
+          }
+        }
+        return;
+      }
+
       if (
         scanSequence === 0 &&
         settings.startupBehavior === "lastFolder" &&
@@ -447,6 +447,83 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     return driveRefresh;
   },
 
+  dismissEjectBusy: () => set({ ejectBusyState: null }),
+
+  ejectDrive: async (mountPath: string, skipMultiPartitionConfirm = false) => {
+    const norm = mountPath.trim().replace(/\//g, "\\").toUpperCase();
+    const state = get();
+    if (state.ejectingMounts.some((m) => m.toUpperCase() === norm)) {
+      return false;
+    }
+
+    const drive = state.drives.find(
+      (d) => d.mountPath.trim().replace(/\//g, "\\").toUpperCase() === norm,
+    );
+    const driveLabel = drive
+      ? `${drive.label} (${drive.letter})`
+      : mountPath.replace(/\\+$/, "");
+
+    if (drive && !drive.canEject && drive.ejectBlockReason) {
+      get().pushToast(drive.ejectBlockReason, "warn");
+      return false;
+    }
+
+    const siblingDrives =
+      drive?.physicalKey && drive.physicalKey.startsWith("DISK:")
+        ? state.drives.filter((d) => d.physicalKey === drive.physicalKey)
+        : drive
+          ? [drive]
+          : [];
+    const affectedMounts =
+      siblingDrives.length > 0
+        ? siblingDrives.map((d) => d.mountPath)
+        : [mountPath];
+
+    if (!skipMultiPartitionConfirm && siblingDrives.length > 1) {
+      const letters = siblingDrives.map((d) => d.letter).join("、");
+      const confirmed = await ask(
+        `该外置移动设备包含多个分区（${letters}），安全弹出将一并卸载这些分区。确认继续弹出吗？`,
+        { title: "确认安全弹出多分区设备", kind: "warning" },
+      );
+      if (!confirmed) return false;
+    }
+
+    set((s) => ({
+      ejectingMounts: [...s.ejectingMounts, norm],
+    }));
+
+    try {
+      // If Koma currently has a folder/video open on this physical disk, close it first
+      // so WebView2 releases any active <img>/<video> streams before Win32 locks the volume.
+      const currentRoot = get().rootPath;
+      if (
+        currentRoot &&
+        affectedMounts.some((m) => isPathOnMount(currentRoot, m))
+      ) {
+        get().closeFolder();
+        await new Promise((resolve) => window.setTimeout(resolve, 100));
+      }
+
+      const res = await api.ejectDrive(mountPath);
+      if (res.ejected) {
+        set({ ejectBusyState: null });
+        get().pushToast(res.message, "success");
+        void get().refreshDrives();
+        return true;
+      }
+
+      set({ ejectBusyState: { driveLabel, result: res } });
+      return false;
+    } catch (err) {
+      get().pushToast(`安全弹出失败：${String(err)}`, "error");
+      return false;
+    } finally {
+      set((s) => ({
+        ejectingMounts: s.ejectingMounts.filter((m) => m.toUpperCase() !== norm),
+      }));
+    }
+  },
+
   openFolder: async (path: string) => {
     driveDiscovery.sourceChosen();
     const sequence = ++scanSequence;
@@ -461,7 +538,6 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           scanning: false,
           rootPath: path,
           assets,
-          creativeAssets: [],
           scanStats: null,
           dateBuckets: [],
           activeAssetId: null,
@@ -493,7 +569,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         scanStats: res.stats,
         selectedDate: null,
         formatFilter: "all" as FormatFilter,
-        flagFilter: "all" as FlagFilter,
+        flagFilter: (settings.defaultHideRejected ? "hideRejected" : "all") as FlagFilter,
         minRating: 0,
         searchQuery: "",
       };
@@ -502,7 +578,6 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         const latest = new Map(get().assets.map((a) => [a.id, a]));
         set({
           assets: res.assets.map((a) => latest.get(a.id) ?? a),
-          creativeAssets: res.creativeAssets ?? [],
           dateBuckets: res.dateBuckets,
           scanStats: res.stats,
           ffmpegAvailable: res.ffmpegAvailable,
@@ -516,7 +591,6 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           isSonyCard: res.isSonyCard,
           ffmpegAvailable: res.ffmpegAvailable,
           assets: res.assets,
-          creativeAssets: res.creativeAssets ?? [],
           dateBuckets: res.dateBuckets,
           scanStats: res.stats,
           selectedDate: null,
@@ -524,7 +598,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           editedOnly: false,
           expandedBurstKeys: [],
           formatFilter: "all",
-          flagFilter: "all",
+          flagFilter: settings.defaultHideRejected ? "hideRejected" : "all",
           minRating: 0,
           searchQuery: "",
           activeAssetId: null,
@@ -579,7 +653,6 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       rootPath: null,
       isSonyCard: false,
       assets: [],
-      creativeAssets: [],
       dateBuckets: [],
       scanStats: null,
       formatFilter: "all",
@@ -610,6 +683,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
 
   setFormatFilter: (formatFilter) => set({ formatFilter }),
   setFlagFilter: (flagFilter) => set({ flagFilter }),
+  setColorLabelFilter: (colorLabelFilter) => set({ colorLabelFilter }),
   setMinRating: (minRating) => set({ minRating }),
   setSelectedDate: (selectedDate) => set({ selectedDate }),
   setLensFilter: (lensFilter) => set({ lensFilter }),
@@ -620,6 +694,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     set({
       formatFilter: "all",
       flagFilter: "all",
+      colorLabelFilter: "all",
       minRating: 0,
       selectedDate: null,
       lensFilter: null,
@@ -946,11 +1021,23 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     if (ids.length === 0) return;
 
     const idSet = new Set(ids);
+    const before = captureSnapshots(state.assets, idSet);
+    const nextAssets = state.assets.map((a) => (idSet.has(a.id) ? { ...a, flag } : a));
+    const after = captureSnapshots(nextAssets, idSet);
+    const flagLabel =
+      flag === "picked"
+        ? "标为入选"
+        : flag === "rejected"
+          ? "标为淘汰"
+          : "清除标记";
     set({
-      assets: state.assets.map((a) => (idSet.has(a.id) ? { ...a, flag } : a)),
-      creativeAssets: state.creativeAssets.map((a) =>
-        idSet.has(a.id) ? { ...a, flag } : a,
-      ),
+      assets: nextAssets,
+      undoState: pushHistoryEntry(state.undoState, {
+        kind: "flag",
+        label: flagLabel,
+        before,
+        after,
+      }),
     });
     try {
       await api.setAssetsFlag(ids, flag);
@@ -1018,13 +1105,19 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
 
     const clamped = Math.max(0, Math.min(5, rating));
     const idSet = new Set(ids);
+    const before = captureSnapshots(state.assets, idSet);
+    const nextAssets = state.assets.map((a) =>
+      idSet.has(a.id) ? { ...a, rating: clamped } : a,
+    );
+    const after = captureSnapshots(nextAssets, idSet);
     set({
-      assets: state.assets.map((a) =>
-        idSet.has(a.id) ? { ...a, rating: clamped } : a,
-      ),
-      creativeAssets: state.creativeAssets.map((a) =>
-        idSet.has(a.id) ? { ...a, rating: clamped } : a,
-      ),
+      assets: nextAssets,
+      undoState: pushHistoryEntry(state.undoState, {
+        kind: "rating",
+        label: clamped === 0 ? "清除星级" : `评 ${clamped} 星`,
+        before,
+        after,
+      }),
     });
     try {
       await api.setAssetsRating(ids, clamped);
@@ -1060,6 +1153,229 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     }
   },
 
+  colorLabelTargetAssets: async (colorLabel, idsOverride) => {
+    const state = get();
+    const ids =
+      idsOverride && idsOverride.length > 0
+        ? idsOverride
+        : state.selectedIds.length > 0
+          ? state.selectedIds
+          : state.activeAssetId
+            ? [state.activeAssetId]
+            : [];
+    if (ids.length === 0) return;
+
+    const lang = normalizeUiLanguage(state.settings.uiLanguage);
+    const idSet = new Set(ids);
+    const before = captureSnapshots(state.assets, idSet);
+    const nextAssets = state.assets.map((a) =>
+      idSet.has(a.id) ? { ...a, colorLabel } : a,
+    );
+    const after = captureSnapshots(nextAssets, idSet);
+    const colorName =
+      colorLabel === "none"
+        ? translate(lang, "color.none")
+        : lang === "en"
+          ? COLOR_LABEL_META[colorLabel].en
+          : COLOR_LABEL_META[colorLabel].zh;
+
+    set({
+      assets: nextAssets,
+      undoState: pushHistoryEntry(state.undoState, {
+        kind: "colorLabel",
+        label: colorName,
+        before,
+        after,
+      }),
+    });
+    try {
+      await api.setAssetsColorLabel(ids, colorLabel);
+      get().pushToast(
+        colorLabel === "none"
+          ? translate(lang, "toast.colorLabelCleared")
+          : translate(lang, "toast.colorLabelSet", { label: colorName }),
+      );
+    } catch (err) {
+      get().pushToast(`保存颜色标签失败: ${String(err)}`, "error");
+    }
+  },
+
+  undo: async () => {
+    const state = get();
+    const lang = normalizeUiLanguage(state.settings.uiLanguage);
+    const { entry, nextState } = popUndo(state.undoState);
+    if (!entry) {
+      get().pushToast(translate(lang, "toast.nothingToUndo"), "warn");
+      return;
+    }
+    const snapMap = new Map(entry.before.map((s) => [s.id, s]));
+    set({
+      undoState: nextState,
+      assets: state.assets.map((a) => {
+        const snap = snapMap.get(a.id);
+        return snap
+          ? {
+              ...a,
+              flag: snap.flag,
+              rating: snap.rating,
+              colorLabel: snap.colorLabel,
+              editRecipe: snap.editRecipe,
+            }
+          : a;
+      }),
+    });
+    try {
+      for (const snap of entry.before) {
+        if (entry.kind === "flag") await api.setAssetsFlag([snap.id], snap.flag);
+        if (entry.kind === "rating") await api.setAssetsRating([snap.id], snap.rating);
+        if (entry.kind === "colorLabel") {
+          await api.setAssetsColorLabel([snap.id], snap.colorLabel);
+        }
+        if (entry.kind === "recipe") {
+          await api.saveAssetsEditRecipe([snap.id], snap.editRecipe);
+        }
+      }
+      get().pushToast(translate(lang, "toast.undone", { label: entry.label }));
+    } catch (err) {
+      get().pushToast(`撤销同步失败: ${String(err)}`, "error");
+    }
+  },
+
+  redo: async () => {
+    const state = get();
+    const lang = normalizeUiLanguage(state.settings.uiLanguage);
+    const { entry, nextState } = popRedo(state.undoState);
+    if (!entry) {
+      get().pushToast(translate(lang, "toast.nothingToRedo"), "warn");
+      return;
+    }
+    const snapMap = new Map(entry.after.map((s) => [s.id, s]));
+    set({
+      undoState: nextState,
+      assets: state.assets.map((a) => {
+        const snap = snapMap.get(a.id);
+        return snap
+          ? {
+              ...a,
+              flag: snap.flag,
+              rating: snap.rating,
+              colorLabel: snap.colorLabel,
+              editRecipe: snap.editRecipe,
+            }
+          : a;
+      }),
+    });
+    try {
+      for (const snap of entry.after) {
+        if (entry.kind === "flag") await api.setAssetsFlag([snap.id], snap.flag);
+        if (entry.kind === "rating") await api.setAssetsRating([snap.id], snap.rating);
+        if (entry.kind === "colorLabel") {
+          await api.setAssetsColorLabel([snap.id], snap.colorLabel);
+        }
+        if (entry.kind === "recipe") {
+          await api.saveAssetsEditRecipe([snap.id], snap.editRecipe);
+        }
+      }
+      get().pushToast(translate(lang, "toast.redone", { label: entry.label }));
+    } catch (err) {
+      get().pushToast(`重做同步失败: ${String(err)}`, "error");
+    }
+  },
+
+  trashTargetAssets: async (idsOverride) => {
+    const state = get();
+    const lang = normalizeUiLanguage(state.settings.uiLanguage);
+    const ids =
+      idsOverride && idsOverride.length > 0
+        ? idsOverride
+        : state.selectedIds.length > 0
+          ? state.selectedIds
+          : state.activeAssetId
+            ? [state.activeAssetId]
+            : [];
+    if (ids.length === 0) return;
+    if (state.isSonyCard) {
+      get().pushToast(translate(lang, "toast.trashBlockedCard"), "warn");
+      return;
+    }
+    const confirmed = await ask(
+      lang === "en"
+        ? `Move ${ids.length} selected photo group(s) (including paired RAW/JPG/XMP) to Recycle Bin / Trash?`
+        : `确定将选中的 ${ids.length} 组照片（含配对 RAW / JPG / XMP）移入系统回收站吗？`,
+      {
+        title: translate(lang, "action.trash"),
+        kind: "warning",
+      },
+    );
+    if (!confirmed) return;
+
+    try {
+      const res = await api.trashAssets(ids);
+      if (res.removedIds.length > 0) {
+        const removed = new Set(res.removedIds);
+        const remaining = get().assets.filter((a) => !removed.has(a.id));
+        const nextActive =
+          get().activeAssetId && !removed.has(get().activeAssetId!)
+            ? get().activeAssetId
+            : (remaining[0]?.id ?? null);
+        set({
+          assets: remaining,
+          selectedIds: get().selectedIds.filter((id) => !removed.has(id)),
+          activeAssetId: nextActive,
+        });
+        get().pushToast(
+          translate(lang, "toast.trashed", {
+            count: res.trashedAssets,
+            files: res.trashedFiles,
+          }),
+          "success",
+        );
+      }
+      if (res.errors.length > 0) {
+        get().pushToast(res.errors[0], "warn");
+      }
+    } catch (err) {
+      get().pushToast(`移入回收站失败: ${String(err)}`, "error");
+    }
+  },
+
+  batchRenameTargetAssets: async (pattern, startIndex = 1, idsOverride) => {
+    const state = get();
+    const lang = normalizeUiLanguage(state.settings.uiLanguage);
+    const ids =
+      idsOverride && idsOverride.length > 0
+        ? idsOverride
+        : state.selectedIds.length > 0
+          ? state.selectedIds
+          : state.activeAssetId
+            ? [state.activeAssetId]
+            : [];
+    if (ids.length === 0) return;
+    if (state.isSonyCard) {
+      get().pushToast(translate(lang, "toast.trashBlockedCard"), "warn");
+      return;
+    }
+    try {
+      const res = await api.batchRenameAssets(ids, pattern, startIndex);
+      if (res.renamedAssets > 0) {
+        get().pushToast(
+          translate(lang, "toast.renamed", {
+            count: res.renamedAssets,
+            files: res.renamedFiles,
+          }),
+          "success",
+        );
+        if (state.rootPath) {
+          await get().openFolder(state.rootPath);
+        }
+      } else if (res.errors.length > 0) {
+        get().pushToast(res.errors[0], "warn");
+      }
+    } catch (err) {
+      get().pushToast(`批量重命名失败: ${String(err)}`, "error");
+    }
+  },
+
   rotateActive: async (deltaDeg) => {
     const state = get();
     const id = state.activeAssetId;
@@ -1081,9 +1397,6 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
 
     set({
       assets: state.assets.map((a) =>
-        a.id === id ? { ...a, editRecipe: normalized } : a,
-      ),
-      creativeAssets: state.creativeAssets.map((a) =>
         a.id === id ? { ...a, editRecipe: normalized } : a,
       ),
     });
@@ -1216,12 +1529,9 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   },
   setShortcutsModalOpen: (shortcutsModalOpen) => set({ shortcutsModalOpen }),
 
-  openCreativeStudio: (tool, idsOverride) => {
+  openExifFrame: (idsOverride) => {
     const state = get();
-    const allLookup = new Map<string, MediaAsset>();
-    for (const a of state.assets) allLookup.set(a.id, a);
-    for (const a of state.creativeAssets) allLookup.set(a.id, a);
-
+    const lookup = new Map(state.assets.map((a) => [a.id, a]));
     const rawIds =
       idsOverride && idsOverride.length > 0
         ? idsOverride
@@ -1231,86 +1541,56 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
             ? [state.activeAssetId]
             : [];
     const photoIds = rawIds.filter((id) => {
-      const a = allLookup.get(id);
+      const a = lookup.get(id);
       return a && a.kind !== "video";
     });
     if (photoIds.length === 0) {
-      get().pushToast("请先选中至少 1 张照片（暂不支持视频合成）", "warn");
+      get().pushToast("请先选中至少 1 张照片（视频不支持 EXIF 相框）", "warn");
       return;
     }
-
-    const chosenTool: CreativeTool =
-      tool ??
-      (photoIds.length === 1
-        ? "exifFrame"
-        : photoIds.length === 2
-          ? "doubleExposure"
-          : "stack");
-
     set({
-      creativeModalOpen: true,
-      creativeInitialTool: chosenTool,
-      creativeAssetIds: photoIds,
+      frameModalOpen: true,
+      frameAssetIds: photoIds,
     });
-    void get().refreshCreativeOutputDir();
+    void get().refreshFrameOutputDir();
   },
 
-  closeCreativeStudio: () => set({ creativeModalOpen: false }),
+  closeExifFrame: () => set({ frameModalOpen: false }),
 
-  registerCreativeAsset: (asset) => {
-    set((s) => ({
-      creativeAssets: [
-        asset,
-        ...s.creativeAssets.filter((a) => a.id !== asset.id),
-      ],
-    }));
-  },
-
-  deleteCreativeAsset: async (assetId, deleteFile) => {
+  refreshFrameOutputDir: async () => {
     try {
-      await api.deleteCreativeAsset(assetId, deleteFile);
-      set((s) => {
-        const nextCreative = s.creativeAssets.filter((a) => a.id !== assetId);
-        const nextSelected = s.selectedIds.filter((id) => id !== assetId);
-        const nextActive =
-          s.activeAssetId === assetId
-            ? (nextCreative[0]?.id ?? null)
-            : s.activeAssetId;
-        return {
-          creativeAssets: nextCreative,
-          selectedIds: nextSelected,
-          activeAssetId: nextActive,
-          formatFilter:
-            s.formatFilter === "creative" && nextCreative.length === 0
-              ? "all"
-              : s.formatFilter,
-        };
-      });
-      get().pushToast(
-        deleteFile ? "已删除合成作品文件" : "已从合成列表中移除",
-        "neutral",
-      );
-    } catch (err) {
-      get().pushToast(`删除合成作品失败: ${String(err)}`, "error");
-    }
-  },
-
-  refreshCreativeOutputDir: async () => {
-    try {
-      const dir = await api.getCreativeOutputDir();
-      set({ creativeOutputDirResolved: dir });
+      const dir = await api.getFrameOutputDir();
+      set({ frameOutputDirResolved: dir });
     } catch {
       // ignore
     }
   },
 
-  openCreativeLibraryFolder: async () => {
+  openSelectionInExternalEditor: async (idsOverride) => {
+    const state = get();
+    const ids =
+      idsOverride && idsOverride.length > 0
+        ? idsOverride
+        : state.selectedIds.length > 0
+          ? state.selectedIds
+          : state.activeAssetId
+            ? [state.activeAssetId]
+            : [];
+    if (ids.length === 0) {
+      get().pushToast("请先选中至少 1 张照片", "warn");
+      return;
+    }
     try {
-      const dir = await api.getCreativeOutputDir();
-      set({ creativeOutputDirResolved: dir });
-      await get().openFolder(dir);
+      const count = await api.openInExternalEditor(ids);
+      const editorName = externalEditorLabel(state.settings.externalEditorPath);
+      get().pushToast(
+        count > 1
+          ? `已将 ${count} 张照片发送至 ${editorName}`
+          : `已在 ${editorName} 中打开`,
+        "success",
+      );
     } catch (err) {
-      get().pushToast(`打开创意作品目录失败: ${String(err)}`, "error");
+      get().pushToast(String(err), "error");
     }
   },
 
@@ -1318,15 +1598,25 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     const prev = get().settings;
     const next: AppSettings = { ...prev, ...partial };
     const stateUpdates: Partial<PhotoStoreState> = { settings: next };
+    const sysHex = get().systemAccentColor;
 
-    if (partial.accentTheme !== undefined) {
-      applyAccentTheme(partial.accentTheme);
+    if (
+      partial.accentTheme !== undefined ||
+      partial.customAccentColor !== undefined
+    ) {
+      applyAccentTheme(next.accentTheme, next.customAccentColor, sysHex);
+      if (next.accentTheme === "system") {
+        void get().refreshSystemAccentColor();
+      }
     }
     if (partial.surfaceTone !== undefined) {
       applySurfaceTone(partial.surfaceTone);
     }
     if (partial.uiFont !== undefined) {
       applyUiFont(partial.uiFont);
+    }
+    if (partial.uiLanguage !== undefined) {
+      applyUiLanguage(partial.uiLanguage);
     }
     if (partial.enableAnimations !== undefined) {
       applyMotionPreference(partial.enableAnimations);
@@ -1346,6 +1636,12 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     if (partial.defaultCompareSync !== undefined) {
       stateUpdates.compareSyncLocked = partial.defaultCompareSync;
     }
+    if (partial.defaultInspectorOpen !== undefined) {
+      stateUpdates.rightPanelOpen = partial.defaultInspectorOpen;
+    }
+    if (partial.defaultHideRejected !== undefined) {
+      stateUpdates.flagFilter = partial.defaultHideRejected ? "hideRejected" : "all";
+    }
 
     set(stateUpdates);
     try {
@@ -1363,8 +1659,11 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       }
     } catch (err) {
       set({ settings: prev });
-      if (partial.accentTheme !== undefined) {
-        applyAccentTheme(prev.accentTheme);
+      if (
+        partial.accentTheme !== undefined ||
+        partial.customAccentColor !== undefined
+      ) {
+        applyAccentTheme(prev.accentTheme, prev.customAccentColor, sysHex);
       }
       if (partial.surfaceTone !== undefined) {
         applySurfaceTone(prev.surfaceTone);
@@ -1376,6 +1675,50 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         applyMotionPreference(prev.enableAnimations);
       }
       get().pushToast(`保存设置失败: ${String(err)}`, "error");
+    }
+  },
+
+  refreshSystemAccentColor: async () => {
+    try {
+      const hex = await api.getSystemAccentColor();
+      set({ systemAccentColor: hex });
+      const { settings } = get();
+      if (settings.accentTheme === "system") {
+        applyAccentTheme("system", settings.customAccentColor, hex);
+      }
+      return hex;
+    } catch {
+      return null;
+    }
+  },
+
+  importSettingsFromFile: async (path) => {
+    try {
+      const imported = await api.importSettingsFromFile(path);
+      const merged: AppSettings = { ...DEFAULT_APP_SETTINGS, ...imported };
+      const sysHex = get().systemAccentColor;
+      applyAccentTheme(merged.accentTheme, merged.customAccentColor, sysHex);
+      applySurfaceTone(merged.surfaceTone);
+      applyUiFont(merged.uiFont);
+      applyMotionPreference(merged.enableAnimations);
+      set({
+        settings: merged,
+        gridCols: merged.defaultGridCols,
+        sortMode: merged.defaultSortMode,
+        transferFormat: merged.defaultTransferFormat,
+        filmstripOpen: merged.defaultFilmstripOpen,
+        compareSyncLocked: merged.defaultCompareSync,
+        rightPanelOpen: merged.defaultInspectorOpen,
+        flagFilter: merged.defaultHideRejected ? "hideRejected" : "all",
+      });
+      if (merged.accentTheme === "system") {
+        void get().refreshSystemAccentColor();
+      }
+      void get().refreshCacheStats();
+      void get().refreshFrameOutputDir();
+      get().pushToast("已导入并应用设置备份", "success");
+    } catch (err) {
+      get().pushToast(`导入设置失败: ${String(err)}`, "error");
     }
   },
 
@@ -1465,7 +1808,11 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     try {
       const defaults = await api.resetAppSettings();
       const merged: AppSettings = { ...DEFAULT_APP_SETTINGS, ...defaults };
-      applyAccentTheme(merged.accentTheme);
+      applyAccentTheme(
+        merged.accentTheme,
+        merged.customAccentColor,
+        get().systemAccentColor,
+      );
       applySurfaceTone(merged.surfaceTone);
       applyUiFont(merged.uiFont);
       applyMotionPreference(merged.enableAnimations);
@@ -1476,6 +1823,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         transferFormat: merged.defaultTransferFormat,
         filmstripOpen: merged.defaultFilmstripOpen,
         compareSyncLocked: merged.defaultCompareSync,
+        rightPanelOpen: merged.defaultInspectorOpen,
+        flagFilter: merged.defaultHideRejected ? "hideRejected" : "all",
       });
       void get().refreshCacheStats();
       get().pushToast("已恢复全部默认设置", "success");

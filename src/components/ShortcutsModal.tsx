@@ -10,6 +10,9 @@ const SHORTCUT_GROUPS = [
       { keys: ["X"], desc: "标为淘汰 (Reject)" },
       { keys: ["U"], desc: "清除标记" },
       { keys: ["1", "-", "5"], desc: "评 1 ~ 5 星（0 清除星级）" },
+      { keys: ["6", "7", "8", "9"], desc: "颜色标签（红 / 黄 / 绿 / 蓝，Shift+9 紫色）" },
+      { keys: ["Ctrl+Z", "Ctrl+Shift+Z"], desc: "撤销 / 重做选片与调色操作" },
+      { keys: ["Delete"], desc: "将选中本地照片移入回收站（相机存储卡只读保护）" },
       { keys: ["F"], desc: "快速循环筛选（全部 / 仅入选 / 隐藏淘汰）" },
     ],
   },
@@ -52,6 +55,9 @@ export const ShortcutsModal: React.FC = () => {
       className="pv-backdrop-in fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="摄影师键盘流快捷键速查"
         onClick={(e) => e.stopPropagation()}
         className="pv-modal-in w-full max-w-xl rounded-2xl bg-[#14161e] border border-white/[0.11] shadow-2xl overflow-hidden"
       >

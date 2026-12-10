@@ -9,6 +9,8 @@ use crate::io_scheduler::{scheduler, Priority, Request};
 use std::path::Path;
 
 use crate::models::DriveInfo;
+use crate::paths::AppPaths;
+use crate::storage_device::{self, HardwareKind};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,7 +39,7 @@ struct ProbeState {
 
 type ProbeResult = Arc<Mutex<Option<(Instant, DriveInfo)>>>;
 
-pub fn list_drives(app: AppHandle) -> DriveRound {
+pub fn list_drives(app: AppHandle, paths: Arc<AppPaths>) -> DriveRound {
     static PROBES: OnceLock<Probes> = OnceLock::new();
     let probes = PROBES.get_or_init(Probes::default);
     let drives = list_drives_fast();
@@ -53,9 +55,10 @@ pub fn list_drives(app: AppHandle) -> DriveRound {
                 let result = ProbeResult::default();
                 let worker = result.clone();
                 let drive = drive.clone();
+                let paths = Arc::clone(&paths);
                 std::thread::spawn(move || {
                     let path = drive.mount_path.clone();
-                    let detail = probe_drive(drive);
+                    let detail = probe_drive(drive, &paths);
                     let mut round = probes.round.lock().unwrap();
                     *worker.lock().unwrap() = Some((Instant::now(), detail));
                     round.in_flight.remove(&path);
@@ -150,7 +153,7 @@ pub fn probe_sony_card_structure(root: &Path) -> (bool, bool, bool) {
 
 #[cfg(not(windows))]
 fn list_drives_fast() -> Vec<DriveInfo> {
-    Vec::new()
+    crate::platform::list_drives_unix()
 }
 
 #[cfg(windows)]
@@ -184,19 +187,24 @@ fn list_drives_fast() -> Vec<DriveInfo> {
                 has_sony_video: false,
                 total_bytes: 0,
                 free_bytes: 0,
+                hardware_kind: None,
+                bus_type: String::new(),
+                physical_key: String::new(),
+                can_eject: false,
+                eject_block_reason: None,
             }
         })
         .collect()
 }
 
 #[cfg(not(windows))]
-fn probe_drive(mut drive: DriveInfo) -> DriveInfo {
+fn probe_drive(mut drive: DriveInfo, _paths: &AppPaths) -> DriveInfo {
     drive.probing = false;
     drive
 }
 
 #[cfg(windows)]
-fn probe_drive(mut drive: DriveInfo) -> DriveInfo {
+fn probe_drive(mut drive: DriveInfo, paths: &AppPaths) -> DriveInfo {
     use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetVolumeInformationW};
     let root = Path::new(&drive.mount_path);
     let io = Request::new(Priority::Background, &|| false);
@@ -225,9 +233,10 @@ fn probe_drive(mut drive: DriveInfo) -> DriveInfo {
         .iter()
         .position(|&value| value == 0)
         .unwrap_or(label.len());
-    let label = String::from_utf16_lossy(&label[..end]);
-    if !label.trim().is_empty() {
-        drive.label = label.trim().to_owned();
+    let vol_label = String::from_utf16_lossy(&label[..end]);
+    let has_custom_label = !vol_label.trim().is_empty();
+    if has_custom_label {
+        drive.label = vol_label.trim().to_owned();
     }
 
     unsafe {
@@ -239,6 +248,23 @@ fn probe_drive(mut drive: DriveInfo) -> DriveInfo {
         );
     }
     (drive.is_sony_card, drive.has_dcim, drive.has_sony_video) = probe_sony_card_structure(root);
+
+    let hw = storage_device::probe_detail(&drive.mount_path);
+    drive.hardware_kind = Some(hw.hardware_kind);
+    drive.bus_type = hw.bus_type;
+    drive.physical_key = hw.physical_key;
+    if !has_custom_label {
+        match (hw.hardware_kind, drive.bus_type.as_str()) {
+            (HardwareKind::Cfexpress, _) => drive.label = "CF / CFexpress".into(),
+            (HardwareKind::PortableSsd, _) => drive.label = "移动固态硬盘".into(),
+            (HardwareKind::Hdd, "USB") => drive.label = "移动硬盘".into(),
+            (HardwareKind::SdCard, _) => drive.label = "存储卡".into(),
+            _ => {}
+        }
+    }
+    (drive.can_eject, drive.eject_block_reason) =
+        crate::eject::evaluate_drive_ejectability(&drive, paths);
+
     drop(permit);
     scheduler().set_constrained(root, drive.is_sony_card);
     drive

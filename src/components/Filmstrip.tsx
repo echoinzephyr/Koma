@@ -304,7 +304,7 @@ export const Filmstrip: React.FC = () => {
                 locateActiveInStrip();
               }}
               title="胶片带快速回到当前正在查看的照片"
-              className="pv-dock-in absolute right-2 top-1/2 -translate-y-1/2 z-30 flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171a24]/95 hover:bg-amber-500 text-zinc-200 hover:text-zinc-950 border border-white/[0.14] hover:border-amber-400 shadow-xl backdrop-blur-xl text-[11px] font-medium transition active:scale-95"
+              className="pv-dock-in absolute right-2 top-1/2 -translate-y-1/2 z-30 flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171a24]/95 hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.14] hover:border-amber-400 shadow-xl backdrop-blur-xl text-[11px] font-medium transition active:scale-95"
             >
               <Crosshair className="w-3 h-3" />
               回到当前

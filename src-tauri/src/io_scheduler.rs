@@ -1,9 +1,10 @@
+use crate::storage_device::{self, DeviceProbe, Media, SharedPermit};
 use serde::Serialize;
 use std::{
     collections::HashMap,
     fs::File,
     io::{self, Read, Seek, SeekFrom},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU8, Ordering::Relaxed},
         Arc, Condvar, Mutex, OnceLock, Weak,
@@ -103,9 +104,39 @@ impl<'a> Request<'a> {
 
     pub fn acquire(&self, path: &Path) -> io::Result<Permit> {
         self.check()?;
-        let permit = scheduler().volume(path).acquire(self)?;
+        let (key, volume) = scheduler().resolve(path);
+        let local = volume.acquire(self)?;
+        let mechanical = volume.state.lock().unwrap().media == Media::Mechanical;
+        let shared = if mechanical {
+            Some(SharedPermit::acquire(&key, local.background, || {
+                self.check()
+            })?)
+        } else {
+            None
+        };
         self.check()?;
-        Ok(permit)
+        Ok(Permit {
+            _shared: shared,
+            local,
+        })
+    }
+
+    pub fn write(
+        &self,
+        path: &Path,
+        mut writer: impl std::io::Write,
+        bytes: &[u8],
+    ) -> io::Result<()> {
+        self.check()?;
+        if !is_mechanical(path) {
+            return writer.write_all(bytes);
+        }
+        for part in bytes.chunks(1024 * 1024) {
+            let permit = self.acquire(path)?;
+            writer.write_all(part)?;
+            permit.count_export_yield();
+        }
+        Ok(())
     }
 
     pub fn begin_export(&self, path: &Path) -> io::Result<ExportTurn> {
@@ -113,7 +144,7 @@ impl<'a> Request<'a> {
         let mut state = volume.state.lock().unwrap();
         loop {
             self.check()?;
-            let limit = if state.fixed { 4 } else { 1 };
+            let limit = export_limit_for_media(state.media);
             if state.export_streams < limit {
                 state.export_streams += 1;
                 drop(state);
@@ -128,7 +159,7 @@ impl<'a> Request<'a> {
         path: &Path,
         read: impl FnOnce(&mut Metered<File>) -> io::Result<T>,
     ) -> io::Result<T> {
-        let permit = self.acquire(path)?;
+        let permit = self.acquire(path.parent().unwrap_or(path))?;
         let mut file = permit.meter(File::open(path)?);
         read(&mut file)
     }
@@ -150,7 +181,7 @@ impl<'a> Request<'a> {
         let permit = self.acquire(path)?;
         let start = Instant::now();
         let value = run();
-        permit.volume.update(|metrics| {
+        permit.local.volume.update(|metrics| {
             let stat = match operation {
                 ExternalRead::Ffmpeg => &mut metrics.ffmpeg,
                 ExternalRead::Ffprobe => &mut metrics.ffprobe,
@@ -207,6 +238,10 @@ fn millis(start: Instant) -> u64 {
 
 pub struct IoScheduler {
     volumes: Mutex<HashMap<String, Arc<Volume>>>,
+    routes: Mutex<lru::LruCache<PathBuf, (String, Arc<Volume>)>>,
+    drives: Mutex<HashMap<String, DeviceProbe>>,
+    overrides: Mutex<HashMap<String, Media>>,
+    constrained: Mutex<std::collections::HashSet<String>>,
     metrics_enabled: bool,
 }
 
@@ -214,20 +249,193 @@ pub fn scheduler() -> &'static IoScheduler {
     static INSTANCE: OnceLock<IoScheduler> = OnceLock::new();
     INSTANCE.get_or_init(|| IoScheduler {
         volumes: Mutex::default(),
+        routes: Mutex::new(lru::LruCache::new(2048.try_into().unwrap())),
+        drives: Mutex::default(),
+        overrides: Mutex::default(),
+        constrained: Mutex::default(),
         metrics_enabled: cfg!(debug_assertions)
             || std::env::var_os("KOMA_IO_METRICS").is_some_and(|value| value == "1"),
     })
 }
 
+pub fn parse_override_media(mode: &str) -> Option<Media> {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "fast" => Some(Media::Fast),
+        "fastcard" | "fast_card" => Some(Media::FastCard),
+        "constrained" => Some(Media::Constrained),
+        "mechanical" | "hdd" => Some(Media::Mechanical),
+        _ => None,
+    }
+}
+
+pub fn normalize_mount_key(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return format!("{}:\\", (bytes[0] as char).to_ascii_uppercase());
+    }
+    volume_key(Path::new(trimmed))
+}
+
+fn effective_media(detected: Media, user_override: Option<Media>, marked_constrained: bool) -> Media {
+    if let Some(explicit) = user_override {
+        return explicit;
+    }
+    // Never downgrade local Fast SSD / FastCard CFexpress or loosen Mechanical HDD just because
+    // a copied DCIM/M4ROOT folder was opened on that disk.
+    if marked_constrained && matches!(detected, Media::Constrained) {
+        return Media::Constrained;
+    }
+    detected
+}
+
+pub fn read_limits_for_media(media: Media, local_limit: usize) -> (usize, usize) {
+    match media {
+        Media::Mechanical => (1, 1),
+        Media::Fast => (local_limit, 4),
+        Media::FastCard => (local_limit.min(4), 2),
+        Media::Constrained => (2, 1),
+    }
+}
+
+pub fn export_limit_for_media(media: Media) -> usize {
+    match media {
+        Media::Fast => 4,
+        Media::FastCard => 2,
+        Media::Constrained | Media::Mechanical => 1,
+    }
+}
+
 impl IoScheduler {
     fn volume(&self, path: &Path) -> Arc<Volume> {
-        let key = volume_key(path);
-        self.volumes
+        self.resolve(path).1
+    }
+
+    fn probe_cached(&self, mount: &str, refresh: bool) -> DeviceProbe {
+        let mut drives = self.drives.lock().unwrap();
+        if refresh {
+            let probe = storage_device::probe_detail(mount);
+            drives.insert(mount.to_owned(), probe.clone());
+            return probe;
+        }
+        drives
+            .entry(mount.to_owned())
+            .or_insert_with(|| storage_device::probe_detail(mount))
+            .clone()
+    }
+
+    fn resolve(&self, path: &Path) -> (String, Arc<Volume>) {
+        if let Some(route) = self.routes.lock().unwrap().get(path).cloned() {
+            return route;
+        }
+        let fallback = volume_key(path);
+        let mount = if fallback.as_bytes().get(1) == Some(&b':') {
+            storage_device::mount(path).unwrap_or(fallback)
+        } else {
+            fallback
+        };
+        let probe = self.probe_cached(&mount, false);
+        let key = probe.physical_key.clone();
+        let user_override = {
+            let map = self.overrides.lock().unwrap();
+            map.get(&mount).or_else(|| map.get(&key)).copied()
+        };
+        let constrained = self.constrained.lock().unwrap().contains(&key);
+        let media = effective_media(probe.media, user_override, constrained);
+        let volume = self
+            .volumes
             .lock()
             .unwrap()
             .entry(key.clone())
-            .or_insert_with(|| Arc::new(Volume::new(is_fixed(&key), self.metrics_enabled)))
-            .clone()
+            .or_insert_with(|| Arc::new(Volume::new(media, self.metrics_enabled)))
+            .clone();
+        {
+            let mut state = volume.state.lock().unwrap();
+            state.media = media;
+        }
+        let route = (key, volume);
+        self.routes.lock().unwrap().put(path.to_path_buf(), route.clone());
+        route
+    }
+
+    pub fn set_volume_overrides(
+        &self,
+        legacy_mechanical: &[String],
+        overrides: &HashMap<String, String>,
+    ) {
+        let mut next: HashMap<String, Media> = HashMap::new();
+        for value in legacy_mechanical {
+            let mount = normalize_mount_key(value);
+            if mount.is_empty() || mount == "unknown" {
+                continue;
+            }
+            let probe = self.probe_cached(&mount, false);
+            next.insert(mount, Media::Mechanical);
+            if probe.physical_key != "unknown" {
+                next.insert(probe.physical_key, Media::Mechanical);
+            }
+        }
+        for (raw_key, mode) in overrides {
+            let mount = normalize_mount_key(raw_key);
+            if mount.is_empty() || mount == "unknown" {
+                continue;
+            }
+            if let Some(media) = parse_override_media(mode) {
+                let probe = self.probe_cached(&mount, false);
+                next.insert(mount, media);
+                if probe.physical_key != "unknown" {
+                    next.insert(probe.physical_key, media);
+                }
+            } else {
+                // Explicit "auto" clears any legacy mechanical fallback on this mount
+                let probe = self.probe_cached(&mount, false);
+                next.remove(&mount);
+                next.remove(&probe.physical_key);
+            }
+        }
+        *self.overrides.lock().unwrap() = next;
+        self.routes.lock().unwrap().clear();
+        self.wake_all();
+    }
+
+    pub fn inspect_mount(
+        &self,
+        mount: &str,
+        legacy_mechanical: &[String],
+        overrides: &HashMap<String, String>,
+        refresh: bool,
+    ) -> (DeviceProbe, Media, String, usize, usize) {
+        let norm = normalize_mount_key(mount);
+        let probe = self.probe_cached(&norm, refresh);
+        let explicit_mode = overrides
+            .iter()
+            .find(|(k, _)| normalize_mount_key(k) == norm)
+            .map(|(_, v)| v.trim().to_ascii_lowercase());
+        let (override_mode, user_override) = match explicit_mode.as_deref() {
+            Some("fast") => ("fast".to_string(), Some(Media::Fast)),
+            Some("constrained") => ("constrained".to_string(), Some(Media::Constrained)),
+            Some("mechanical") => ("mechanical".to_string(), Some(Media::Mechanical)),
+            Some("auto") => ("auto".to_string(), None),
+            _ => {
+                let in_legacy = legacy_mechanical
+                    .iter()
+                    .any(|v| normalize_mount_key(v) == norm);
+                if in_legacy {
+                    ("mechanical".to_string(), Some(Media::Mechanical))
+                } else {
+                    ("auto".to_string(), None)
+                }
+            }
+        };
+        let constrained = self.constrained.lock().unwrap().contains(&probe.physical_key);
+        let media = effective_media(probe.media, user_override, constrained);
+        let local_limit = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8));
+        let (read_concurrency, _) = read_limits_for_media(media, local_limit);
+        let export_streams = export_limit_for_media(media);
+        (probe, media, override_mode, read_concurrency, export_streams)
     }
 
     pub fn mark_sony(&self, path: &Path) {
@@ -235,9 +443,19 @@ impl IoScheduler {
     }
 
     pub fn set_constrained(&self, path: &Path, constrained: bool) {
-        let volume = self.volume(path);
-        let mut state = volume.state.lock().unwrap();
-        state.fixed = !constrained && is_fixed(&volume_key(path));
+        let (key, volume) = self.resolve(path);
+        if constrained {
+            // Only mark constrained when the underlying device isn't a local Fast SSD,
+            // FastCard (CFexpress), or Mechanical HDD.
+            let current = volume.state.lock().unwrap().media;
+            if current == Media::Constrained {
+                self.constrained.lock().unwrap().insert(key.clone());
+            }
+        } else {
+            self.constrained.lock().unwrap().remove(&key);
+        }
+        self.routes.lock().unwrap().clear();
+        self.resolve(path);
         volume.changed.notify_all();
     }
 
@@ -247,6 +465,66 @@ impl IoScheduler {
             let _state = volume.state.lock().unwrap();
             volume.changed.notify_all();
         }
+    }
+
+    /// Waits for all active read permits and export streams on the given mounts (and their
+    /// backing physical disks) to drain, then clears cached route/device metadata for them.
+    pub fn wait_idle_and_invalidate(
+        &self,
+        mounts: &[String],
+        timeout: std::time::Duration,
+    ) -> bool {
+        let normalized: Vec<String> = mounts
+            .iter()
+            .map(|m| normalize_mount_key(m))
+            .filter(|m| !m.is_empty())
+            .collect();
+        self.wake_all();
+
+        let mut keys = std::collections::HashSet::new();
+        {
+            let drives = self.drives.lock().unwrap();
+            for mount in &normalized {
+                keys.insert(mount.clone());
+                if let Some(probe) = drives.get(mount) {
+                    keys.insert(probe.physical_key.clone());
+                }
+            }
+        }
+        let targets: Vec<Arc<Volume>> = {
+            let volumes = self.volumes.lock().unwrap();
+            keys.iter()
+                .filter_map(|k| volumes.get(k).cloned())
+                .collect()
+        };
+
+        let deadline = Instant::now() + timeout;
+        let mut drained = true;
+        for volume in targets {
+            let mut state = volume.state.lock().unwrap();
+            while state.active > 0 || state.export_streams > 0 {
+                let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                    drained = false;
+                    break;
+                };
+                if remaining.is_zero() {
+                    drained = false;
+                    break;
+                }
+                let (next, _) = volume.changed.wait_timeout(state, remaining).unwrap();
+                state = next;
+            }
+        }
+
+        // Clear cached routes and drive probes so re-inserted media is probed fresh.
+        self.routes.lock().unwrap().clear();
+        {
+            let mut drives = self.drives.lock().unwrap();
+            for mount in &normalized {
+                drives.remove(mount);
+            }
+        }
+        drained
     }
 
     pub fn metrics(&self) -> HashMap<String, VolumeMetrics> {
@@ -313,19 +591,12 @@ fn volume_key(path: &Path) -> String {
     "unknown".to_string()
 }
 
-#[cfg(windows)]
-fn is_fixed(key: &str) -> bool {
-    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
-    if key.as_bytes().get(1) != Some(&b':') {
-        return false;
-    }
-    let wide: Vec<u16> = key.encode_utf16().chain(Some(0)).collect();
-    unsafe { GetDriveTypeW(wide.as_ptr()) == 3 }
+pub fn is_mechanical(path: &Path) -> bool {
+    scheduler().volume(path).state.lock().unwrap().media == Media::Mechanical
 }
 
-#[cfg(not(windows))]
-fn is_fixed(key: &str) -> bool {
-    key == "/"
+pub fn is_constrained(path: &Path) -> bool {
+    scheduler().volume(path).state.lock().unwrap().media == Media::Constrained
 }
 
 struct Waiter {
@@ -334,7 +605,7 @@ struct Waiter {
 }
 
 struct VolumeState {
-    fixed: bool,
+    media: Media,
     active: usize,
     background: usize,
     export_streams: usize,
@@ -350,10 +621,10 @@ struct Volume {
 }
 
 impl Volume {
-    fn new(fixed: bool, metrics: bool) -> Self {
+    fn new(media: Media, metrics: bool) -> Self {
         Self {
             state: Mutex::new(VolumeState {
-                fixed,
+                media,
                 active: 0,
                 background: 0,
                 export_streams: 0,
@@ -366,7 +637,7 @@ impl Volume {
         }
     }
 
-    fn acquire(self: &Arc<Self>, request: &Request<'_>) -> io::Result<Permit> {
+    fn acquire(self: &Arc<Self>, request: &Request<'_>) -> io::Result<LocalPermit> {
         request.check()?;
         let start = self.metrics.as_ref().map(|_| Instant::now());
         let mut state = self.state.lock().unwrap();
@@ -382,11 +653,7 @@ impl Volume {
                 self.changed.notify_all();
                 return Err(error);
             }
-            let (limit, background_limit) = if state.fixed {
-                (self.local_limit, 4)
-            } else {
-                (2, 1)
-            };
+            let (limit, background_limit) = read_limits_for_media(state.media, self.local_limit);
             if state.active < limit {
                 let next = state
                     .queue
@@ -421,7 +688,7 @@ impl Volume {
                             waiting.max_wait_ms = waiting.max_wait_ms.max(elapsed);
                         });
                     }
-                    return Ok(Permit {
+                    return Ok(LocalPermit {
                         volume: self.clone(),
                         background,
                     });
@@ -451,11 +718,26 @@ impl Drop for ExportTurn {
 }
 
 pub struct Permit {
+    _shared: Option<SharedPermit>,
+    local: LocalPermit,
+}
+
+impl Permit {
+    pub fn meter<T>(&self, inner: T) -> Metered<T> {
+        self.local.meter(inner)
+    }
+
+    pub fn count_export_yield(&self) {
+        self.local.count_export_yield();
+    }
+}
+
+struct LocalPermit {
     volume: Arc<Volume>,
     background: bool,
 }
 
-impl Permit {
+impl LocalPermit {
     pub fn meter<T>(&self, inner: T) -> Metered<T> {
         Metered {
             inner,
@@ -478,7 +760,7 @@ impl Permit {
     }
 }
 
-impl Drop for Permit {
+impl Drop for LocalPermit {
     fn drop(&mut self) {
         let mut state = self.volume.state.lock().unwrap();
         state.active -= 1;
@@ -560,7 +842,7 @@ mod tests {
 
     #[test]
     fn foreground_overtakes_background_and_respects_capacity() {
-        let volume = Arc::new(Volume::new(false, true));
+        let volume = Arc::new(Volume::new(Media::Constrained, true));
         let background = volume
             .acquire(&Request::new(Priority::Background, &|| false))
             .unwrap();
@@ -611,7 +893,7 @@ mod tests {
 
     #[test]
     fn queued_background_can_be_promoted_and_abort_without_leaking() {
-        let volume = Arc::new(Volume::new(false, false));
+        let volume = Arc::new(Volume::new(Media::Constrained, false));
         let held = volume
             .acquire(&Request::new(Priority::Background, &|| false))
             .unwrap();
@@ -667,7 +949,7 @@ mod tests {
 
     #[test]
     fn fixed_disk_allows_four_background_readers() {
-        let volume = Arc::new(Volume::new(true, false));
+        let volume = Arc::new(Volume::new(Media::Fast, false));
         let permits: Vec<_> = (0..4)
             .map(|_| {
                 volume
@@ -677,5 +959,47 @@ mod tests {
             .collect();
         assert_eq!(volume.state.lock().unwrap().active, 4);
         drop(permits);
+    }
+
+    #[test]
+    fn fast_card_tier_and_effective_media_rules_protect_ssd_and_hdd() {
+        // FastCard (CFexpress) allows 4 total readers, 2 background, 2 exports
+        let volume = Arc::new(Volume::new(Media::FastCard, false));
+        let bg: Vec<_> = (0..2)
+            .map(|_| {
+                volume
+                    .acquire(&Request::new(Priority::Background, &|| false))
+                    .unwrap()
+            })
+            .collect();
+        let fg: Vec<_> = (0..2)
+            .map(|_| {
+                volume
+                    .acquire(&Request::new(Priority::Visible, &|| false))
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(volume.state.lock().unwrap().active, 4);
+        assert_eq!(volume.state.lock().unwrap().background, 2);
+        assert_eq!(export_limit_for_media(Media::FastCard), 2);
+        drop(fg);
+        drop(bg);
+
+        // Copying a Sony DCIM folder onto a local Fast SSD or Mechanical HDD must NOT distort its tier
+        assert_eq!(effective_media(Media::Fast, None, true), Media::Fast);
+        assert_eq!(effective_media(Media::FastCard, None, true), Media::FastCard);
+        assert_eq!(
+            effective_media(Media::Mechanical, None, true),
+            Media::Mechanical
+        );
+        // Explicit user override always takes precedence
+        assert_eq!(
+            effective_media(Media::Mechanical, Some(Media::Fast), false),
+            Media::Fast
+        );
+        assert_eq!(
+            effective_media(Media::Constrained, Some(Media::Mechanical), true),
+            Media::Mechanical
+        );
     }
 }

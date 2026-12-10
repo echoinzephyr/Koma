@@ -43,9 +43,14 @@ export function useShortcuts(): void {
           st.setExportModalOpen(false);
           return;
         }
-        if (st.creativeModalOpen) {
+        if (st.ejectBusyState) {
           e.preventDefault();
-          st.closeCreativeStudio();
+          st.dismissEjectBusy();
+          return;
+        }
+        if (st.frameModalOpen) {
+          e.preventDefault();
+          st.closeExifFrame();
           return;
         }
         if (st.viewMode !== "grid") {
@@ -66,7 +71,13 @@ export function useShortcuts(): void {
         return;
       }
 
-      if (st.exportModalOpen || st.settingsModalOpen || st.creativeModalOpen) return;
+      if (
+        st.exportModalOpen ||
+        st.settingsModalOpen ||
+        st.frameModalOpen ||
+        st.ejectBusyState
+      )
+        return;
 
       // ? Shortcut cheat sheet
       if (e.key === "?" || (e.shiftKey && code === "Slash")) {
@@ -97,6 +108,16 @@ export function useShortcuts(): void {
           code === "KeyU"
         ) {
           e.preventDefault();
+          return;
+        }
+        if (code === "KeyZ" && !e.shiftKey) {
+          e.preventDefault();
+          void st.undo();
+          return;
+        }
+        if ((code === "KeyZ" && e.shiftKey) || code === "KeyY") {
+          e.preventDefault();
+          void st.redo();
           return;
         }
         if (code === "KeyE") {
@@ -237,6 +258,26 @@ export function useShortcuts(): void {
         case "Numpad5":
           e.preventDefault();
           void st.rateTargetAssets(5);
+          return;
+        case "Digit6":
+          e.preventDefault();
+          void st.colorLabelTargetAssets("red");
+          return;
+        case "Digit7":
+          e.preventDefault();
+          void st.colorLabelTargetAssets("yellow");
+          return;
+        case "Digit8":
+          e.preventDefault();
+          void st.colorLabelTargetAssets("green");
+          return;
+        case "Digit9":
+          e.preventDefault();
+          void st.colorLabelTargetAssets(e.shiftKey ? "purple" : "blue");
+          return;
+        case "Delete":
+          e.preventDefault();
+          void st.trashTargetAssets();
           return;
         case "Space":
         case "Enter":

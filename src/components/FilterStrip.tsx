@@ -95,7 +95,6 @@ export const FilterStrip: React.FC = () => {
   const store = usePhotoStore(
     useShallow((s) => ({
       assets: s.assets,
-      creativeAssets: s.creativeAssets,
       burstStacking: s.burstStacking,
       dateBuckets: s.dateBuckets,
       editedOnly: s.editedOnly,
@@ -180,11 +179,10 @@ export const FilterStrip: React.FC = () => {
     return () => window.removeEventListener("mousedown", onOutside);
   }, [dateOpen, sortOpen]);
 
-  if ((store.assets.length === 0 && store.creativeAssets.length === 0) || store.viewMode !== "grid") return null;
+  if (store.assets.length === 0 || store.viewMode !== "grid") return null;
 
   const pairedCount = store.scanStats?.pairedCount ?? 0;
   const videoCount = store.scanStats?.videoCount ?? 0;
-  const creativeCount = store.creativeAssets.length;
 
   const hasFilter =
     store.formatFilter !== "all" ||
@@ -211,16 +209,6 @@ export const FilterStrip: React.FC = () => {
     { id: "jpg", label: "JPG" },
     ...(videoCount > 0
       ? [{ id: "video" as const, label: "视频", count: videoCount }]
-      : []),
-    ...(creativeCount > 0
-      ? [
-          {
-            id: "creative" as const,
-            label: "✦ 合成",
-            count: creativeCount,
-            accent: true,
-          },
-        ]
       : []),
   ];
 
@@ -445,7 +433,7 @@ export const FilterStrip: React.FC = () => {
           title="开启后直接点击整张照片卡片即可累加/取消多选，无需瞄准复选框，也不怕误点清空"
           className={`px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
             store.multiSelectMode
-              ? "bg-amber-500 text-zinc-950 font-semibold shadow-sm"
+              ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold shadow-sm"
               : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
           }`}
         >

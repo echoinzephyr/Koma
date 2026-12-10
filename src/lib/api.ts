@@ -1,29 +1,60 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AppSettings,
+  AssetHashResult,
+  ColorLabel,
+  ExifFrameFormat,
+  ExifFrameSaveResult,
   ExifSummary,
   MediaAsset,
   CacheCategory,
   CacheStats,
-  CreativePreviewResult,
-  CreativeRequest,
-  CreativeSaveResult,
   DetectedEditor,
   DriveInfo,
   EditRecipe,
+  EjectDriveResult,
   ExportConfig,
   ExportProgress,
   ExportSummary,
   FfmpegStatus,
+  McpStatusInfo,
   PickFlag,
+  RenameAssetsResult,
   ScanResult,
+  StartupTarget,
+  StorageVolumeProfile,
   TransferFormat,
+  TrashAssetsResult,
 } from "../types/media";
+
+export function getStartupPath(): Promise<StartupTarget | null> {
+  return invoke<StartupTarget | null>("get_startup_path");
+}
+
+export function onFolderChanged(handler: (rootPath: string) => void): Promise<UnlistenFn> {
+  return listen<{ rootPath: string }>("folder-changed", ({ payload }) => {
+    handler(payload.rootPath);
+  });
+}
 
 export function getDrives() {
   return invoke<{ epoch: number; drives: DriveInfo[] }>("get_drives");
+}
+
+export function ejectDrive(mountPath: string): Promise<EjectDriveResult> {
+  return invoke<EjectDriveResult>("eject_drive", { mountPath });
+}
+
+export function closeExplorerWindowsForDrive(
+  mountPath: string,
+): Promise<number> {
+  return invoke<number>("close_explorer_windows_for_drive", { mountPath });
+}
+
+export function requestCloseBlockerProcess(pid: number): Promise<boolean> {
+  return invoke<boolean>("request_close_blocker_process", { pid });
 }
 
 export function onDriveProbed(handler: (epoch: number, drive: DriveInfo) => void) {
@@ -67,6 +98,31 @@ export async function setAssetsRating(
   return invoke("set_assets_rating", { assetIds, rating });
 }
 
+export async function setAssetsColorLabel(
+  assetIds: string[],
+  colorLabel: ColorLabel,
+): Promise<void> {
+  return invoke("set_assets_color_label", { assetIds, colorLabel });
+}
+
+export async function trashAssets(
+  assetIds: string[],
+): Promise<TrashAssetsResult> {
+  return invoke<TrashAssetsResult>("trash_assets", { assetIds });
+}
+
+export async function batchRenameAssets(
+  assetIds: string[],
+  pattern: string,
+  startIndex = 1,
+): Promise<RenameAssetsResult> {
+  return invoke<RenameAssetsResult>("batch_rename_assets", {
+    assetIds,
+    pattern,
+    startIndex,
+  });
+}
+
 export async function saveAssetsEditRecipe(
   assetIds: string[],
   recipe: EditRecipe | null,
@@ -96,8 +152,10 @@ export async function revealInExplorer(path: string): Promise<void> {
   return invoke("reveal_in_explorer", { path });
 }
 
-export async function openInExternalEditor(assetId: string): Promise<void> {
-  return invoke("open_in_external_editor", { assetId });
+export async function openInExternalEditor(
+  assetIds: string[],
+): Promise<number> {
+  return invoke<number>("open_in_external_editor", { assetIds });
 }
 
 export async function getAppSettings(): Promise<AppSettings> {
@@ -112,6 +170,37 @@ export async function saveAppSettings(
 
 export async function resetAppSettings(): Promise<AppSettings> {
   return invoke<AppSettings>("reset_app_settings");
+}
+
+export async function getSystemAccentColor(): Promise<string | null> {
+  return invoke<string | null>("get_system_accent_color");
+}
+
+export async function exportSettingsToFile(path: string): Promise<string> {
+  return invoke<string>("export_settings_to_file", { path });
+}
+
+export async function importSettingsFromFile(path: string): Promise<AppSettings> {
+  return invoke<AppSettings>("import_settings_from_file", { path });
+}
+
+export async function pickSaveSettingsDialog(): Promise<string | null> {
+  const selected = await save({
+    title: "导出 Koma 设置备份",
+    defaultPath: "koma-settings.json",
+    filters: [{ name: "JSON 配置文件", extensions: ["json"] }],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function pickOpenSettingsDialog(): Promise<string | null> {
+  const selected = await open({
+    directory: false,
+    multiple: false,
+    title: "选择要导入的 Koma 设置 JSON 文件",
+    filters: [{ name: "JSON 配置文件", extensions: ["json"] }],
+  });
+  return typeof selected === "string" ? selected : null;
 }
 
 export async function clearRecentFolders(): Promise<AppSettings> {
@@ -156,6 +245,22 @@ export async function detectExternalEditors(): Promise<DetectedEditor[]> {
   return invoke<DetectedEditor[]>("detect_external_editors");
 }
 
+export async function getStorageProfiles(
+  refresh = false,
+): Promise<StorageVolumeProfile[]> {
+  return invoke<StorageVolumeProfile[]>("get_storage_profiles", { refresh });
+}
+
+export async function getMcpStatus(): Promise<McpStatusInfo> {
+  return invoke<McpStatusInfo>("get_mcp_status");
+}
+
+export async function computeAssetHashes(
+  assetId: string,
+): Promise<AssetHashResult> {
+  return invoke<AssetHashResult>("compute_asset_hashes", { assetId });
+}
+
 export async function copyAssetsToClipboard(
   assetIds: string[],
   format: TransferFormat,
@@ -198,59 +303,50 @@ export function videoDetails(ids: string[]) {
   return invoke<[string, string, ExifSummary][]>("video_details", { ids });
 }
 
-export function getCreativeOutputDir(): Promise<string> {
-  return invoke<string>("get_creative_output_dir");
+export function getFrameOutputDir(): Promise<string> {
+  return invoke<string>("get_frame_output_dir");
 }
 
-export function previewCreative(
-  req: CreativeRequest,
-): Promise<CreativePreviewResult> {
-  return invoke<CreativePreviewResult>("preview_creative", { req });
+function splitBinaryResponse<T>(result: ArrayBuffer | number[]) {
+  const bytes = result instanceof ArrayBuffer ? new Uint8Array(result) : Uint8Array.from(result);
+  const ends = 4 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
+  if (ends >= bytes.length) throw new Error("图像响应数据不完整");
+  const metadata = JSON.parse(new TextDecoder().decode(bytes.subarray(4, ends))) as T;
+  return { metadata, payload: bytes.slice(ends) };
 }
 
-export function renderAndSaveCreative(
-  req: CreativeRequest,
-  copyToClipboard: boolean,
-): Promise<CreativeSaveResult> {
-  return invoke<CreativeSaveResult>("render_and_save_creative", {
-    req,
-    copyToClipboard,
+export async function prepareExifFrameSource(assetId: string, fullSize = false) {
+  const result = await invoke<ArrayBuffer | number[]>("prepare_exif_frame_source", {
+    assetId,
+    fullSize,
   });
+  const { metadata, payload } = splitBinaryResponse<[number, number, boolean]>(result);
+  return {
+    size: metadata,
+    image: new Blob([payload], { type: fullSize ? "image/png" : "image/jpeg" }),
+  };
 }
 
-export function saveRenderedCreativeJpeg(params: {
-  jpegBase64: string;
-  primaryAssetId?: string | null;
-  modeKey: string;
-  sourceRoot: string;
-  sourceStems: string[];
-  outputDirOverride?: string | null;
-  copyToClipboard: boolean;
-}): Promise<CreativeSaveResult> {
-  return invoke<CreativeSaveResult>("save_rendered_creative_jpeg", {
-    jpegBase64: params.jpegBase64,
-    primaryAssetId: params.primaryAssetId ?? null,
-    modeKey: params.modeKey,
-    sourceRoot: params.sourceRoot,
-    sourceStems: params.sourceStems,
-    outputDirOverride: params.outputDirOverride ?? null,
-    copyToClipboard: params.copyToClipboard,
-  });
+export async function saveExifFrame(
+  payload: {
+    assetId: string;
+    outputFormat: ExifFrameFormat;
+    outputDirOverride?: string | null;
+    copyToClipboard: boolean;
+  },
+  imageBlob: Blob,
+  signal?: AbortSignal,
+): Promise<ExifFrameSaveResult> {
+  const metadata = new TextEncoder().encode(JSON.stringify(payload));
+  const header = new Uint8Array(4);
+  new DataView(header.buffer).setUint32(0, metadata.byteLength, true);
+  const body = await new Blob([header, metadata, imageBlob]).arrayBuffer();
+  signal?.throwIfAborted();
+  return invoke<ExifFrameSaveResult>("save_exif_frame", body);
 }
 
-export function listCreativeAssets(
-  sourceRoot?: string | null,
-): Promise<MediaAsset[]> {
-  return invoke<MediaAsset[]>("list_creative_assets", {
-    sourceRoot: sourceRoot ?? null,
-  });
-}
-
-export function deleteCreativeAsset(
-  assetId: string,
-  deleteFile: boolean,
-): Promise<boolean> {
-  return invoke<boolean>("delete_creative_asset", { assetId, deleteFile });
+export async function copyFilePathToClipboard(path: string): Promise<void> {
+  return invoke("copy_file_path_to_clipboard", { path });
 }
 
 const abandonedTickets = new Set<string>();

@@ -1,0 +1,33 @@
+{
+  "version": "0.1.0",
+  "description": "Fast photo culling, burst comparison, lightweight linear darkroom, EXIF frame studio, and read-only MCP workstation",
+  "homepage": "https://github.com/echoinzephyr/Koma",
+  "license": "GPL-3.0-only",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/echoinzephyr/Koma/releases/download/v0.1.0/koma-v0.1.0-windows-x64-portable.zip",
+      "hash": "REPLACE_WITH_SHA256_FROM_RELEASE_SHA256SUMS"
+    }
+  },
+  "bin": [
+    "koma.exe",
+    "koma-mcp.exe"
+  ],
+  "shortcuts": [
+    [
+      "koma.exe",
+      "Koma"
+    ]
+  ],
+  "persist": "data",
+  "checkver": {
+    "github": "https://github.com/echoinzephyr/Koma"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/echoinzephyr/Koma/releases/download/v$version/koma-v$version-windows-x64-portable.zip"
+      }
+    }
+  }
+}

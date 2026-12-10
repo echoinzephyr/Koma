@@ -3,7 +3,11 @@ import type { DriveInfo, StartupBehavior } from "../types/media";
 type ProbeEvent = { epoch: number; drive?: DriveInfo };
 
 function rank(drive: DriveInfo): number {
-  return drive.isSonyCard ? 0 : drive.isRemovable || drive.hasDcim ? 1 : 2;
+  return drive.isSonyCard
+    ? 0
+    : drive.isRemovable || drive.hasDcim || drive.canEject
+      ? 1
+      : 2;
 }
 
 function compareDrives(a: DriveInfo, b: DriveInfo): number {

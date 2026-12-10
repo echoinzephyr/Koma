@@ -12,7 +12,7 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: photoview: http://photoview.localhost https://photoview.localhost; media-src 'self' blob: photoview: http://photoview.localhost https://photoview.localhost; connect-src 'self' ipc: http://ipc.localhost photoview: http://photoview.localhost https://photoview.localhost;"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: photoview: http://photoview.localhost https://photoview.localhost; media-src 'self' blob: photoview: http://photoview.localhost https://photoview.localhost; connect-src 'self' ipc: http://ipc.localhost photoview: http://photoview.localhost https://photoview.localhost;"
     }
   },
   "bundle": {

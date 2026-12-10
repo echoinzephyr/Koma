@@ -19,6 +19,8 @@
     --pv-card: #1d212a;
     --pv-input: #11141a;
     --pv-text: #ebeae5;
+    --pv-accent-fg: #09090b;
+    --pv-accent-fg-muted: rgba(9, 9, 11, 0.76);
 
     --color-zinc-100: #f1f0eb;
     --color-zinc-200: #e2e4ea;
@@ -44,6 +46,23 @@
     --color-zinc-500: #969db0;
   }
 
+  /* Surface Tone: Midnight Slate Darkroom (cool deep navy-slate) */
+  html[data-surface="midnight"] {
+    --pv-bg: #10141f;
+    --pv-stage: #0c1019;
+    --pv-topbar: #131826;
+    --pv-panel: #151b2a;
+    --pv-card: #1a2133;
+    --pv-input: #0d111c;
+    --pv-text: #eaf0fb;
+
+    --color-zinc-100: #f0f4fc;
+    --color-zinc-200: #dee6f4;
+    --color-zinc-300: #c3cee2;
+    --color-zinc-400: #9ba9c4;
+    --color-zinc-500: #7c8ca8;
+  }
+
   /* Surface Tone: Classic Pure OLED Dark */
   html[data-surface="oled"] {
     --pv-bg: #0b0c0f;
@@ -59,6 +78,32 @@
     --color-zinc-300: #d4d4d8;
     --color-zinc-400: #a1a1aa;
     --color-zinc-500: #7f8594;
+  }
+
+  /* Surface Tone: Daylight Light Gallery (high-contrast accessible light theme) */
+  html[data-surface="light"] {
+    color-scheme: light;
+    --pv-bg: #f4f5f7;
+    --pv-stage: #eceef2;
+    --pv-topbar: #ffffff;
+    --pv-panel: #f8f9fb;
+    --pv-card: #ffffff;
+    --pv-input: #eef0f4;
+    --pv-text: #181a1f;
+
+    --color-zinc-100: #181a1f;
+    --color-zinc-200: #272b33;
+    --color-zinc-300: #3d4350;
+    --color-zinc-400: #5a6273;
+    --color-zinc-500: #768094;
+  }
+
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--pv-accent, #f59e0b);
+    outline-offset: 2px;
   }
 
   /* Font Presets */
@@ -146,15 +191,7 @@
   display: none;
 }
 
-/* Brand Accent Theme Override: 荧光青柠 (#D5ED65) */
-html[data-accent="lime"] {
-  --color-amber-200: #ecf7b5;
-  --color-amber-300: #dff38a;
-  --color-amber-400: #d5ed65;
-  --color-amber-500: #c6e247;
-  --color-amber-600: #a8c727;
-  --color-orange-400: #d5ed65;
-}
+/* Brand Accent Theme variables are injected dynamically by src/lib/accentTheme.ts */
 
 /* Pro darkroom range sliders */
 input[type="range"].pro-slider {

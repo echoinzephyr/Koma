@@ -12,9 +12,11 @@ Push-Location $Root
 try {
     npm run build
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    cargo build --release --features custom-protocol --manifest-path (Join-Path $Root "src-tauri\Cargo.toml")
+    cargo build --release --bins --features custom-protocol --manifest-path (Join-Path $Root "src-tauri\Cargo.toml")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Set-Content -Path (Join-Path $Root "src-tauri\target\release\portable.flag") -Value "Keep runtime data beside koma.exe" -Encoding UTF8
     Write-Host "`nPortable executable ready at: $Root\src-tauri\target\release\koma.exe" -ForegroundColor Green
+    Write-Host "MCP companion: $Root\src-tauri\target\release\koma-mcp.exe" -ForegroundColor Green
     Write-Host "Runtime data & WebView2 cache will live beside the exe in a local 'data\' directory (zero C-drive footprint)." -ForegroundColor Cyan
 } finally {
     Pop-Location

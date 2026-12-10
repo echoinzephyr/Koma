@@ -10,8 +10,11 @@ import {
 import * as api from "../lib/api";
 import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
 import { DarkSelect } from "./DarkSelect";
+import { EditableNumber } from "./EditableNumber";
+import { EjectIcon } from "./EjectIcon";
 import {
   formatBytes,
+  isPathOnMount,
   type ConflictPolicy,
   type ExportMode,
   type ExportProgress,
@@ -44,7 +47,9 @@ export const ExportModal: React.FC = () => {
   const [targetDir, setTargetDir] = useState<string>(
     store.settings.defaultExportDir || ""
   );
-  const [mode, setMode] = useState<ExportMode>("rawAndJpg");
+  const [mode, setMode] = useState<ExportMode>(
+    store.settings.defaultExportMode || "rawAndJpg"
+  );
   const [organization, setOrganization] = useState<FolderOrganization>(
     store.settings.defaultExportOrg || "byDateYmd"
   );
@@ -56,7 +61,9 @@ export const ExportModal: React.FC = () => {
   const [includeVideos, setIncludeVideos] = useState(true);
   const [videosInSubfolder, setVideosInSubfolder] = useState(true);
   const [includeSidecarXml, setIncludeSidecarXml] = useState(false);
-  const [includeXmpSidecar, setIncludeXmpSidecar] = useState(true);
+  const [includeXmpSidecar, setIncludeXmpSidecar] = useState(
+    store.settings.defaultIncludeXmp
+  );
   const [filenamePrefix, setFilenamePrefix] = useState("");
   const [moveOriginals, setMoveOriginals] = useState(false);
   const [jpegQuality, setJpegQuality] = useState(
@@ -75,6 +82,8 @@ export const ExportModal: React.FC = () => {
       setSummary(null);
       setProgress(null);
       setScope(pickedAssets.length > 0 ? "picked" : "selected");
+      setMode(store.settings.defaultExportMode || "rawAndJpg");
+      setIncludeXmpSidecar(store.settings.defaultIncludeXmp);
       setOrganization(store.settings.defaultExportOrg || "byDateYmd");
       setSkipPreviouslyExported(store.settings.defaultSkipExported);
       setJpegQuality(store.settings.shareJpegQuality || 92);
@@ -317,11 +326,22 @@ export const ExportModal: React.FC = () => {
           {(mode === "adjustedJpg" || mode === "rawAndAdjustedJpg") && (
             <div className="p-3 rounded-xl bg-sky-500/[0.07] border border-sky-500/20 grid grid-cols-2 gap-3">
               <div>
-                <div className="flex justify-between text-[11px] mb-1">
+                <div className="flex items-center justify-between text-[11px] mb-1">
                   <span className="text-sky-200">直出 JPEG 画质</span>
-                  <span className="text-sky-300 font-semibold tabular-nums">
-                    {jpegQuality}%
-                  </span>
+                  <EditableNumber
+                    value={jpegQuality}
+                    min={75}
+                    max={100}
+                    step={1}
+                    decimals={0}
+                    suffix="%"
+                    disabled={running}
+                    onCommit={setJpegQuality}
+                    className="text-[11px] text-sky-300 font-semibold"
+                    inputClassName="w-12 text-[11px]"
+                    title="点击直接输入 JPEG 画质（75–100%）"
+                    ariaLabel="直出 JPEG 画质百分比"
+                  />
                 </div>
                 <input
                   type="range"
@@ -514,12 +534,40 @@ export const ExportModal: React.FC = () => {
                   )}
                   {summary.cancelled ? "导出已中断" : "导出任务已完成"}
                 </div>
-                <button
-                  onClick={() => void api.revealInExplorer(summary.targetDir)}
-                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-zinc-100 font-medium"
-                >
-                  打开导出目录
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {!summary.cancelled &&
+                    summary.failedAssets === 0 &&
+                    (() => {
+                      const srcDrive = store.rootPath
+                        ? store.drives.find(
+                            (d) =>
+                              d.canEject &&
+                              isPathOnMount(store.rootPath, d.mountPath),
+                          )
+                        : undefined;
+                      if (!srcDrive) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            store.setExportModalOpen(false);
+                            void store.ejectDrive(srcDrive.mountPath);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs text-amber-200 font-medium flex items-center gap-1 transition"
+                          title={`安全弹出源设备 ${srcDrive.label} (${srcDrive.letter})`}
+                        >
+                          <EjectIcon className="w-3 h-3" />
+                          安全弹出 ({srcDrive.letter})
+                        </button>
+                      );
+                    })()}
+                  <button
+                    onClick={() => void api.revealInExplorer(summary.targetDir)}
+                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-zinc-100 font-medium"
+                  >
+                    打开导出目录
+                  </button>
+                </div>
               </div>
               <div className="text-xs text-zinc-300 tabular-nums">
                 成功导出 <b>{summary.exportedAssets}</b> 张（{summary.exportedFiles} 个文件，
@@ -560,7 +608,7 @@ export const ExportModal: React.FC = () => {
                 <button
                   onClick={() => void handleStartExport()}
                   disabled={activeList.length === 0}
-                  className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-zinc-950 text-xs font-bold flex items-center gap-1.5 shadow shadow-amber-500/20 transition"
+                  className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[var(--pv-accent-fg)] text-xs font-bold flex items-center gap-1.5 shadow shadow-amber-500/20 transition"
                 >
                   <Download className="w-3.5 h-3.5" />
                   开始导出

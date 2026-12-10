@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,7 +14,7 @@ use lru::LruCache;
 
 use crate::arw_fast::{extract_arw_with_io, extract_jpg_mpf_preview};
 use crate::hif_video::{decode_hif_to_jpeg, extract_video_thumbnail_jpeg};
-use crate::io_scheduler::{scheduler, Priority, PrioritySignal, Request};
+use crate::io_scheduler::{is_mechanical, scheduler, Priority, PrioritySignal, Request};
 use crate::models::{AssetKind, MediaAsset};
 use crate::paths::AppPaths;
 use crate::raw_decode::{apply_orientation, decode_arw_full_resolution};
@@ -262,17 +262,23 @@ impl ImageCache {
         let key = CacheKey::Tier(tier, asset.fingerprint.clone(), asset.id.clone());
         let disk = self.disk_path(&asset.fingerprint, tier);
         let path = Path::new(asset.primary_preview_source().unwrap_or(&asset.folder));
-        if let Some(hit) = self.cached_image(&key, tier, &disk, path) {
+        if let Some(hit) = self.cached_image(&key, tier, &disk, path, request) {
             return Ok(hit);
         }
         single_flight(&self.tier_flights, &key, request, |io| {
-            if let Some(hit) = self.cached_image(&key, tier, &disk, path) {
+            if let Some(hit) = self.cached_image(&key, tier, &disk, path, io) {
                 return Ok(hit);
             }
             let (bytes, true_full) = self.render(asset, tier, io)?;
             if tier != ImageTier::Full || true_full {
-                let tmp = disk.with_extension("jpg.tmp");
-                if fs::write(&tmp, bytes.as_ref()).is_ok() && fs::rename(tmp, &disk).is_ok() {
+                let stored = if tier != ImageTier::Full && is_mechanical(&disk) {
+                    bytes.len() <= 2 * 1024 * 1024 && queue_cache_write(CacheWrite {
+                        disk: disk.clone(), bytes: bytes.clone(), paths: self.paths.clone(), epoch: self.paths.cache_epoch(),
+                    })
+                } else {
+                    persist_cache(&disk, &bytes, io)
+                };
+                if stored {
                     let n = self.write_counter.fetch_add(1, Ordering::Relaxed) + 1;
                     let limit = self.limit_mb.load(Ordering::Relaxed);
                     if limit > 0 && n % 64 == 0 && !self.trimming.swap(true, Ordering::AcqRel) {
@@ -302,12 +308,14 @@ impl ImageCache {
         tier: ImageTier,
         disk: &Path,
         path: &Path,
+        io: &Request<'_>,
     ) -> Option<Image> {
         if let Some(Cached::Image(hit)) = self.memory.lock().unwrap().entries.get(key) {
             scheduler().cache_hit(path);
             return Some(hit.clone());
         }
-        let bytes = fs::read(disk).ok().filter(|bytes| bytes.len() > 64)?;
+        let bytes = if is_mechanical(disk) { io.read(disk) } else { fs::read(disk) }
+            .ok().filter(|bytes| bytes.len() > 64)?;
         let hit = (Arc::new(bytes), true);
         if tier != ImageTier::Full {
             self.memory
@@ -438,10 +446,10 @@ impl ImageCache {
                 _ => {
                     let path = required(asset.jpg_path.as_deref())?;
                     let source = self.source(asset, &path, SourceKind::FullJpeg, io)?;
-                    if orientation <= 1 {
+                    if orientation <= 1 && is_browser_native_image(&source.bytes) {
                         Ok((source.bytes, true))
                     } else {
-                        render_source(source, orientation, None, 94).map(|bytes| (bytes, true))
+                        render_source(source, orientation, None, 96).map(|bytes| (bytes, true))
                     }
                 }
             };
@@ -473,7 +481,7 @@ impl ImageCache {
                     (source, SourceKind::FullJpeg)
                 } else if let Some(source) = embedded() {
                     (source, SourceKind::ArwEmbedded)
-                } else if tier == ImageTier::Thumb {
+                } else if tier == ImageTier::Thumb && is_jpeg_extension(&path) {
                     match self.source(asset, &path, SourceKind::JpgMpf, io) {
                         Ok(source) => (source, SourceKind::JpgMpf),
                         Err(_) => (
@@ -515,6 +523,18 @@ impl ImageCache {
     }
 }
 
+fn is_browser_native_image(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xff, 0xd8])
+        || bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+}
+
+fn is_jpeg_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg"))
+}
+
 fn render_source(
     source: Source,
     orient: u16,
@@ -525,6 +545,45 @@ fn render_source(
     let image = apply_orientation(image, orient);
     let resized = edge.map(|edge| resize_max_edge(&image, edge));
     encode_jpeg(resized.as_ref().unwrap_or(&image), quality).map(Arc::new)
+}
+
+struct CacheWrite {
+    disk: PathBuf,
+    bytes: Arc<Vec<u8>>,
+    paths: Arc<AppPaths>,
+    epoch: u64,
+}
+
+fn queue_cache_write(task: CacheWrite) -> bool {
+    use std::sync::{mpsc, OnceLock};
+    static QUEUE: OnceLock<mpsc::SyncSender<CacheWrite>> = OnceLock::new();
+    QUEUE.get_or_init(|| {
+        let (sender, receiver) = mpsc::sync_channel::<CacheWrite>(32);
+        std::thread::spawn(move || {
+            while let Ok(task) = receiver.recv() {
+                let cancelled = || task.epoch != task.paths.cache_epoch();
+                if cancelled() { continue; }
+                let request = Request::new(Priority::Background, &cancelled);
+                persist_cache(&task.disk, &task.bytes, &request);
+            }
+        });
+        sender
+    }).try_send(task).is_ok()
+}
+
+fn persist_cache(path: &Path, bytes: &[u8], io: &Request<'_>) -> bool {
+    let Some(parent) = path.parent() else { return false };
+    if path.is_file() { return true; }
+    let Ok(mut temp) = tempfile::NamedTempFile::new_in(parent) else { return false; };
+    if is_mechanical(path) {
+        if io.write(path, &mut temp, bytes).is_err() { return false; }
+    } else if temp.write_all(bytes).is_err() {
+        return false;
+    }
+    io.check().is_ok() && match temp.persist_noclobber(path) {
+        Ok(_) => true,
+        Err(err) => err.error.kind() == std::io::ErrorKind::AlreadyExists,
+    }
 }
 
 pub fn resize_max_edge(img: &DynamicImage, max_edge: u32) -> DynamicImage {

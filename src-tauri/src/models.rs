@@ -38,6 +38,60 @@ impl PickFlag {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ColorLabel {
+    #[default]
+    None,
+    Red,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+}
+
+impl ColorLabel {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ColorLabel::None => "none",
+            ColorLabel::Red => "red",
+            ColorLabel::Yellow => "yellow",
+            ColorLabel::Green => "green",
+            ColorLabel::Blue => "blue",
+            ColorLabel::Purple => "purple",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "red" => ColorLabel::Red,
+            "yellow" => ColorLabel::Yellow,
+            "green" => ColorLabel::Green,
+            "blue" => ColorLabel::Blue,
+            "purple" => ColorLabel::Purple,
+            _ => ColorLabel::None,
+        }
+    }
+
+    pub fn xmp_name(&self) -> Option<&'static str> {
+        match self {
+            ColorLabel::None => None,
+            ColorLabel::Red => Some("Red"),
+            ColorLabel::Yellow => Some("Yellow"),
+            ColorLabel::Green => Some("Green"),
+            ColorLabel::Blue => Some("Blue"),
+            ColorLabel::Purple => Some("Purple"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupTarget {
+    pub folder_path: String,
+    pub file_stem: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ExifSummary {
@@ -153,12 +207,10 @@ pub struct MediaAsset {
     pub exif: ExifSummary,
     pub flag: PickFlag,
     pub rating: u8,
+    #[serde(default)]
+    pub color_label: ColorLabel,
     pub edit_recipe: Option<EditRecipe>,
     pub exported_before: bool,
-    #[serde(default)]
-    pub is_creative: bool,
-    #[serde(default)]
-    pub creative_mode: Option<String>,
 }
 
 impl MediaAsset {
@@ -208,8 +260,6 @@ pub struct ScanResult {
     pub root_path: String,
     pub is_sony_card: bool,
     pub assets: Vec<MediaAsset>,
-    #[serde(default)]
-    pub creative_assets: Vec<MediaAsset>,
     pub date_buckets: Vec<DateBucket>,
     pub stats: ScanStats,
     pub ffmpeg_available: bool,
@@ -232,6 +282,41 @@ pub struct DriveInfo {
     pub has_sony_video: bool,
     pub total_bytes: u64,
     pub free_bytes: u64,
+    #[serde(default)]
+    pub hardware_kind: Option<crate::storage_device::HardwareKind>,
+    #[serde(default)]
+    pub bus_type: String,
+    #[serde(default)]
+    pub physical_key: String,
+    #[serde(default)]
+    pub can_eject: bool,
+    #[serde(default)]
+    pub eject_block_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EjectBlocker {
+    pub pid: u32,
+    pub process_name: String,
+    pub exe_path: Option<String>,
+    pub sample_paths: Vec<String>,
+    pub is_explorer: bool,
+    pub explorer_window_count: usize,
+    pub can_close_gently: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EjectDriveResult {
+    pub ejected: bool,
+    pub letter: String,
+    pub mount_path: String,
+    pub ejected_letters: Vec<String>,
+    pub method: String,
+    pub message: String,
+    pub veto_reason: Option<String>,
+    pub blockers: Vec<EjectBlocker>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,10 +404,12 @@ pub struct AppSettings {
     pub show_format_badge: bool,
     pub default_grid_cols: u8,           // 3..=9
     pub default_sort_mode: String,       // "timeDesc" | "timeAsc" | "nameDesc" | "nameAsc" | "ratingDesc" | "sizeDesc" | "sizeAsc"
-    pub accent_theme: String,            // "amber" | "lime"
-    pub surface_tone: String,            // "graphite" | "studio" | "oled"
+    pub accent_theme: String,            // "amber" | "lime" | "sony" | "cyan" | "cobalt" | "rose" | "violet" | "silver" | "system" | "custom"
+    pub custom_accent_color: String,     // "#RRGGBB"
+    pub surface_tone: String,            // "graphite" | "studio" | "midnight" | "oled" | "light"
+    pub ui_language: String,             // "zh-CN" | "en"
     pub ui_font: String,                 // "noto" | "harmony" | "wenkai" | "system"
-    pub ui_zoom: f64,                    // 1.0 | 1.1 | 1.15 | 1.25
+    pub ui_zoom: f64,                    // 0.9 | 1.0 | 1.1 | 1.15 | 1.25
     pub enable_animations: bool,
     pub startup_behavior: String,        // "welcome" | "lastFolder" | "autoSonyCard"
 
@@ -333,13 +420,26 @@ pub struct AppSettings {
     pub loupe_zoom_scale: f32,           // 1.5 | 2.0 | 2.2 | 3.0
     pub default_filmstrip_open: bool,
     pub default_compare_sync: bool,
+    pub focus_peaking_color: String,     // "lime" | "red" | "cyan" | "yellow"
+    pub default_inspector_open: bool,
+    pub show_loupe_exif_bar: bool,
+    pub default_hide_rejected: bool,
 
-    // 3. Transfer & Export
+    // 3. Transfer, EXIF Frame & Export
     pub default_transfer_format: String, // "jpgPreferred" | "rawAndJpg" | "rawOnly"
     pub share_jpeg_quality: u8,          // 80..=100
     pub share_max_long_edge: Option<u32>,
     pub default_export_dir: String,
-    pub creative_output_dir: String,
+    #[serde(alias = "creativeOutputDir")]
+    pub frame_output_dir: String,
+    #[serde(alias = "creativeDefaultFormat")]
+    pub frame_default_format: String, // "jpg" | "png" | "webp"
+    #[serde(alias = "creativeDefaultQuality")]
+    pub frame_default_quality: u8, // 60..=100
+    #[serde(alias = "creativeDefaultMaxLongEdge")]
+    pub frame_default_max_long_edge: Option<u32>,
+    pub default_export_mode: String,     // "rawAndJpg" | "rawOnly" | "jpgOnly" | "adjustedJpg" | "rawAndAdjustedJpg"
+    pub default_include_xmp: bool,
     pub default_export_org: String,      // "byDateYmd" | "byYearAndDate" | "flat"
     pub default_skip_exported: bool,
 
@@ -350,6 +450,10 @@ pub struct AppSettings {
 
     // 5. Cache & Storage
     pub custom_cache_dir: String,
+    pub mcp_gallery_enabled: bool,
+    pub mechanical_volumes: Vec<String>,
+    #[serde(default)]
+    pub volume_profile_overrides: std::collections::HashMap<String, String>,
     pub cache_limit_mb: u64,
     pub recent_folders: Vec<String>,
 }
@@ -364,7 +468,9 @@ impl Default for AppSettings {
             default_grid_cols: 5,
             default_sort_mode: "timeDesc".to_string(),
             accent_theme: "amber".to_string(),
+            custom_accent_color: "#38BDF8".to_string(),
             surface_tone: "graphite".to_string(),
+            ui_language: "zh-CN".to_string(),
             ui_font: "noto".to_string(),
             ui_zoom: 1.0,
             enable_animations: true,
@@ -376,12 +482,21 @@ impl Default for AppSettings {
             loupe_zoom_scale: 2.2,
             default_filmstrip_open: true,
             default_compare_sync: true,
+            focus_peaking_color: "lime".to_string(),
+            default_inspector_open: true,
+            show_loupe_exif_bar: true,
+            default_hide_rejected: false,
 
             default_transfer_format: "jpgPreferred".to_string(),
             share_jpeg_quality: 92,
             share_max_long_edge: None,
             default_export_dir: String::new(),
-            creative_output_dir: String::new(),
+            frame_output_dir: String::new(),
+            frame_default_format: "jpg".to_string(),
+            frame_default_quality: 94,
+            frame_default_max_long_edge: None,
+            default_export_mode: "rawAndJpg".to_string(),
+            default_include_xmp: true,
             default_export_org: "byDateYmd".to_string(),
             default_skip_exported: true,
 
@@ -390,10 +505,62 @@ impl Default for AppSettings {
             ffmpeg_path: String::new(),
 
             custom_cache_dir: String::new(),
+            mcp_gallery_enabled: false,
+            mechanical_volumes: Vec::new(),
+            volume_profile_overrides: std::collections::HashMap::new(),
             cache_limit_mb: 2048,
             recent_folders: Vec::new(),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageVolumeProfile {
+    pub letter: String,
+    pub mount_path: String,
+    pub label: String,
+    pub physical_key: String,
+    pub drive_type: String,
+    pub bus_type: String,
+    pub detected_kind: crate::storage_device::HardwareKind,
+    pub effective_media: crate::storage_device::Media,
+    pub override_mode: String, // "auto" | "fast" | "constrained" | "mechanical"
+    pub read_concurrency: usize,
+    pub export_streams: usize,
+    pub is_sony_card: bool,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStatusInfo {
+    pub gallery_enabled: bool,
+    pub pipe_name: String,
+    pub binary_available: bool,
+    pub binary_path: String,
+    pub data_root: String,
+    pub tools_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHashEntry {
+    pub role: String,
+    pub label: String,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub blake3: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetHashResult {
+    pub asset_id: String,
+    pub files: Vec<FileHashEntry>,
+    pub elapsed_ms: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -429,83 +596,31 @@ pub struct FfmpegStatus {
     pub version_line: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreativeOutputRecord {
-    pub id: String,
-    pub output_path: String,
-    pub mode: String,
-    pub source_root: String,
-    pub source_stems: String,
-    pub created_at: i64,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExifFrameFormat {
+    #[default]
+    Jpg,
+    Png,
+    Webp,
+}
+
+impl ExifFrameFormat {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Jpg => "jpg",
+            Self::Png => "png",
+            Self::Webp => "webp",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CreativeRequest {
-    /// "doubleExposure" | "stack" | "hdr" | "focusStack"
-    pub tool: String,
-    pub asset_ids: Vec<String>,
-    pub source_root: String,
-    /// Double Exposure: "average" | "additive" | "lighten" | "darken" | "screen"
-    /// Stack: "mean" | "max" | "median" | "min"
-    #[serde(default)]
-    pub blend_mode: String,
-    /// Double Exposure overlay weight 0.0..=1.0
-    #[serde(default = "default_half")]
-    pub weight: f32,
-    /// Double Exposure normalized overlay offset [-0.5..=0.5]
-    #[serde(default)]
-    pub offset_x: f32,
-    #[serde(default)]
-    pub offset_y: f32,
-    /// Double Exposure overlay scale [0.5..=2.0]
-    #[serde(default = "default_one")]
-    pub scale: f32,
-    #[serde(default)]
-    pub flip_x: bool,
-    /// Auto translation alignment for Stack / HDR / Focus Stack
-    #[serde(default)]
-    pub auto_align: bool,
-    /// HDR fusion natural contrast strength [0.5..=1.5] or Focus sharpness exponent [1.0..=5.0]
-    #[serde(default = "default_one")]
-    pub strength: f32,
-    /// Output options (used for save)
-    #[serde(default = "default_quality")]
-    pub jpeg_quality: u8,
-    #[serde(default)]
-    pub max_long_edge: Option<u32>,
-    #[serde(default)]
-    pub output_dir_override: Option<String>,
-}
-
-fn default_half() -> f32 {
-    0.5
-}
-fn default_one() -> f32 {
-    1.0
-}
-fn default_quality() -> u8 {
-    94
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreativePreviewResult {
-    /// Base64 data URL ("data:image/jpeg;base64,...")
-    pub data_url: String,
-    pub width: u32,
-    pub height: u32,
-    pub elapsed_ms: u64,
-    pub aligned_shifts: Vec<(i32, i32)>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreativeSaveResult {
-    pub asset: MediaAsset,
+pub struct ExifFrameSaveResult {
     pub output_path: String,
     pub output_dir: String,
     pub copied_to_clipboard: bool,
+    pub clipboard_error: Option<String>,
     pub elapsed_ms: u64,
 }

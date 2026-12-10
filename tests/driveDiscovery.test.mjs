@@ -42,3 +42,21 @@ test("timeout completes startup without opening an unconfirmed source", () => {
   discovery.probe({ epoch: 2, drive: drive("E", { probing: false, isSonyCard: true }) });
   assert.equal(discovery.takeStartupPath("autoSonyCard"), undefined);
 });
+
+test("portable ejectable drives rank ahead of internal fixed disks without triggering autoSonyCard", () => {
+  const discovery = new DriveDiscovery();
+  const initial = discovery.start(1, [
+    drive("C", { probing: false, canEject: false }),
+    drive("F", { probing: false, isRemovable: false, canEject: true }),
+    drive("E", { probing: false, isSonyCard: true, canEject: true }),
+  ]);
+  assert.deepEqual(
+    initial.map((d) => d.letter),
+    ["E:", "F:", "C:"],
+  );
+  discovery.probe({
+    epoch: 1,
+    drive: drive("F", { probing: false, isRemovable: false, canEject: true }),
+  });
+  assert.equal(discovery.takeStartupPath("autoSonyCard"), undefined);
+});

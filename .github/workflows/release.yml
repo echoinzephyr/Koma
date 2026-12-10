@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-portable:
+    name: Build Windows x64 Portable
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run verification suite
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build release binaries
+        run: cargo build --release --bins --features custom-protocol --manifest-path src-tauri/Cargo.toml
+
+      - name: Package portable archive
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0, 7))" }
+          $stage = Join-Path $env:RUNNER_TEMP "koma-$tag-windows-x64-portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "src-tauri/target/release/koma.exe" $stage
+          Copy-Item "src-tauri/target/release/koma-mcp.exe" $stage
+          Copy-Item "LICENSE" $stage
+          Copy-Item "README.md" $stage
+          if (Test-Path "README.zh-CN.md") { Copy-Item "README.zh-CN.md" $stage }
+          Set-Content -Path (Join-Path $stage "portable.flag") -Value "Keep runtime data beside koma.exe" -Encoding UTF8
+
+          $zipName = "koma-$tag-windows-x64-portable.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zipName -Force
+          $hash = (Get-FileHash $zipName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path "SHA256SUMS.txt" -Value "$hash  $zipName" -Encoding UTF8
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            koma-*-windows-x64-portable.zip
+            SHA256SUMS.txt
