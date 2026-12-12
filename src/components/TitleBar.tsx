@@ -18,6 +18,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Sparkles,
   Square,
   X,
 } from "lucide-react";
@@ -526,6 +527,15 @@ export const TitleBar: React.FC = () => {
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              onClick={() => store.openCreativeStudio()}
+              title="创意工坊 智能相机排版"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.06] hover:bg-amber-500/20 border border-white/[0.08] hover:border-amber-400/40 text-zinc-200 hover:text-amber-200 transition"
+            >
+              <Sparkles className="w-3 h-3 text-amber-400" />
+              <span className="hidden lg:inline">创意工坊</span>
             </button>
 
             <button

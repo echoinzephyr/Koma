@@ -14,6 +14,7 @@ import {
   Loader2,
   RotateCcw,
   RotateCw,
+  Sparkles,
   Star,
   Sun,
   X,
@@ -838,18 +839,32 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
         {/* Right: EXIF Frame / Copy / Drag-Out / External / Filmstrip toggle */}
         <div className="flex items-center gap-1 shrink-0">
           {asset.kind !== "video" && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                store.openExifFrame([asset.id]);
-              }}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
-              title="打开 EXIF 参数相框并保存或复制发微信"
-            >
-              <Frame className="w-3 h-3 text-amber-400" />
-              相框
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  store.openCreativeStudio(asset.id);
+                }}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
+                title="在创意工坊中自动匹配相机机身排版"
+              >
+                <Sparkles className="w-3 h-3 text-amber-400" />
+                创意工坊
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  store.openExifFrame([asset.id]);
+                }}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
+                title="打开 EXIF 参数相框并保存或复制发微信"
+              >
+                <Frame className="w-3 h-3 text-amber-400" />
+                相框
+              </button>
+            </>
           )}
           <button
             type="button"

@@ -257,7 +257,7 @@ impl PhotoServer {
             .assets
             .values()
             .filter(|a| {
-                let format = serde_json::to_value(&a.kind).unwrap_or_default();
+                let format = serde_json::to_value(a.kind).unwrap_or_default();
                 let flag = serde_json::to_value(a.flag).unwrap_or_default();
                 query.date_from.as_ref().is_none_or(|v| &a.date_group >= v)
                     && query.date_to.as_ref().is_none_or(|v| &a.date_group <= v)

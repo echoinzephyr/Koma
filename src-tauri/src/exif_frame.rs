@@ -72,16 +72,28 @@ pub fn render_preview_jpeg(
 
 /// Unpacks `[u32 metadata_len LE][JSON metadata][raw JPG or PNG bytes]` uploaded by the EXIF frame canvas.
 pub fn unpack_frame_upload(body: &[u8]) -> Result<(ExifFrameSavePayload, Vec<u8>), String> {
+    unpack_image_upload(body, |payload: &ExifFrameSavePayload, _| {
+        match payload.output_format {
+            ExifFrameFormat::Jpg => ExifFrameFormat::Jpg,
+            ExifFrameFormat::Png | ExifFrameFormat::Webp => ExifFrameFormat::Png,
+        }
+    })
+}
+
+pub(crate) fn unpack_image_upload<T: serde::de::DeserializeOwned>(
+    body: &[u8],
+    input_format: impl FnOnce(&T, &[u8]) -> ExifFrameFormat,
+) -> Result<(T, Vec<u8>), String> {
     let size = body.get(..4).ok_or("相框数据不完整")?;
     let size = u32::from_le_bytes(size.try_into().unwrap()) as usize;
     let end = 4usize
         .checked_add(size)
         .filter(|&end| end <= body.len())
         .ok_or("相框数据不完整")?;
-    let payload: ExifFrameSavePayload =
+    let payload =
         serde_json::from_slice(&body[4..end]).map_err(|e| format!("相框参数无效: {e}"))?;
     let data = &body[end..];
-    match payload.output_format {
+    match input_format(&payload, data) {
         ExifFrameFormat::Jpg => {
             if !data.starts_with(&[0xff, 0xd8]) || !data.ends_with(&[0xff, 0xd9]) {
                 return Err("相框 JPEG 无效".into());
@@ -90,7 +102,7 @@ pub fn unpack_frame_upload(body: &[u8]) -> Result<(ExifFrameSavePayload, Vec<u8>
                 .into_dimensions()
                 .map_err(|e| format!("相框 JPEG 无效: {e}"))?;
         }
-        ExifFrameFormat::Png | ExifFrameFormat::Webp => {
+        ExifFrameFormat::Png => {
             const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
             if !data.starts_with(PNG_SIG) {
                 return Err("相框无损 PNG 数据无效".into());
@@ -98,6 +110,17 @@ pub fn unpack_frame_upload(body: &[u8]) -> Result<(ExifFrameSavePayload, Vec<u8>
             image::ImageReader::with_format(std::io::Cursor::new(data), image::ImageFormat::Png)
                 .into_dimensions()
                 .map_err(|e| format!("相框 PNG 无效: {e}"))?;
+        }
+        ExifFrameFormat::Webp => {
+            let size = data.get(4..8).and_then(|length| {
+                (u32::from_le_bytes(length.try_into().ok()?) as usize).checked_add(8)
+            });
+            if size != Some(data.len()) {
+                return Err("WebP 数据不完整".into());
+            }
+            image::ImageReader::with_format(std::io::Cursor::new(data), image::ImageFormat::WebP)
+                .into_dimensions()
+                .map_err(|e| format!("WebP 数据无效: {e}"))?;
         }
     }
     Ok((payload, data.to_vec()))
@@ -125,6 +148,17 @@ pub fn save_exif_frame_to_disk(
     crate::storage_device::check_directory_writable(&canonical)
         .map_err(|e| format!("相框输出目录不可写: {e}"))?;
 
+    write_frame_to_disk(image_bytes, format, primary_asset, output_dir, "Koma_相框")
+}
+
+/// Writes an image atomically to a directory the caller has already checked.
+pub(crate) fn write_frame_to_disk(
+    image_bytes: Vec<u8>,
+    format: ExifFrameFormat,
+    primary_asset: Option<&MediaAsset>,
+    output_dir: &Path,
+    filename_prefix: &str,
+) -> Result<PathBuf, String> {
     let io = Request::new(Priority::Interactive, &|| false);
     let final_bytes = match format {
         ExifFrameFormat::Jpg => match primary_asset {
@@ -132,6 +166,14 @@ pub fn save_exif_frame_to_disk(
             None => image_bytes,
         },
         ExifFrameFormat::Png => image_bytes,
+        ExifFrameFormat::Webp
+            if matches!(
+                image::guess_format(&image_bytes),
+                Ok(image::ImageFormat::WebP)
+            ) =>
+        {
+            image_bytes
+        }
         ExifFrameFormat::Webp => {
             let decoded =
                 image::load_from_memory_with_format(&image_bytes, image::ImageFormat::Png)
@@ -171,7 +213,9 @@ pub fn save_exif_frame_to_disk(
         } else {
             format!("_{seq}")
         };
-        let dst = output_dir.join(format!("Koma_相框_{stem_hint}_{stamp}{suffix}.{ext}"));
+        let dst = output_dir.join(format!(
+            "{filename_prefix}_{stem_hint}_{stamp}{suffix}.{ext}"
+        ));
         match temp.persist_noclobber(&dst) {
             Ok(_) => return Ok(dst),
             Err(error) if error.error.kind() == ErrorKind::AlreadyExists => {
@@ -179,7 +223,11 @@ pub fn save_exif_frame_to_disk(
                 seq = seq.checked_add(1).ok_or("相框文件名编号用尽")?;
             }
             Err(error) => {
-                return Err(format!("写入相框文件失败 {}: {}", dst.display(), error.error));
+                return Err(format!(
+                    "写入相框文件失败 {}: {}",
+                    dst.display(),
+                    error.error
+                ));
             }
         }
     }

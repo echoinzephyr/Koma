@@ -7,6 +7,10 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::cache::ImageTier;
+use crate::camera_studio::{
+    self, AttachCameraPhotoInput, CameraMatchResult, CameraModelSpec, CameraPackImportResult,
+    CustomCameraInput, StudioDraft,
+};
 use crate::db::{AssetChange, Database};
 use crate::drives::list_drives;
 use crate::exif_frame::{load_edited_source, save_exif_frame_to_disk, unpack_frame_upload};
@@ -552,14 +556,8 @@ pub fn open_in_external_editor(
                 "未配置外部修图软件时最多一次打开 8 张照片，请先在「设置 → 工具与 MCP」中指定 PhotoCraft / Lightroom / Photoshop".to_string(),
             );
         }
-        #[cfg(windows)]
-        {
-            for file_path in &file_paths {
-                Command::new("cmd")
-                    .args(["/C", "start", "", file_path])
-                    .spawn()
-                    .map_err(|e| format!("调用默认程序打开失败: {e}"))?;
-            }
+        for file_path in &file_paths {
+            crate::platform::open_with_default_app(Path::new(file_path))?;
         }
     }
     Ok(opened)
@@ -951,14 +949,14 @@ impl Sha256Hasher {
             w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
-        for i in 0..64 {
+        for (constant, word) in Self::K.into_iter().zip(w) {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
             let temp1 = h
                 .wrapping_add(s1)
                 .wrapping_add(ch)
-                .wrapping_add(Self::K[i])
-                .wrapping_add(w[i]);
+                .wrapping_add(constant)
+                .wrapping_add(word);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let temp2 = s0.wrapping_add(maj);
@@ -1456,17 +1454,26 @@ fn commit_exif_frame(
     start: std::time::Instant,
 ) -> Result<ExifFrameSaveResult, String> {
     let path = save_exif_frame_to_disk(image_bytes, format, asset, output_dir)?;
-    let (copied_to_clipboard, clipboard_error) = match copy(&path) {
+    Ok(finish_frame_save(&path, output_dir, copy, start))
+}
+
+fn finish_frame_save(
+    path: &Path,
+    output_dir: &Path,
+    copy: impl FnOnce(&Path) -> Result<bool, String>,
+    start: std::time::Instant,
+) -> ExifFrameSaveResult {
+    let (copied_to_clipboard, clipboard_error) = match copy(path) {
         Ok(copied) => (copied, None),
         Err(err) => (false, Some(err)),
     };
-    Ok(ExifFrameSaveResult {
+    ExifFrameSaveResult {
         output_path: path.to_string_lossy().into_owned(),
         output_dir: output_dir.to_string_lossy().into_owned(),
         copied_to_clipboard,
         clipboard_error,
         elapsed_ms: start.elapsed().as_millis() as u64,
-    })
+    }
 }
 
 fn copy_frame_path(path: &Path, requested: bool) -> Result<bool, String> {
@@ -1474,6 +1481,193 @@ fn copy_frame_path(path: &Path, requested: bool) -> Result<bool, String> {
         copy_files_to_clipboard(&[path.to_path_buf()])?;
     }
     Ok(requested)
+}
+
+#[tauri::command]
+pub fn studio_list_camera_models(state: State<'_, AppState>) -> Result<Vec<CameraModelSpec>, String> {
+    camera_studio::list_camera_models(&state.db)
+}
+
+#[tauri::command]
+pub async fn studio_prepare_camera_photo(
+    source_path: String,
+    auto_remove_bg: Option<bool>,
+) -> Result<tauri::ipc::Response, String> {
+    tokio::task::spawn_blocking(move || {
+        let (png, meta) = camera_studio::process_camera_photo(
+            Path::new(&source_path),
+            auto_remove_bg.unwrap_or(true),
+        )?;
+        let metadata = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
+        let mut bytes = Vec::with_capacity(4 + metadata.len() + png.len());
+        bytes.extend_from_slice(&(metadata.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&metadata);
+        bytes.extend_from_slice(&png);
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+    .map_err(|e| format!("准备相机图片失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn studio_attach_camera_photo(
+    input: AttachCameraPhotoInput,
+    state: State<'_, AppState>,
+) -> Result<CameraModelSpec, String> {
+    let paths = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || {
+        camera_studio::attach_camera_photo(&paths.data_root, &db, input)
+    })
+    .await
+    .map_err(|e| format!("绑定相机图片失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn studio_clear_camera_photo(
+    camera_id: String,
+    state: State<'_, AppState>,
+) -> Result<CameraModelSpec, String> {
+    let paths = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || {
+        camera_studio::clear_camera_photo(&paths.data_root, &db, &camera_id)
+    })
+    .await
+    .map_err(|e| format!("还原内置相机图片失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn studio_import_camera_pack(
+    folder_path: String,
+    auto_remove_bg: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<CameraPackImportResult, String> {
+    let paths = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || {
+        camera_studio::import_camera_pack(
+            &paths.data_root,
+            &db,
+            Path::new(&folder_path),
+            auto_remove_bg.unwrap_or(true),
+        )
+    })
+    .await
+    .map_err(|e| format!("导入相机素材包失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn studio_match_camera(
+    asset_id: String,
+    state: State<'_, AppState>,
+) -> Result<CameraMatchResult, String> {
+    let asset = state
+        .registry
+        .get_asset(&asset_id)
+        .ok_or("找不到该照片资源")?;
+    let models = camera_studio::list_camera_models(&state.db)?;
+    let registry = Arc::clone(&state.registry);
+    let epoch = registry.epoch();
+    tokio::task::spawn_blocking(move || {
+        let cancelled = || registry.epoch() != epoch;
+        let io = Request::new(Priority::Interactive, &cancelled);
+        camera_studio::match_camera_for_asset(&asset, &registry.cache, &models, &io)
+    })
+    .await
+    .map_err(|e| format!("匹配相机失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn studio_import_custom_camera(
+    input: CustomCameraInput,
+    state: State<'_, AppState>,
+) -> Result<CameraModelSpec, String> {
+    let paths = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || {
+        camera_studio::import_custom_camera(&paths.data_root, &db, input)
+    })
+    .await
+    .map_err(|e| format!("导入自定义相机失败: {e}"))?
+}
+
+#[tauri::command]
+pub fn studio_delete_custom_camera(
+    camera_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    camera_studio::delete_custom_camera(&state.paths.data_root, &state.db, &camera_id)
+}
+
+#[tauri::command]
+pub async fn studio_read_custom_camera_image(
+    camera_id: String,
+    state: State<'_, AppState>,
+) -> Result<tauri::ipc::Response, String> {
+    let paths = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    let bytes = tokio::task::spawn_blocking(move || {
+        camera_studio::read_custom_camera_image(&paths.data_root, &db, &camera_id)
+    })
+    .await
+    .map_err(|e| format!("读取自定义相机图片失败: {e}"))??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub fn studio_list_drafts(state: State<'_, AppState>) -> Result<Vec<StudioDraft>, String> {
+    state.db.list_studio_drafts()
+}
+
+#[tauri::command]
+pub fn studio_save_draft(
+    draft: StudioDraft,
+    state: State<'_, AppState>,
+) -> Result<StudioDraft, String> {
+    state.db.save_studio_draft(&draft)
+}
+
+#[tauri::command]
+pub fn studio_delete_draft(draft_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.db.delete_studio_draft(&draft_id)
+}
+
+#[tauri::command]
+pub async fn studio_save_export(
+    request: tauri::ipc::Request<'_>,
+    state: State<'_, AppState>,
+) -> Result<ExifFrameSaveResult, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("创意工作室需要二进制图像数据".into());
+    };
+    let (payload, image_bytes) = camera_studio::unpack_studio_upload(bytes)?;
+    let asset = state
+        .registry
+        .get_asset(&payload.asset_id)
+        .ok_or("找不到该照片资源")?;
+    let settings = state.db.get_settings()?;
+    let output_dir = state
+        .paths
+        .frame_output_dir(&settings, payload.output_dir_override.as_deref());
+
+    tokio::task::spawn_blocking(move || {
+        let start = std::time::Instant::now();
+        let path = camera_studio::save_studio_export_to_disk(
+            image_bytes,
+            payload.output_format,
+            Some(&asset),
+            &output_dir,
+        )?;
+        Ok(finish_frame_save(
+            &path,
+            &output_dir,
+            |path| copy_frame_path(path, payload.copy_to_clipboard),
+            start,
+        ))
+    })
+    .await
+    .map_err(|e| format!("保存创意工作室图片失败: {e}"))?
 }
 
 #[tauri::command]
@@ -1514,12 +1708,14 @@ mod command_tests {
         // DWM ColorizationColor is 0xAARRGGBB
         assert_eq!(parse_dwm_argb(0xff_38_bd_f8), "#38BDF8");
 
-        let mut settings = AppSettings::default();
-        settings.accent_theme = "custom".into();
-        settings.custom_accent_color = "#FF5A26".into();
-        settings.focus_peaking_color = "red".into();
-        settings.frame_default_format = "webp".into();
-        settings.frame_default_quality = 100;
+        let settings = AppSettings {
+            accent_theme: "custom".into(),
+            custom_accent_color: "#FF5A26".into(),
+            focus_peaking_color: "red".into(),
+            frame_default_format: "webp".into(),
+            frame_default_quality: 100,
+            ..AppSettings::default()
+        };
         let json = serialize_settings_backup(&settings).unwrap();
         let restored = parse_settings_backup(&json).unwrap();
         assert_eq!(restored.accent_theme, "custom");

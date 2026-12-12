@@ -53,6 +53,11 @@ export function useShortcuts(): void {
           st.closeExifFrame();
           return;
         }
+        if (st.creativeStudioOpen) {
+          e.preventDefault();
+          st.closeCreativeStudio();
+          return;
+        }
         if (st.viewMode !== "grid") {
           e.preventDefault();
           st.setViewMode("grid");
@@ -75,6 +80,7 @@ export function useShortcuts(): void {
         st.exportModalOpen ||
         st.settingsModalOpen ||
         st.frameModalOpen ||
+        st.creativeStudioOpen ||
         st.ejectBusyState
       )
         return;

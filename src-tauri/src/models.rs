@@ -29,6 +29,7 @@ impl PickFlag {
         }
     }
 
+    #[expect(clippy::should_implement_trait, reason = "Preserve the infallible persisted-value parser")]
     pub fn from_str(s: &str) -> Self {
         match s {
             "picked" => PickFlag::Picked,
@@ -62,6 +63,7 @@ impl ColorLabel {
         }
     }
 
+    #[expect(clippy::should_implement_trait, reason = "Preserve the infallible persisted-value parser")]
     pub fn from_str(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
             "red" => ColorLabel::Red,

@@ -9,7 +9,7 @@ default-run = "koma"
 
 [lib]
 name = "koma_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

@@ -14,6 +14,7 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     cargo build --release --bins --features custom-protocol --manifest-path (Join-Path $Root "src-tauri\Cargo.toml")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Copy-Item -LiteralPath (Join-Path $Root "public\CAMERA-ASSET-CREDITS.txt") -Destination (Join-Path $Root "src-tauri\target\release")
     Set-Content -Path (Join-Path $Root "src-tauri\target\release\portable.flag") -Value "Keep runtime data beside koma.exe" -Encoding UTF8
     Write-Host "`nPortable executable ready at: $Root\src-tauri\target\release\koma.exe" -ForegroundColor Green
     Write-Host "MCP companion: $Root\src-tauri\target\release\koma-mcp.exe" -ForegroundColor Green

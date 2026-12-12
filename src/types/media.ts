@@ -549,6 +549,149 @@ export interface ExifFrameSaveResult {
   elapsedMs: number;
 }
 
+export interface CameraColorway {
+  id: string;
+  name: string;
+  bodyHex: string;
+  topPlateHex: string;
+  gripHex: string;
+  accentHex: string;
+}
+
+export type CameraBodyStyle =
+  | "evf_slr"
+  | "rangefinder"
+  | "compact"
+  | "waist_level"
+  | "cinema"
+  | "custom";
+
+export type ScreenQuad = [
+  [number, number],
+  [number, number],
+  [number, number],
+  [number, number],
+];
+
+export interface CameraModelSpec {
+  id: string;
+  brand: string;
+  series: string;
+  displayName: string;
+  accentToken?: string | null;
+  accentTokenHex?: string | null;
+  exifAliases: string[];
+  bodyStyle: CameraBodyStyle | string;
+  colorways: CameraColorway[];
+  aspectRatio: number;
+  screenQuad: ScreenQuad;
+  customImagePath?: string | null;
+  isCustom: boolean;
+}
+
+export interface CameraMatchResult {
+  matched: CameraModelSpec;
+  confidence: "exact" | "series" | "brand" | "fallback" | string;
+  rawExifModel?: string | null;
+  rawExifMake?: string | null;
+  paletteColors: string[];
+}
+
+export interface CustomCameraInput {
+  displayName: string;
+  brand: string;
+  sourcePngPath: string;
+  screenQuad: ScreenQuad;
+  exifAliases: string[];
+}
+
+export interface PreparedCameraPhotoMeta {
+  width: number;
+  height: number;
+  aspectRatio: number;
+  removedBackground: boolean;
+  detectedScreenQuad: ScreenQuad;
+}
+
+export interface AttachCameraPhotoInput {
+  cameraId: string;
+  sourcePath: string;
+  screenQuad: ScreenQuad;
+  autoRemoveBg: boolean;
+}
+
+export interface CameraPackImportResult {
+  matchedCount: number;
+  skippedCount: number;
+  updatedCameras: CameraModelSpec[];
+  unmatchedFiles: string[];
+}
+
+export interface StudioDraft {
+  id: string;
+  name: string;
+  assetId: string;
+  templateId: string;
+  cameraId: string;
+  stateJson: string;
+  updatedAt: number;
+}
+
+export type StudioTemplateId =
+  | "mirror_top"
+  | "mirror_bottom"
+  | "gallery_footnote"
+  | "side_profile"
+  | "editorial_spread"
+  | "daily_journal";
+
+export type StudioExifWidgetId =
+  | "none"
+  | "time_big"
+  | "editorial_date"
+  | "vertical_date"
+  | "retro_stamp"
+  | "param_stack"
+  | "color_palette";
+
+export type StudioOrientation = "portrait" | "landscape";
+
+export type StudioAspectPreset =
+  | "3:4"
+  | "4:5"
+  | "2:3"
+  | "1:1"
+  | "4:3"
+  | "16:9"
+  | "auto";
+
+export interface StudioCanvasState {
+  templateId: StudioTemplateId;
+  orientation: StudioOrientation;
+  aspectPreset: StudioAspectPreset;
+  canvasBg: string;
+  paperGrain: number;
+  cameraId: string;
+  colorwayId: string;
+  cameraScale: number;
+  showCameraBody: boolean;
+  showLcdHud: boolean;
+  showLcdGlass: boolean;
+  showCameraTitle: boolean;
+  showExifLine: boolean;
+  customTitle: string;
+  customSubtitle: string;
+  exifWidget: StudioExifWidgetId;
+  photoRadius: number;
+  photoPadding: number;
+  photoShadow: number;
+  photoFlipH: boolean;
+  photoFlipV: boolean;
+  photoZoom: number;
+  photoOffsetX: number;
+  photoOffsetY: number;
+}
+
 export function externalEditorLabel(path?: string | null): string {
   const trimmed = path?.trim();
   if (!trimmed) return "外部修图";

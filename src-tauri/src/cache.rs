@@ -281,7 +281,7 @@ impl ImageCache {
                 if stored {
                     let n = self.write_counter.fetch_add(1, Ordering::Relaxed) + 1;
                     let limit = self.limit_mb.load(Ordering::Relaxed);
-                    if limit > 0 && n % 64 == 0 && !self.trimming.swap(true, Ordering::AcqRel) {
+                    if limit > 0 && n.is_multiple_of(64) && !self.trimming.swap(true, Ordering::AcqRel) {
                         let trimming = self.trimming.clone();
                         let paths = self.paths.clone();
                         std::thread::spawn(move || {

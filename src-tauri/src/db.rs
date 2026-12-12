@@ -3,8 +3,9 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use chrono::Utc;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
+use crate::camera_studio::{CameraModelSpec, CameraPhotoOverride, StudioDraft};
 use crate::models::{AppSettings, ColorLabel, EditRecipe, MediaAsset, PickFlag};
 
 #[derive(Debug, Clone)]
@@ -24,9 +25,11 @@ pub enum AssetChange {
 
 pub struct Database {
     conn: Mutex<Connection>,
+    // Keep Studio photo file operations and their metadata updates in the same order.
+    pub(crate) camera_images: Mutex<()>,
 }
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const SCAN_METADATA_RETENTION_SECS: i64 = 30 * 24 * 60 * 60;
 
 impl Database {
@@ -75,6 +78,33 @@ impl Database {
 
             CREATE INDEX IF NOT EXISTS idx_scan_metadata_saved_at
                 ON scan_metadata(saved_at);
+
+            CREATE TABLE IF NOT EXISTS custom_cameras (
+                id TEXT PRIMARY KEY,
+                spec_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS camera_overrides (
+                camera_id TEXT PRIMARY KEY,
+                image_path TEXT NOT NULL,
+                aspect_ratio REAL NOT NULL,
+                screen_quad_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS studio_drafts (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                asset_id TEXT NOT NULL,
+                template_id TEXT NOT NULL,
+                camera_id TEXT NOT NULL,
+                state_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_studio_drafts_updated_at
+                ON studio_drafts(updated_at DESC, id);
             ",
         )
         .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
@@ -96,6 +126,7 @@ impl Database {
 
         let db = Self {
             conn: Mutex::new(conn),
+            camera_images: Mutex::new(()),
         };
         let _ = db.prune_stale_scan_metadata(SCAN_METADATA_RETENTION_SECS);
         Ok(db)
@@ -105,6 +136,190 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(|e| e.to_string())
+    }
+
+    pub fn list_custom_cameras(&self) -> Result<Vec<CameraModelSpec>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT spec_json FROM custom_cameras ORDER BY created_at DESC, id")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        rows.map(|row| {
+            let json = row.map_err(|e| e.to_string())?;
+            serde_json::from_str(&json).map_err(|e| e.to_string())
+        })
+        .collect()
+    }
+
+    pub fn upsert_custom_camera(&self, spec: &CameraModelSpec) -> Result<(), String> {
+        let json = serde_json::to_string(spec).map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO custom_cameras (id, spec_json, created_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET spec_json = excluded.spec_json",
+            params![spec.id, json, Utc::now().timestamp_millis()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub(crate) fn get_custom_camera(&self, id: &str) -> Result<Option<CameraModelSpec>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let json = conn
+            .query_row(
+                "SELECT spec_json FROM custom_cameras WHERE id = ?1",
+                [id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        json.map(|json| serde_json::from_str(&json).map_err(|e| e.to_string()))
+            .transpose()
+    }
+
+    pub fn delete_custom_camera(&self, id: &str) -> Result<Option<String>, String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let json = tx
+            .query_row(
+                "SELECT spec_json FROM custom_cameras WHERE id = ?1",
+                [id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let path = if let Some(json) = json {
+            let spec: CameraModelSpec = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+            tx.execute("DELETE FROM custom_cameras WHERE id = ?1", [id])
+                .map_err(|e| e.to_string())?;
+            spec.custom_image_path
+        } else {
+            None
+        };
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(path)
+    }
+
+    pub fn list_camera_overrides(&self) -> Result<Vec<CameraPhotoOverride>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT camera_id, image_path, aspect_ratio, screen_quad_json, updated_at
+                 FROM camera_overrides ORDER BY camera_id",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get(4)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.map(|row| {
+            let (camera_id, image_path, aspect_ratio, quad, updated_at) =
+                row.map_err(|e| e.to_string())?;
+            Ok(CameraPhotoOverride {
+                camera_id,
+                image_path,
+                aspect_ratio,
+                screen_quad: serde_json::from_str(&quad).map_err(|e| e.to_string())?,
+                updated_at,
+            })
+        })
+        .collect()
+    }
+
+    pub fn upsert_camera_override(&self, ov: &CameraPhotoOverride) -> Result<(), String> {
+        let quad = serde_json::to_string(&ov.screen_quad).map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO camera_overrides (camera_id, image_path, aspect_ratio, screen_quad_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(camera_id) DO UPDATE SET image_path = excluded.image_path,
+                 aspect_ratio = excluded.aspect_ratio, screen_quad_json = excluded.screen_quad_json,
+                 updated_at = excluded.updated_at",
+            params![ov.camera_id, ov.image_path, ov.aspect_ratio, quad, ov.updated_at],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn delete_camera_override(&self, camera_id: &str) -> Result<Option<String>, String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let path = tx
+            .query_row(
+                "DELETE FROM camera_overrides WHERE camera_id = ?1 RETURNING image_path",
+                [camera_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(path)
+    }
+
+    pub fn list_studio_drafts(&self) -> Result<Vec<StudioDraft>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, asset_id, template_id, camera_id, state_json, updated_at
+                 FROM studio_drafts ORDER BY updated_at DESC, id LIMIT 50",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(StudioDraft {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    asset_id: row.get(2)?,
+                    template_id: row.get(3)?,
+                    camera_id: row.get(4)?,
+                    state_json: row.get(5)?,
+                    updated_at: row.get(6)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn save_studio_draft(&self, draft: &StudioDraft) -> Result<StudioDraft, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO studio_drafts (id, name, asset_id, template_id, camera_id, state_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name, asset_id = excluded.asset_id, template_id = excluded.template_id,
+                 camera_id = excluded.camera_id, state_json = excluded.state_json, updated_at = excluded.updated_at",
+            params![
+                draft.id,
+                draft.name,
+                draft.asset_id,
+                draft.template_id,
+                draft.camera_id,
+                draft.state_json,
+                draft.updated_at,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(draft.clone())
+    }
+
+    pub fn delete_studio_draft(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM studio_drafts WHERE id = ?1", [id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     /// Evicts stale `scan_metadata` rows older than `max_age_secs` so SQLite does not grow unbounded.

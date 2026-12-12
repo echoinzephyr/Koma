@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { FolderOpen, Loader2 } from "lucide-react";
 import { CompareView } from "./components/CompareView";
+import { CreativeStudioModal } from "./components/CreativeStudioModal";
 import { invoke } from "@tauri-apps/api/core";
 import { EjectBusyModal } from "./components/EjectBusyModal";
 import { ExifFrameModal } from "./components/ExifFrameModal";
@@ -234,6 +235,7 @@ export default function App() {
       {/* Modals */}
       <EjectBusyModal />
       <ExifFrameModal />
+      <CreativeStudioModal />
       <ExportModal />
       <SettingsModal />
       <ShortcutsModal />

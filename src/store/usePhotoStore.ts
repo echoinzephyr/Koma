@@ -165,6 +165,8 @@ interface PhotoStoreState {
   frameModalOpen: boolean;
   frameAssetIds: string[];
   frameOutputDirResolved: string;
+  creativeStudioOpen: boolean;
+  creativeStudioAssetId: string | null;
   copiedRecipe: EditRecipe | null;
   settings: AppSettings;
   systemAccentColor: string | null;
@@ -258,6 +260,8 @@ interface PhotoStoreState {
   setShortcutsModalOpen: (v: boolean) => void;
   openExifFrame: (idsOverride?: string[]) => void;
   closeExifFrame: () => void;
+  openCreativeStudio: (assetId?: string) => void;
+  closeCreativeStudio: () => void;
   refreshFrameOutputDir: () => Promise<void>;
   openSelectionInExternalEditor: (idsOverride?: string[]) => Promise<void>;
   updateSettings: (partial: Partial<AppSettings>) => Promise<void>;
@@ -350,6 +354,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   frameModalOpen: false,
   frameAssetIds: [],
   frameOutputDirResolved: "",
+  creativeStudioOpen: false,
+  creativeStudioAssetId: null,
   copiedRecipe: null,
   settings: { ...DEFAULT_APP_SETTINGS },
   systemAccentColor: null,
@@ -1556,6 +1562,31 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   },
 
   closeExifFrame: () => set({ frameModalOpen: false }),
+
+  openCreativeStudio: (assetId) => {
+    const state = get();
+    const photoAssets = state.assets.filter((a) => a.kind !== "video");
+    if (photoAssets.length === 0) {
+      state.pushToast("当前目录暂无可用于创意工坊的照片", "warn");
+      return;
+    }
+    const candidateId =
+      assetId && photoAssets.some((a) => a.id === assetId)
+        ? assetId
+        : state.activeAssetId &&
+            photoAssets.some((a) => a.id === state.activeAssetId)
+          ? state.activeAssetId
+          : state.selectedIds.find((id) =>
+              photoAssets.some((a) => a.id === id),
+            ) ?? photoAssets[0].id;
+    set({
+      creativeStudioOpen: true,
+      creativeStudioAssetId: candidateId,
+    });
+    void get().refreshFrameOutputDir();
+  },
+
+  closeCreativeStudio: () => set({ creativeStudioOpen: false }),
 
   refreshFrameOutputDir: async () => {
     try {

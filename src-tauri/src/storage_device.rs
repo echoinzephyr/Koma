@@ -43,7 +43,7 @@ pub fn bus_type_label(code: Option<u32>) -> &'static str {
         Some(8) => "RAID",
         Some(10) => "SAS",
         Some(1) => "SCSI",
-        Some(14 | 15 | 16) => "Virtual",
+        Some(14..=16) => "Virtual",
         Some(19) => "UFS",
         _ => "Unknown",
     }

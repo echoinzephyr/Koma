@@ -25,6 +25,7 @@ import {
   Layers,
   Play,
   SlidersHorizontal,
+  Sparkles,
   Star,
   X,
 } from "lucide-react";
@@ -1531,6 +1532,14 @@ export const PhotoGrid: React.FC = () => {
             </button>
           )}
           <button
+            onClick={() => store.openCreativeStudio()}
+            title="在创意工坊中自动匹配相机机身排版"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/14 hover:bg-amber-500/24 text-amber-300 border border-amber-400/35 font-medium transition whitespace-nowrap"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            创意工坊
+          </button>
+          <button
             onClick={() => store.openExifFrame()}
             title="为选中照片添加 EXIF 参数相框并保存或复制发微信"
             className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/14 hover:bg-amber-500/24 text-amber-300 border border-amber-400/35 font-medium transition whitespace-nowrap"
@@ -1699,6 +1708,16 @@ export const PhotoGrid: React.FC = () => {
               并排对比选片
             </span>
             <span className="text-[10px] text-zinc-500">C</span>
+          </button>
+          <button
+            onClick={() => store.openCreativeStudio()}
+            className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center justify-between text-amber-300"
+          >
+            <span className="flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              进入创意工坊排版
+            </span>
+            <span className="text-[10px] text-zinc-500">镜中景</span>
           </button>
           <button
             onClick={() => store.openExifFrame()}

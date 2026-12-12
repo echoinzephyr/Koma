@@ -502,10 +502,10 @@ fn local_move_allowed(p: &Path) -> Result<bool, String> {
         use std::os::windows::ffi::OsStrExt;
         let root = p.ancestors().last().ok_or("无法确定源卷")?;
         let wide: Vec<_> = root.as_os_str().encode_wide().chain([0]).collect();
-        return Ok(unsafe {
+        Ok(unsafe {
             windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(wide.as_ptr())
         } == 3
-            && !root.join("DCIM").is_dir());
+            && !root.join("DCIM").is_dir())
     }
     #[cfg(not(windows))]
     {

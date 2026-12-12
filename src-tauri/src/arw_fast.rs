@@ -70,6 +70,7 @@ pub fn read_scan_exif(mut input: impl std::io::Read + std::io::Seek) -> Option<e
                     word(e),
                     0x100
                         | 0x101
+                        | 0x10f
                         | 0x110
                         | 0x112
                         | 0x132
@@ -225,7 +226,12 @@ fn extract_arw_from_reader(
             .map_err(|e| format!("Failed to read RAF preview span: {e}"))?;
         let jpg_off = u32::from_be_bytes([raf_meta[0], raf_meta[1], raf_meta[2], raf_meta[3]]) as u64;
         let jpg_len = u32::from_be_bytes([raf_meta[4], raf_meta[5], raf_meta[6], raf_meta[7]]) as u64;
-        if jpg_off > 0 && jpg_len > 1024 && jpg_off + jpg_len <= file_len {
+        const MAX_RAF_PREVIEW_BYTES: u64 = 32 * 1024 * 1024;
+        if jpg_off > 0
+            && jpg_len > 1024
+            && jpg_len <= MAX_RAF_PREVIEW_BYTES
+            && jpg_off.checked_add(jpg_len).is_some_and(|end| end <= file_len)
+        {
             let mut jpeg_bytes = vec![0u8; jpg_len as usize];
             file.seek(SeekFrom::Start(jpg_off))
                 .map_err(|e| format!("Failed to seek RAF JPEG: {e}"))?;
@@ -481,7 +487,7 @@ fn extract_mpf_from_reader(
             break;
         }
 
-        if marker == 0xE2 && seg_len >= 16 && seg_len <= 65535 {
+        if marker == 0xE2 && (16..=65535).contains(&seg_len) {
             let payload_len = (seg_len - 2) as usize;
             let mut payload = vec![0u8; payload_len];
             if file.read_exact(&mut payload).is_ok() && payload.starts_with(b"MPF\0") {
@@ -548,14 +554,12 @@ fn parse_mpf_preview_span(tiff: &[u8], mpf_base: u64, file_len: u64) -> Option<(
         }
         let size = read_u32(&tiff[e + 4..e + 8], le) as u64;
         let rel_off = read_u32(&tiff[e + 8..e + 12], le) as u64;
-        if rel_off == 0 || size < 4096 || size > 4 * 1024 * 1024 {
+        if rel_off == 0 || !(4096..=4 * 1024 * 1024).contains(&size) {
             continue;
         }
         let abs_off = mpf_base + rel_off;
-        if abs_off + size <= file_len {
-            if best.map(|(_, bs)| size > bs).unwrap_or(true) {
-                best = Some((abs_off, size));
-            }
+        if abs_off + size <= file_len && best.is_none_or(|(_, bs)| size > bs) {
+            best = Some((abs_off, size));
         }
     }
     best
@@ -571,7 +575,7 @@ fn find_largest_embedded_jpeg(buf: &[u8]) -> Option<Vec<u8>> {
                 if buf[end] == 0xFF && buf[end + 1] == 0xD9 {
                     let slice = &buf[pos..=end + 1];
                     if slice.len() > 8 * 1024
-                        && best.map_or(true, |prev| slice.len() > prev.len())
+                        && best.is_none_or(|prev| slice.len() > prev.len())
                     {
                         best = Some(slice);
                     }

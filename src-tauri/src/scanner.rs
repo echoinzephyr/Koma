@@ -31,6 +31,8 @@ struct RawGroupEntry {
     files: Vec<(PathBuf, u64, u128, u128)>,
 }
 
+type FirstPageCallback<'a> = dyn Fn(&[MediaAsset]) -> Result<(), String> + 'a;
+
 /// Scans a folder or Sony SD card root and groups ARW + JPG/HIF + Video + Sidecar XML.
 #[cfg(test)]
 pub fn scan_directory(root_str: &str, db: &Database) -> Result<ScanResult, String> {
@@ -39,7 +41,7 @@ pub fn scan_directory(root_str: &str, db: &Database) -> Result<ScanResult, Strin
 pub fn scan_progressively(
     root_str: &str,
     db: &Database,
-    on_first: Option<&dyn Fn(&[MediaAsset]) -> Result<(), String>>,
+    on_first: Option<&FirstPageCallback<'_>>,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<ScanResult, String> {
     let start = Instant::now();
@@ -161,7 +163,6 @@ pub fn scan_progressively(
                     | "png"
                     | "gif"
                     | "avif"
-                    | "jxl"
                     | "tif"
                     | "tiff"
                     | "webp"
@@ -178,13 +179,13 @@ pub fn scan_progressively(
                 continue;
             }
 
-            let meta = match {
-                let _permit = foreground.acquire(path.parent().unwrap_or(path)).map_err(|_| "已切换目录")?;
+            let metadata = {
+                let _permit = foreground
+                    .acquire(path.parent().unwrap_or(path))
+                    .map_err(|_| "已切换目录")?;
                 entry.metadata()
-            } {
-                Ok(m) => m,
-                Err(_) => continue,
             };
+            let Ok(meta) = metadata else { continue };
             let size = meta.len();
             let mtime_secs = meta
                 .modified()
@@ -221,7 +222,7 @@ pub fn scan_progressively(
                     group.jpg_path = Some(path.to_path_buf());
                     group.jpg_size = size;
                 }
-                "png" | "gif" | "avif" | "jxl" | "tif" | "tiff" | "webp" => {
+                "png" | "gif" | "avif" | "tif" | "tiff" | "webp" => {
                     if group.jpg_path.is_none() {
                         group.jpg_path = Some(path.to_path_buf());
                         group.jpg_size = size;
@@ -253,12 +254,11 @@ pub fn scan_progressively(
 
     // Parallel EXIF & asset construction (reuse SQLite scan cache on both HDD and slow SD/NAS media)
     let mechanical = is_mechanical(&root);
-    let use_metadata_cache = mechanical || is_constrained(&root);
-    let stored = if use_metadata_cache {
-        db.scan_metadata(root_str).unwrap_or_default()
-    } else {
-        HashMap::new()
-    };
+    let metadata_cache = (mechanical || is_constrained(&root)).then(|| ScanMetadataCache {
+        cached: db.scan_metadata(root_str).unwrap_or_default(),
+        db,
+        root: root_str,
+    });
     let mut entries: Vec<_> = groups.into_values().collect();
     let mut assets = Vec::with_capacity(entries.len());
     if entries.len() > 64 {
@@ -270,16 +270,7 @@ pub fn scan_progressively(
         });
 
         let page: Vec<_> = entries.drain(..64).collect();
-        let mut first = build_groups(
-            page,
-            &foreground,
-            visible_pool(),
-            mechanical,
-            use_metadata_cache,
-            &stored,
-            db,
-            root_str,
-        );
+        let mut first = build_groups(page, &foreground, visible_pool(), mechanical, metadata_cache.as_ref());
         check()?;
         hydrate(&mut first, db, &xmp_sidecars);
         if let Some(send) = on_first {
@@ -294,16 +285,7 @@ pub fn scan_progressively(
     } else {
         (&background, background_pool())
     };
-    let mut remaining = build_groups(
-        entries,
-        io,
-        pool,
-        mechanical,
-        use_metadata_cache,
-        &stored,
-        db,
-        root_str,
-    );
+    let mut remaining = build_groups(entries, io, pool, mechanical, metadata_cache.as_ref());
     check()?;
     hydrate(&mut remaining, db, &xmp_sidecars);
     assets.extend(remaining);
@@ -444,24 +426,27 @@ fn scan_cache_key(entry: &mut RawGroupEntry) -> String {
     format!("v1-{}", blake3::hash(&encoded).to_hex())
 }
 
+struct ScanMetadataCache<'a> {
+    cached: HashMap<String, MediaAsset>,
+    db: &'a Database,
+    root: &'a str,
+}
+
 fn build_groups(
     mut entries: Vec<RawGroupEntry>,
     io: &Request<'_>,
     pool: &rayon::ThreadPool,
     mechanical: bool,
-    use_metadata_cache: bool,
-    cached: &HashMap<String, MediaAsset>,
-    db: &Database,
-    root: &str,
+    metadata_cache: Option<&ScanMetadataCache<'_>>,
 ) -> Vec<MediaAsset> {
-    if !use_metadata_cache {
+    let Some(ScanMetadataCache { cached, db, root }) = metadata_cache else {
         return pool.install(|| {
             entries
                 .into_par_iter()
                 .filter_map(|entry| build_media_asset(entry, io))
                 .collect()
         });
-    }
+    };
     if !mechanical {
         // Constrained media (SD card / USB reader / NAS): return cached hits instantly without I/O,
         // and build only misses in parallel under the scheduler's Constrained permit cap.
@@ -856,7 +841,7 @@ mod tests {
 
         // Local SQLite state must take precedence over sidecar on subsequent scans
         db.update_assets(
-            &[asset.fingerprint.clone()],
+            std::slice::from_ref(&asset.fingerprint),
             &crate::db::AssetChange::Rating(2),
         )
         .unwrap();

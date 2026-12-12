@@ -46,6 +46,7 @@ jobs:
           Copy-Item "src-tauri/target/release/koma.exe" $stage
           Copy-Item "src-tauri/target/release/koma-mcp.exe" $stage
           Copy-Item "LICENSE" $stage
+          Copy-Item "public/CAMERA-ASSET-CREDITS.txt" $stage
           Copy-Item "README.md" $stage
           if (Test-Path "README.zh-CN.md") { Copy-Item "README.zh-CN.md" $stage }
           Set-Content -Path (Join-Path $stage "portable.flag") -Value "Keep runtime data beside koma.exe" -Encoding UTF8

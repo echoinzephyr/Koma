@@ -23,7 +23,7 @@ pub fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
                 .spawn()
                 .map_err(|e| format!("无法定位文件: {e}"))?;
         }
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
@@ -35,7 +35,7 @@ pub fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
         cmd.arg(path)
             .spawn()
             .map_err(|e| format!("无法在 Finder 中打开: {e}"))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -49,7 +49,62 @@ pub fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
             .arg(target)
             .spawn()
             .map_err(|e| format!("无法打开文件管理器: {e}"))?;
-        return Ok(());
+        Ok(())
+    }
+}
+
+/// Opens a file with the operating system's default associated application safely
+/// (uses native Win32 ShellExecuteW on Windows, never `cmd /C start` shell invocation).
+pub fn open_with_default_app(path: &Path) -> Result<(), String> {
+    if !path.exists() {
+        return Err(format!("文件不存在: {}", path.display()));
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let op: Vec<u16> = "open\0".encode_utf16().collect();
+        let mut target: Vec<u16> = path.as_os_str().encode_wide().collect();
+        target.push(0);
+        let rc = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                op.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (rc as isize) <= 32 {
+            return Err(format!(
+                "调用默认程序打开失败 (code={}): {}",
+                rc as isize,
+                path.display()
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(path)
+            .spawn()
+            .map_err(|e| format!("无法打开文件: {e}"))?;
+        Ok(())
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map_err(|e| format!("无法打开文件: {e}"))?;
+        Ok(())
     }
 }
 
@@ -93,7 +148,7 @@ pub fn move_file_to_trash(path: &Path) -> Result<(), String> {
                 path.display()
             ));
         }
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
@@ -105,7 +160,7 @@ pub fn move_file_to_trash(path: &Path) -> Result<(), String> {
         std::fs::create_dir_all(&trash_dir).map_err(|e| e.to_string())?;
         let dst = unique_trash_target(&trash_dir, path);
         std::fs::rename(path, &dst).map_err(|e| format!("移入废纸篓失败: {e}"))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -138,7 +193,7 @@ pub fn move_file_to_trash(path: &Path) -> Result<(), String> {
             let _ = std::fs::remove_file(&info_path);
             format!("移入回收站失败: {e}")
         })?;
-        return Ok(());
+        Ok(())
     }
 }
 

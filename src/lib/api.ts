@@ -4,7 +4,12 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AppSettings,
   AssetHashResult,
+  AttachCameraPhotoInput,
+  CameraMatchResult,
+  CameraModelSpec,
+  CameraPackImportResult,
   ColorLabel,
+  CustomCameraInput,
   ExifFrameFormat,
   ExifFrameSaveResult,
   ExifSummary,
@@ -21,10 +26,12 @@ import type {
   FfmpegStatus,
   McpStatusInfo,
   PickFlag,
+  PreparedCameraPhotoMeta,
   RenameAssetsResult,
   ScanResult,
   StartupTarget,
   StorageVolumeProfile,
+  StudioDraft,
   TransferFormat,
   TrashAssetsResult,
 } from "../types/media";
@@ -347,6 +354,132 @@ export async function saveExifFrame(
 
 export async function copyFilePathToClipboard(path: string): Promise<void> {
   return invoke("copy_file_path_to_clipboard", { path });
+}
+
+export async function studioListCameraModels(): Promise<CameraModelSpec[]> {
+  return invoke<CameraModelSpec[]>("studio_list_camera_models");
+}
+
+export async function studioMatchCamera(
+  assetId: string,
+): Promise<CameraMatchResult> {
+  return invoke<CameraMatchResult>("studio_match_camera", { assetId });
+}
+
+export async function studioImportCustomCamera(
+  input: CustomCameraInput,
+): Promise<CameraModelSpec> {
+  return invoke<CameraModelSpec>("studio_import_custom_camera", { input });
+}
+
+export async function studioDeleteCustomCamera(
+  cameraId: string,
+): Promise<void> {
+  return invoke("studio_delete_custom_camera", { cameraId });
+}
+
+export async function studioReadCustomCameraImage(
+  cameraId: string,
+): Promise<Blob> {
+  const result = await invoke<ArrayBuffer | number[]>(
+    "studio_read_custom_camera_image",
+    { cameraId },
+  );
+  const bytes =
+    result instanceof ArrayBuffer
+      ? new Uint8Array(result)
+      : Uint8Array.from(result);
+  return new Blob([bytes], { type: "image/png" });
+}
+
+export async function studioListDrafts(): Promise<StudioDraft[]> {
+  return invoke<StudioDraft[]>("studio_list_drafts");
+}
+
+export async function studioSaveDraft(
+  draft: StudioDraft,
+): Promise<StudioDraft> {
+  return invoke<StudioDraft>("studio_save_draft", { draft });
+}
+
+export async function studioDeleteDraft(draftId: string): Promise<void> {
+  return invoke("studio_delete_draft", { draftId });
+}
+
+export async function studioSaveExport(
+  payload: {
+    assetId: string;
+    templateId: string;
+    cameraId: string;
+    outputFormat: ExifFrameFormat;
+    outputDirOverride?: string | null;
+    copyToClipboard: boolean;
+  },
+  imageBlob: Blob,
+  signal?: AbortSignal,
+): Promise<ExifFrameSaveResult> {
+  const metadata = new TextEncoder().encode(JSON.stringify(payload));
+  const header = new Uint8Array(4);
+  new DataView(header.buffer).setUint32(0, metadata.byteLength, true);
+  const body = await new Blob([header, metadata, imageBlob]).arrayBuffer();
+  signal?.throwIfAborted();
+  return invoke<ExifFrameSaveResult>("studio_save_export", body);
+}
+
+export async function pickCustomCameraPngDialog(): Promise<string | null> {
+  const selected = await open({
+    directory: false,
+    multiple: false,
+    title: "选择相机机背产品图（支持白底 JPG / PNG / WebP 自动抠图）",
+    filters: [
+      {
+        name: "相机图片素材",
+        extensions: ["png", "jpg", "jpeg", "webp"],
+      },
+    ],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function studioPrepareCameraPhoto(
+  sourcePath: string,
+  autoRemoveBg = true,
+): Promise<{ meta: PreparedCameraPhotoMeta; image: Blob }> {
+  const result = await invoke<ArrayBuffer | number[]>(
+    "studio_prepare_camera_photo",
+    {
+      sourcePath,
+      autoRemoveBg,
+    },
+  );
+  const { metadata, payload } =
+    splitBinaryResponse<PreparedCameraPhotoMeta>(result);
+  return {
+    meta: metadata,
+    image: new Blob([payload], { type: "image/png" }),
+  };
+}
+
+export async function studioAttachCameraPhoto(
+  input: AttachCameraPhotoInput,
+): Promise<CameraModelSpec> {
+  return invoke<CameraModelSpec>("studio_attach_camera_photo", { input });
+}
+
+export async function studioClearCameraPhoto(
+  cameraId: string,
+): Promise<CameraModelSpec> {
+  return invoke<CameraModelSpec>("studio_clear_camera_photo", { cameraId });
+}
+
+export async function studioImportCameraPack(
+  folderPath: string,
+  autoRemoveBg = true,
+): Promise<CameraPackImportResult> {
+  return invoke<CameraPackImportResult>("studio_import_camera_pack", {
+    folderPath,
+    autoRemoveBg,
+  });
 }
 
 const abandonedTickets = new Set<string>();

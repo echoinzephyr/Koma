@@ -1,0 +1,8 @@
+Koma bundled camera photos / Koma 内置相机照片
+
+Sony α6700 (sony-a6700.png)
+Original photograph: Sony Alpha 6700 (DSC 7824).jpg by Tsungam, Wikimedia Commons
+Source: https://commons.wikimedia.org/wiki/File:Sony_Alpha_6700_(DSC_7824).jpg
+License for the original and the adapted PNG: CC BY-SA 4.0
+https://creativecommons.org/licenses/by-sa/4.0/
+Changes: Background removed, image cropped and resized, and visible LCD area made transparent for photo compositing.

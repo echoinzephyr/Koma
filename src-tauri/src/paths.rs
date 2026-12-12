@@ -120,7 +120,19 @@ impl AppPaths {
         settings: &AppSettings,
         override_dir: Option<&str>,
     ) -> Result<PathBuf, String> {
-        let chosen = override_dir
+        let chosen = self.frame_output_dir(settings, override_dir);
+        fs::create_dir_all(&chosen).map_err(|e| {
+            format!("无法创建相框保存目录 {}: {e}", chosen.display())
+        })?;
+        Ok(chosen)
+    }
+
+    pub(crate) fn frame_output_dir(
+        &self,
+        settings: &AppSettings,
+        override_dir: Option<&str>,
+    ) -> PathBuf {
+        override_dir
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
@@ -132,12 +144,7 @@ impl AppPaths {
                 let s = settings.default_export_dir.trim();
                 (!s.is_empty()).then(|| PathBuf::from(s).join("Koma相框"))
             })
-            .unwrap_or_else(|| self.frames_dir());
-
-        fs::create_dir_all(&chosen).map_err(|e| {
-            format!("无法创建相框保存目录 {}: {e}", chosen.display())
-        })?;
-        Ok(chosen)
+            .unwrap_or_else(|| self.frames_dir())
     }
 
     pub fn cache_stats(&self) -> CacheStats {
@@ -183,12 +190,10 @@ impl AppPaths {
 
         for dir in targets {
             if dir.exists() {
-                for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
-                    if let Ok(entry) = entry {
-                        let path = entry.path();
-                        if path.is_file() {
-                            let _ = fs::remove_file(path);
-                        }
+                for entry in fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
+                    let path = entry.path();
+                    if path.is_file() {
+                        let _ = fs::remove_file(path);
                     }
                 }
             }

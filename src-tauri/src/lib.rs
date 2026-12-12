@@ -1,5 +1,6 @@
 pub mod arw_fast;
 pub mod cache;
+pub mod camera_studio;
 pub mod color_mgmt;
 pub mod commands;
 pub mod db;
@@ -161,6 +162,19 @@ pub fn run() {
             commands::get_frame_output_dir,
             commands::prepare_exif_frame_source,
             commands::save_exif_frame,
+            commands::studio_list_camera_models,
+            commands::studio_prepare_camera_photo,
+            commands::studio_attach_camera_photo,
+            commands::studio_clear_camera_photo,
+            commands::studio_import_camera_pack,
+            commands::studio_match_camera,
+            commands::studio_import_custom_camera,
+            commands::studio_delete_custom_camera,
+            commands::studio_read_custom_camera_image,
+            commands::studio_list_drafts,
+            commands::studio_save_draft,
+            commands::studio_delete_draft,
+            commands::studio_save_export,
             mcp::desktop::set_mcp_gallery_selection,
         ])
         .run(tauri::generate_context!())
