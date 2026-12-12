@@ -1,5 +1,9 @@
+use crate::raw_decode::apply_orientation;
+use image::ImageDecoder;
 use image::{DynamicImage, RgbImage};
+use moxcms::{ColorProfile, Layout};
 use rayon::prelude::*;
+use std::io::Cursor;
 
 /// Recognized input RGB color spaces extracted from embedded JPEG APP2 ICC_PROFILE markers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,18 +94,54 @@ pub fn detect_icc_color_space(icc: &[u8]) -> DetectedColorSpace {
     DetectedColorSpace::Unknown
 }
 
-/// Converts wide-gamut RGB images (`Adobe RGB (1998)` or `Display P3`) into standard sRGB.
-/// Returns `true` if a color-space conversion was performed (so callers know not to stamp the old wide-gamut ICC).
-pub fn convert_jpeg_image_to_srgb_if_needed(img: DynamicImage, source_jpeg: &[u8]) -> (DynamicImage, bool) {
-    let Some(icc) = extract_icc_profile_from_jpeg(source_jpeg) else {
-        return (img, false);
-    };
-    let space = detect_icc_color_space(&icc);
-    match space {
-        DetectedColorSpace::AdobeRgb => (DynamicImage::ImageRgb8(convert_rgb_to_srgb(&img.to_rgb8(), space)), true),
-        DetectedColorSpace::DisplayP3 => (DynamicImage::ImageRgb8(convert_rgb_to_srgb(&img.to_rgb8(), space)), true),
-        DetectedColorSpace::Srgb | DetectedColorSpace::Unknown => (img, false),
+pub(crate) fn convert(rgb: &mut RgbImage, icc: &[u8]) -> Result<(), String> {
+    let transform = ColorProfile::new_from_slice(icc)
+        .and_then(|p| {
+            p.create_transform_8bit(
+                Layout::Rgb,
+                &ColorProfile::new_srgb(),
+                Layout::Rgb,
+                Default::default(),
+            )
+        })
+        .map_err(|e| e.to_string())?;
+    rgb.as_mut().par_chunks_mut(3 * 16384).try_for_each_init(
+        || vec![0u8; 3 * 16384],
+        |tmp, chunk| {
+            let buf = &mut tmp[..chunk.len()];
+            buf.copy_from_slice(chunk);
+            transform.transform(buf, chunk).map_err(|e| e.to_string())
+        },
+    )
+}
+
+pub(crate) fn decode_srgb(
+    bytes: &[u8],
+    orientation: u16,
+) -> Result<(RgbImage, Option<String>), String> {
+    let mut decoder = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?
+        .into_decoder()
+        .map_err(|e| e.to_string())?;
+    let (w, h) = decoder.dimensions();
+    if u64::from(w) * u64::from(h) > 150_000_000 {
+        return Err("照片超过 1.5 亿像素内存上限".into());
     }
+    let profile = decoder.icc_profile();
+    let mut pixels = apply_orientation(
+        DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?,
+        orientation,
+    )
+    .into_rgb8();
+    let warning = match profile {
+        Ok(Some(bytes)) => convert(&mut pixels, &bytes)
+            .err()
+            .map(|_| "无法转换输入 ICC，按 sRGB 显示".into()),
+        Err(_) => Some("无法读取输入 ICC，按 sRGB 显示".into()),
+        _ => None,
+    };
+    Ok((pixels, warning))
 }
 
 /// Exact linear sRGB EOTF (sRGB encoded [0,1] -> linear light [0,1]).
@@ -221,7 +261,10 @@ mod tests {
         assert!((gray[1] as i32 - gray[2] as i32).abs() <= 1);
 
         let red = adobe_conv.get_pixel(1, 0).0;
-        assert!(red[0] > 200, "Adobe RGB red should boost when mapped to sRGB");
+        assert!(
+            red[0] > 200,
+            "Adobe RGB red should boost when mapped to sRGB"
+        );
 
         let p3_conv = convert_rgb_to_srgb(&img, DetectedColorSpace::DisplayP3);
         let p3_gray = p3_conv.get_pixel(0, 0).0;
@@ -233,7 +276,10 @@ mod tests {
     fn srgb_linear_roundtrip_is_accurate() {
         for v in [0.0_f32, 0.02, 0.18, 0.5, 0.85, 1.0] {
             let back = linear_to_srgb(srgb_to_linear(v));
-            assert!((back - v).abs() < 1e-4, "roundtrip mismatch for {v}: {back}");
+            assert!(
+                (back - v).abs() < 1e-4,
+                "roundtrip mismatch for {v}: {back}"
+            );
         }
     }
 }

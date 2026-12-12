@@ -14,7 +14,7 @@ import { RightInspector } from "./components/RightInspector";
 import { SettingsModal } from "./components/SettingsModal";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { TitleBar } from "./components/TitleBar";
-import type { HistogramData } from "./components/WebGLPhotoCanvas";
+import type { HistogramData } from "./components/NativePhoto";
 import { WelcomeView } from "./components/WelcomeView";
 import * as api from "./lib/api";
 import { normalizeUiLanguage, translate } from "./i18n";
@@ -28,6 +28,8 @@ export default function App() {
   const [externalDragOver, setExternalDragOver] = useState(false);
 
   useShortcuts();
+
+  useEffect(() => setHistogram(null), [store.activeAssetId]);
 
   useEffect(() => {
     void store.init();

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeBurstGroups } from "../src/components/grid/burstGrouping.ts";
+import { displayStacks } from "../src/components/grid/burstGrouping.ts";
 
 function makeAsset(id, capturedAt, cameraModel = "ILCE-7M4", kind = "pairedRawJpg") {
   return {
@@ -21,7 +21,7 @@ function makeAsset(id, capturedAt, cameraModel = "ILCE-7M4", kind = "pairedRawJp
   };
 }
 
-test("computeBurstGroups stacks rapid consecutive photos from the same camera", () => {
+test("gallery shows the native cover and expands the original order", () => {
   const assets = [
     makeAsset("a1", "2026-12-06T10:00:00.000"),
     makeAsset("a2", "2026-12-06T10:00:00.400"),
@@ -29,9 +29,14 @@ test("computeBurstGroups stacks rapid consecutive photos from the same camera", 
     makeAsset("a4", "2026-12-06T10:00:08.000"),
     makeAsset("v1", "2026-12-06T10:00:08.300", "ILCE-7M4", "video"),
   ];
-  const groups = computeBurstGroups(assets, 1500);
-  assert.equal(groups.size, 1);
-  const first = groups.get("a1");
-  assert.deepEqual(first?.memberIds, ["a1", "a2", "a3"]);
-  assert.equal(first?.count, 3);
+  const groups = [{ ids: ["a1", "a2", "a3"], cover: "a2" }];
+  const folded = displayStacks(assets, groups, []);
+  assert.deepEqual(
+    folded.visibleAssets.map((a) => a.id),
+    ["a2", "a4", "v1"],
+  );
+  assert.equal(folded.burstMetaMap.get("a2").count, 3);
+  const all = displayStacks(assets, groups, ["a1__3"]);
+  assert.deepEqual(all.visibleAssets, assets);
+  assert.equal(all.burstMetaMap.get("a1").isHead, true);
 });

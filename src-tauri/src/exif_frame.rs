@@ -12,18 +12,6 @@ use crate::io_scheduler::{Priority, Request};
 use crate::jpeg_meta::inject_source_metadata;
 use crate::models::{ExifFrameFormat, MediaAsset};
 
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExifFrameSavePayload {
-    pub asset_id: String,
-    #[serde(default)]
-    pub output_format: ExifFrameFormat,
-    #[serde(default)]
-    pub output_dir_override: Option<String>,
-    #[serde(default)]
-    pub copy_to_clipboard: bool,
-}
-
 /// Loads a photo with its non-destructive edit recipe applied.
 /// When `max_edge` is `Some`, prefers the cached preview tier for fast UI/MCP responses.
 pub fn load_edited_source(
@@ -68,62 +56,6 @@ pub fn render_preview_jpeg(
     let (img, full) = load_edited_source(asset, cache, max_edge, io)?;
     let bytes = encode_jpeg(&img, 92)?;
     Ok((bytes, full))
-}
-
-/// Unpacks `[u32 metadata_len LE][JSON metadata][raw JPG or PNG bytes]` uploaded by the EXIF frame canvas.
-pub fn unpack_frame_upload(body: &[u8]) -> Result<(ExifFrameSavePayload, Vec<u8>), String> {
-    unpack_image_upload(body, |payload: &ExifFrameSavePayload, _| {
-        match payload.output_format {
-            ExifFrameFormat::Jpg => ExifFrameFormat::Jpg,
-            ExifFrameFormat::Png | ExifFrameFormat::Webp => ExifFrameFormat::Png,
-        }
-    })
-}
-
-pub(crate) fn unpack_image_upload<T: serde::de::DeserializeOwned>(
-    body: &[u8],
-    input_format: impl FnOnce(&T, &[u8]) -> ExifFrameFormat,
-) -> Result<(T, Vec<u8>), String> {
-    let size = body.get(..4).ok_or("相框数据不完整")?;
-    let size = u32::from_le_bytes(size.try_into().unwrap()) as usize;
-    let end = 4usize
-        .checked_add(size)
-        .filter(|&end| end <= body.len())
-        .ok_or("相框数据不完整")?;
-    let payload =
-        serde_json::from_slice(&body[4..end]).map_err(|e| format!("相框参数无效: {e}"))?;
-    let data = &body[end..];
-    match input_format(&payload, data) {
-        ExifFrameFormat::Jpg => {
-            if !data.starts_with(&[0xff, 0xd8]) || !data.ends_with(&[0xff, 0xd9]) {
-                return Err("相框 JPEG 无效".into());
-            }
-            image::ImageReader::with_format(std::io::Cursor::new(data), image::ImageFormat::Jpeg)
-                .into_dimensions()
-                .map_err(|e| format!("相框 JPEG 无效: {e}"))?;
-        }
-        ExifFrameFormat::Png => {
-            const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
-            if !data.starts_with(PNG_SIG) {
-                return Err("相框无损 PNG 数据无效".into());
-            }
-            image::ImageReader::with_format(std::io::Cursor::new(data), image::ImageFormat::Png)
-                .into_dimensions()
-                .map_err(|e| format!("相框 PNG 无效: {e}"))?;
-        }
-        ExifFrameFormat::Webp => {
-            let size = data.get(4..8).and_then(|length| {
-                (u32::from_le_bytes(length.try_into().ok()?) as usize).checked_add(8)
-            });
-            if size != Some(data.len()) {
-                return Err("WebP 数据不完整".into());
-            }
-            image::ImageReader::with_format(std::io::Cursor::new(data), image::ImageFormat::WebP)
-                .into_dimensions()
-                .map_err(|e| format!("WebP 数据无效: {e}"))?;
-        }
-    }
-    Ok((payload, data.to_vec()))
 }
 
 /// Validates target directory (refuses Sony camera cards), optionally transcodes WebP or injects EXIF for JPG,
@@ -193,6 +125,15 @@ pub(crate) fn write_frame_to_disk(
         }
     };
 
+    persist_frame(format, primary_asset,output_dir,filename_prefix,|temp|{
+        Request::new(Priority::Background,&||false).write(output_dir,temp,&final_bytes)
+    })
+}
+
+pub(crate) fn persist_frame(
+    format:ExifFrameFormat,primary_asset:Option<&MediaAsset>,output_dir:&Path,filename_prefix:&str,
+    write:impl FnOnce(&mut tempfile::NamedTempFile)->std::io::Result<()>
+)->Result<PathBuf,String>{
     let stem_hint = primary_asset
         .map(|a| sanitize_stem(&a.stem))
         .filter(|s| !s.is_empty())
@@ -202,8 +143,7 @@ pub(crate) fn write_frame_to_disk(
 
     let mut temp = tempfile::NamedTempFile::new_in(output_dir)
         .map_err(|e| format!("无法创建相框临时文件: {e}"))?;
-    Request::new(Priority::Background, &|| false)
-        .write(output_dir, &mut temp, &final_bytes)
+    write(&mut temp)
         .and_then(|()| temp.as_file().sync_all())
         .map_err(|e| format!("无法写入相框临时文件: {e}"))?;
 
@@ -248,46 +188,20 @@ mod tests {
     use image::{ExtendedColorType, ImageEncoder};
 
     #[test]
-    fn unpack_frame_upload_validates_jpg_png_webp_and_rejects_truncation() {
-        let meta = serde_json::to_vec(&serde_json::json!({
-            "assetId": "photo_1",
-            "outputFormat": "jpg",
-            "copyToClipboard": true
-        }))
-        .unwrap();
-        let jpeg = encode_jpeg(&DynamicImage::new_rgb8(16, 12), 94).unwrap();
-        let mut body = (meta.len() as u32).to_le_bytes().to_vec();
-        body.extend_from_slice(&meta);
-        body.extend_from_slice(&jpeg);
-
-        let (payload, data) = unpack_frame_upload(&body).unwrap();
-        assert_eq!(payload.asset_id, "photo_1");
-        assert!(payload.copy_to_clipboard);
-        assert_eq!(data, jpeg);
-
-        body.pop();
-        assert!(unpack_frame_upload(&body).is_err());
-
-        let rgb = image::RgbImage::from_pixel(20, 14, image::Rgb([12, 34, 56]));
-        let mut png = Vec::new();
-        PngEncoder::new(&mut png)
-            .write_image(rgb.as_raw(), 20, 14, ExtendedColorType::Rgb8)
-            .unwrap();
-        for fmt in ["png", "webp"] {
-            let meta = serde_json::to_vec(&serde_json::json!({
-                "assetId": "photo_1",
-                "outputFormat": fmt,
-                "copyToClipboard": false
-            }))
-            .unwrap();
-            let mut body = (meta.len() as u32).to_le_bytes().to_vec();
-            body.extend_from_slice(&meta);
-            body.extend_from_slice(&png);
-            let (_, decoded) = unpack_frame_upload(&body).unwrap();
-            assert_eq!(decoded, png);
+    fn partial_write_leaves_no_file_and_retry_can_succeed(){
+        use std::io::{Write,Error};
+        let root=tempfile::tempdir().unwrap();
+        for kind in [ErrorKind::StorageFull,ErrorKind::Interrupted,ErrorKind::NotConnected]{
+            let write=persist_frame(ExifFrameFormat::Jpg,None,root.path(),"Koma",|f|{
+                f.write_all(&[0xff,0xd8])?;
+                Err(Error::from(kind))
+            });
+            assert!(write.is_err());
+            assert_eq!(fs::read_dir(root.path()).unwrap().count(),0);
         }
+        let path=persist_frame(ExifFrameFormat::Jpg,None,root.path(),"Koma",|f|f.write_all(b"ok")).unwrap();
+        assert_eq!(fs::read(path).unwrap(),b"ok");
     }
-
     #[test]
     fn save_exif_frame_writes_jpg_png_and_webp_atomically() {
         let dir = tempfile::tempdir().unwrap();

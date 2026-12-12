@@ -1,5 +1,24 @@
 mod catalog;
 mod photo;
+mod document;
+mod layout;
+mod render;
+mod assets;
+mod screen;
+mod text;
+mod labels;
+mod hardware;
+mod session;
+mod preview;
+mod output;
+pub(crate) mod frame;
+pub(crate) mod inspect;
+mod jobs;
+mod memory;
+pub(crate) mod commands;
+pub(crate) mod source;
+#[cfg(test)]
+mod visual_tests;
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -8,13 +27,18 @@ use std::io::{self, BufReader, Cursor, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 
 use chrono::Utc;
-use image::{DynamicImage, ImageFormat};
+use image::DynamicImage;
+#[cfg(test)]
+use image::ImageFormat;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[cfg(test)]
 use crate::cache::ImageCache;
 use crate::db::Database;
-use crate::exif_frame::{load_edited_source, unpack_image_upload, write_frame_to_disk};
+
+#[cfg(test)]
+use crate::exif_frame::load_edited_source;
 use crate::io_scheduler::Request;
 use crate::models::{ExifFrameFormat, MediaAsset};
 
@@ -122,22 +146,6 @@ pub struct StudioDraft {
     pub camera_id: String,
     pub state_json: String,
     pub updated_at: i64,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StudioExportPayload {
-    pub asset_id: String,
-    pub template_id: String,
-    pub camera_id: String,
-    #[serde(default)]
-    pub output_format: ExifFrameFormat,
-    #[serde(default)]
-    pub output_dir_override: Option<String>,
-    #[serde(default)]
-    pub include_source_metadata: bool,
-    #[serde(default)]
-    pub copy_to_clipboard: bool,
 }
 
 const DEFAULT_CAMERA_ID: &str = "sony-a7m4";
@@ -302,12 +310,22 @@ pub fn match_camera_model(
     (fallback, "fallback")
 }
 
-pub(crate) fn match_camera_for_asset(
+#[cfg(test)]
+fn match_camera_for_asset(
     asset: &MediaAsset,
     cache: &ImageCache,
     models: &[CameraModelSpec],
     io: &Request<'_>,
 ) -> CameraMatchResult {
+    let mut result = identify(asset, models, io);
+    result.palette_colors = load_edited_source(asset, cache, Some(240), io).map_or_else(
+        |_| default_palette(5),
+        |(image, _)| extract_palette_from_image(&image, 5),
+    );
+    result
+}
+
+fn identify(asset: &MediaAsset, models: &[CameraModelSpec], io: &Request<'_>) -> CameraMatchResult {
     let mut model = asset
         .exif
         .camera_model
@@ -331,16 +349,12 @@ pub(crate) fn match_camera_for_asset(
     }
 
     let (matched, confidence) = match_camera_model(models, model.as_deref(), make.as_deref());
-    let palette_colors = load_edited_source(asset, cache, Some(240), io).map_or_else(
-        |_| default_palette(5),
-        |(image, _)| extract_palette_from_image(&image, 5),
-    );
     CameraMatchResult {
         matched,
         confidence: confidence.into(),
         raw_exif_model: model,
         raw_exif_make: make,
-        palette_colors,
+        palette_colors: Vec::new(),
     }
 }
 
@@ -499,37 +513,6 @@ pub fn extract_palette_from_image(img: &DynamicImage, count: usize) -> Vec<Strin
         .into_iter()
         .map(|([r, g, b], _)| format!("#{r:02X}{g:02X}{b:02X}"))
         .collect()
-}
-
-pub fn unpack_studio_upload(body: &[u8]) -> Result<(StudioExportPayload, Vec<u8>), String> {
-    let (payload, image) = unpack_image_upload(body, |payload: &StudioExportPayload, data| {
-        match payload.output_format {
-            ExifFrameFormat::Webp if matches!(image::guess_format(data), Ok(ImageFormat::WebP)) => {
-                ExifFrameFormat::Webp
-            }
-            ExifFrameFormat::Webp => ExifFrameFormat::Png,
-            format => format,
-        }
-    })?;
-    const PNG_END: &[u8] = b"\0\0\0\0IEND\xAE\x42\x60\x82";
-    if matches!(image::guess_format(&image), Ok(ImageFormat::Png)) && !image.ends_with(PNG_END) {
-        return Err("创意工作室 PNG 数据不完整".into());
-    }
-    Ok((payload, image))
-}
-
-pub(crate) fn save_studio_export_to_disk(
-    image_bytes: Vec<u8>,
-    format: ExifFrameFormat,
-    asset: Option<&MediaAsset>,
-    output_dir: &Path,
-    include_source_metadata: bool,
-) -> Result<PathBuf, String> {
-    let canonical = prepare_studio_output_dir(output_dir)?;
-    let path = write_frame_to_disk(
-        image_bytes, format, asset, &canonical, "Koma_Studio", include_source_metadata,
-    )?;
-    Ok(output_dir.join(path.file_name().expect("export filename")))
 }
 
 fn prepare_studio_output_dir(output_dir: &Path) -> Result<PathBuf, String> {
@@ -954,7 +937,7 @@ pub(crate) fn import_camera_pack(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::io_scheduler::Priority;
     use crate::models::{AssetKind, ColorLabel, ExifSummary, PickFlag};
@@ -979,6 +962,11 @@ mod tests {
             Rgb([(x / 26) as u8 + n, (y / 18) as u8 + n, ((x + y) / 42) as u8 + n])
         });
         fs::write(&jpg, encode_jpeg(&fixture.into(), 94).unwrap()).unwrap();
+        if let Some(dir) = std::env::var_os("KOMA_BENCH_FIXTURES") {
+            let dir=PathBuf::from(dir);
+            fs::create_dir_all(&dir).unwrap();
+            if !dir.join("source.jpg").exists(){fs::copy(&jpg,dir.join("source.jpg")).unwrap();}
+        }
         let asset = source_asset(Some(&jpg), None);
         let cache = ImageCache::new(
             Arc::new(crate::paths::AppPaths::from_root(root.path().join("data")).unwrap()),
@@ -1255,14 +1243,6 @@ mod tests {
         );
     }
 
-    fn png_bytes() -> Vec<u8> {
-        let mut png = Cursor::new(Vec::new());
-        DynamicImage::new_rgba8(36, 24)
-            .write_to(&mut png, ImageFormat::Png)
-            .unwrap();
-        png.into_inner()
-    }
-
     fn studio_camera_photo() -> RgbaImage {
         RgbaImage::from_fn(640, 440, |x, y| {
             let value = match (x, y) {
@@ -1385,7 +1365,7 @@ mod tests {
         tiff.into_inner()
     }
 
-    fn source_asset(jpg_path: Option<&Path>, raw_path: Option<&Path>) -> MediaAsset {
+    pub(crate) fn source_asset(jpg_path: Option<&Path>, raw_path: Option<&Path>) -> MediaAsset {
         let path = jpg_path.or(raw_path).unwrap();
         MediaAsset {
             id: "asset-1".into(),
@@ -1737,61 +1717,6 @@ mod tests {
         assert_eq!(db.list_studio_drafts().unwrap()[0].id, "51");
     }
 
-    fn upload(metadata: serde_json::Value, image: &[u8]) -> Vec<u8> {
-        let metadata = serde_json::to_vec(&metadata).unwrap();
-        let mut body = (metadata.len() as u32).to_le_bytes().to_vec();
-        body.extend_from_slice(&metadata);
-        body.extend_from_slice(image);
-        body
-    }
-
-    #[test]
-    fn export_binary_upload_validates_lengths_json_format_and_truncation() {
-        let metadata =
-            json!({ "assetId": "asset-1", "templateId": "mirror_top", "cameraId": "leica-q3" });
-        let jpg = jpeg_bytes(None);
-        let mut body = upload(metadata.clone(), &jpg);
-        let (payload, bytes) = unpack_studio_upload(&body).unwrap();
-        assert_eq!(bytes, jpg);
-        assert_eq!(payload.asset_id, "asset-1");
-        assert_eq!(payload.template_id, "mirror_top");
-        assert_eq!(payload.camera_id, "leica-q3");
-        assert!(!payload.include_source_metadata);
-        assert_eq!(payload.output_format, ExifFrameFormat::Jpg);
-        assert_eq!(payload.output_dir_override, None);
-        assert!(!payload.copy_to_clipboard);
-        body.pop();
-        assert!(unpack_studio_upload(&body).is_err());
-        assert!(unpack_studio_upload(&[0xff; 4]).is_err());
-        assert!(unpack_studio_upload(&[0; 3]).is_err());
-        assert!(unpack_studio_upload(&upload(json!({"assetId": "asset-1"}), &jpg)).is_err());
-
-        let png = png_bytes();
-        for format in ["png", "webp"] {
-            let mut metadata = metadata.clone();
-            metadata["outputFormat"] = json!(format);
-            metadata["outputDirOverride"] = json!("C:/exports");
-            metadata["copyToClipboard"] = json!(true);
-            let (payload, bytes) = unpack_studio_upload(&upload(metadata.clone(), &png)).unwrap();
-            assert_eq!(payload.output_format.extension(), format);
-            assert_eq!(payload.output_dir_override.as_deref(), Some("C:/exports"));
-            assert!(payload.copy_to_clipboard);
-            assert_eq!(bytes, png);
-            assert!(unpack_studio_upload(&upload(metadata.clone(), &jpg)).is_err());
-            assert!(unpack_studio_upload(&upload(metadata, &png[..png.len() - 8])).is_err());
-        }
-        let mut webp = Cursor::new(Vec::new());
-        DynamicImage::new_rgba8(36, 24)
-            .write_to(&mut webp, ImageFormat::WebP)
-            .unwrap();
-        let webp = webp.into_inner();
-        let mut metadata = metadata;
-        metadata["outputFormat"] = json!("webp");
-        let (_, bytes) = unpack_studio_upload(&upload(metadata.clone(), &webp)).unwrap();
-        assert_eq!(bytes, webp);
-        assert!(unpack_studio_upload(&upload(metadata, &webp[..webp.len() - 1])).is_err());
-    }
-
     #[test]
     fn export_rejects_sony_and_dcim_cards_before_making_directories() {
         let root = tempfile::tempdir().unwrap();
@@ -1803,9 +1728,7 @@ mod tests {
             let card = root.path().join(card_name);
             fs::create_dir_all(card.join(signature)).unwrap();
             for output in [&card, &card.join("another/folder")] {
-                let error =
-                    save_studio_export_to_disk(png_bytes(), ExifFrameFormat::Png, None, output, false)
-                        .unwrap_err();
+                let error = prepare_studio_output_dir(output).unwrap_err();
                 assert!(error.contains("相机存储卡"));
             }
             assert!(!card.join("another").exists());
@@ -1820,24 +1743,14 @@ mod tests {
         fs::write(&source, jpeg_bytes(Some(source_exif()))).unwrap();
         let asset = source_asset(Some(&source), None);
         let output = root.path().join("out/nested");
-        let first = save_studio_export_to_disk(
-            jpeg_bytes(None),
-            ExifFrameFormat::Jpg,
-            Some(&asset),
-            &output,
-            true,
-        )
-        .unwrap();
-        let next = save_studio_export_to_disk(
-            jpeg_bytes(None),
-            ExifFrameFormat::Jpg,
-            Some(&asset),
-            &output,
-            false,
-        )
-        .unwrap();
-        assert_ne!(first, next);
-        assert_eq!(fs::read(&next).unwrap(), jpeg_bytes(None));
+        let io = Request::new(crate::io_scheduler::Priority::Background,&||false);
+        let save=|format,metadata|{
+            output::Output{dir:&output,prefix:"Koma_Studio",format,quality:95,metadata}.save(RgbImage::new(36,24),&asset,&io,||Ok(())).unwrap().0
+        };
+        let first=save(ExifFrameFormat::Jpg,true);
+        let next=save(ExifFrameFormat::Jpg,false);
+        assert_ne!(first,next);
+        assert!(exif::Reader::new().read_from_container(&mut Cursor::new(fs::read(&next).unwrap())).is_err());
         assert!(next.file_name().unwrap().to_string_lossy().starts_with("Koma_Studio_Trip_042_"));
         assert_eq!(first.parent(), Some(output.as_path()));
         assert!(first
@@ -1852,18 +1765,8 @@ mod tests {
             exif_text(&exif, exif::Tag::Model).as_deref(),
             Some("DC-S5M2")
         );
-        let png = png_bytes();
-        let path =
-            save_studio_export_to_disk(png.clone(), ExifFrameFormat::Png, Some(&asset), &output, false)
-                .unwrap();
-        assert_eq!(fs::read(path).unwrap(), png);
-        let path =
-            save_studio_export_to_disk(png, ExifFrameFormat::Webp, Some(&asset), &output, false).unwrap();
-        assert_eq!(image::open(&path).unwrap().width(), 36);
-        let webp = fs::read(path).unwrap();
-        let native =
-            save_studio_export_to_disk(webp.clone(), ExifFrameFormat::Webp, Some(&asset), &output, false)
-                .unwrap();
-        assert_eq!(fs::read(native).unwrap(), webp);
+        for format in [ExifFrameFormat::Png,ExifFrameFormat::Webp]{
+            assert_eq!(image::image_dimensions(save(format,true)).unwrap(),(36,24));
+        }
     }
 }

@@ -4,9 +4,7 @@ use image::{DynamicImage, Rgb, RgbImage};
 use rayon::prelude::*;
 
 use crate::cache::{encode_jpeg, resize_max_edge};
-use crate::color_mgmt::{
-    convert_jpeg_image_to_srgb_if_needed, linear_to_srgb, srgb_to_linear,
-};
+use crate::color_mgmt::{decode_srgb,linear_to_srgb,srgb_to_linear};
 use crate::hif_video::decode_hif_to_jpeg;
 use crate::io_scheduler::Request;
 use crate::jpeg_meta::inject_source_metadata_with_options;
@@ -14,7 +12,7 @@ use crate::models::{AssetKind, EditRecipe, MediaAsset};
 use crate::raw_decode::{apply_orientation, decode_arw_full_resolution};
 
 /// Loads the highest-quality source DynamicImage for an asset (decoding ARW via `rawler` when RAW-only),
-/// applies the EditRecipe identically to the frontend WebGL2 shader, and encodes to JPEG.
+/// applies the same EditRecipe as the native previews, and encodes to JPEG.
 pub fn render_adjusted_jpeg(
     asset: &MediaAsset,
     recipe: Option<&EditRecipe>,
@@ -22,7 +20,7 @@ pub fn render_adjusted_jpeg(
     max_long_edge: Option<u32>,
     io: &Request<'_>,
 ) -> Result<Vec<u8>, String> {
-    let (base_img, converted_to_srgb) = load_source_for_export(asset, io)?;
+    let (base_img, full) = load_source_with_resolution(asset, io)?;
     let processed = match recipe {
         Some(r) if !r.is_identity() => apply_edit_recipe(base_img, r),
         _ => base_img,
@@ -33,43 +31,13 @@ pub fn render_adjusted_jpeg(
     };
     let encoded = encode_jpeg(&final_img, jpeg_quality)?;
     // Avoid stamping wide-gamut embedded ICC onto pixels already converted or developed to sRGB.
-    let preserve_source_icc = !converted_to_srgb;
+    let preserve_source_icc = asset.kind == AssetKind::RawOnly && !full;
     Ok(inject_source_metadata_with_options(
         asset,
         encoded,
         preserve_source_icc,
         io,
     ))
-}
-
-fn load_source_for_export(
-    asset: &MediaAsset,
-    io: &Request<'_>,
-) -> Result<(DynamicImage, bool), String> {
-    let orient = asset.exif.orientation;
-    match asset.kind {
-        AssetKind::PairedRawJpg | AssetKind::JpgOnly => {
-            let jp = asset
-                .jpg_path
-                .as_deref()
-                .ok_or_else(|| "Missing JPG path".to_string())?;
-            let bytes = io
-                .read(Path::new(jp))
-                .map_err(|e| format!("Failed to read JPG {jp}: {e}"))?;
-            let img = image::load_from_memory(&bytes)
-                .map_err(|e| format!("Failed to decode JPG {jp}: {e}"))?;
-            let upright = apply_orientation(img, orient);
-            Ok(convert_jpeg_image_to_srgb_if_needed(upright, &bytes))
-        }
-        AssetKind::RawOnly => {
-            let (img, is_true_full) = load_source_with_resolution(asset, io)?;
-            Ok((img, is_true_full))
-        }
-        _ => {
-            let (img, _) = load_source_with_resolution(asset, io)?;
-            Ok((img, false))
-        }
-    }
 }
 
 pub(crate) fn load_source_with_resolution(
@@ -86,9 +54,8 @@ pub(crate) fn load_source_with_resolution(
             let bytes = io
                 .read(Path::new(jp))
                 .map_err(|e| format!("Failed to read JPG {jp}: {e}"))?;
-            let img = image::load_from_memory(&bytes)
-                .map_err(|e| format!("Failed to decode JPG {jp}: {e}"))?;
-            Ok((apply_orientation(img, orient), true))
+            let (rgb, _) = decode_srgb(&bytes, orient)?;
+            Ok((DynamicImage::ImageRgb8(rgb), true))
         }
         AssetKind::PairedRawHif | AssetKind::HifOnly => {
             let hp = asset

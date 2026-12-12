@@ -1,29 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  Check,
-  Loader2,
-  RotateCcw,
-  Sparkles,
-  Upload,
-  Wand2,
-  X,
-} from "lucide-react";
+import { Check, Loader2, RotateCcw, Sparkles, Upload, Wand2, X } from "lucide-react";
 import * as api from "../lib/api";
-import { drawImageInPerspectiveQuad } from "../lib/drawCameraStudio";
-import { formatStudioExifParts } from "../lib/cameraStudioLayout";
-import type {
-  CameraModelSpec,
-  MediaAsset,
-  PreparedCameraPhotoMeta,
-  ScreenQuad,
-} from "../types/media";
+import type { CameraModelSpec, PreparedCameraPhotoMeta, ScreenQuad } from "../types/media";
 
 interface CameraPhotoCalibratorModalProps {
   open: boolean;
   /** When set, attaches/overrides a real photo onto this built-in or existing camera; when null, creates a brand new custom camera. */
   targetCamera: CameraModelSpec | null;
-  samplePhoto: HTMLImageElement | null;
-  sampleAsset: MediaAsset | null;
   onClose: () => void;
   onSaved: (updated: CameraModelSpec) => void;
   onNotify: (msg: string, tone?: "neutral" | "success" | "warn" | "error") => void;
@@ -38,21 +21,10 @@ const DEFAULT_QUAD: ScreenQuad = [
 
 const CORNER_LABELS = ["左上 TL", "右上 TR", "右下 BR", "左下 BL"] as const;
 
-function loadImg(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("预览图片解码失败"));
-    img.src = url;
-  });
-}
-
 export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProps> = ({
   open,
   targetCamera,
-  samplePhoto,
-  sampleAsset,
+
   onClose,
   onSaved,
   onNotify,
@@ -64,7 +36,8 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
   const [preparing, setPreparing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [preparedMeta, setPreparedMeta] = useState<PreparedCameraPhotoMeta | null>(null);
-  const [previewImg, setPreviewImg] = useState<HTMLImageElement | null>(null);
+  const [previewImg, setPreviewImg] = useState<string | null>(null);
+  const [valid, setValid] = useState(false);
   const [quad, setQuad] = useState<ScreenQuad>(DEFAULT_QUAD);
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
 
@@ -73,13 +46,14 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
   const [brand, setBrand] = useState("CUSTOM");
   const [aliases, setAliases] = useState("");
 
-  const previewUrlRef = useRef<string | null>(null);
+  const requestId = useRef(0);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setSourcePath("");
+    setValid(false);
+    setPreparing(false);
     setAutoRemoveBg(true);
     setPreparedMeta(null);
     setPreviewImg(null);
@@ -90,28 +64,35 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
     setDraggingCorner(null);
   }, [open, targetCamera?.id]);
 
-  useEffect(() => {
-    return () => {
-      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-    };
-  }, []);
+  useEffect(
+    () => () => {
+      if (previewImg) URL.revokeObjectURL(previewImg);
+    },
+    [previewImg],
+  );
+  useEffect(
+    () => () => {
+      requestId.current++;
+    },
+    [open],
+  );
 
   const runPrepare = async (path: string, removeBg: boolean) => {
     if (!path.trim()) return;
+    const id = ++requestId.current;
     setPreparing(true);
+    setValid(false);
+    setPreviewImg(null);
+    setPreparedMeta(null);
     try {
-      const { meta, image } = await api.studioPrepareCameraPhoto(path, removeBg);
-      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-      const url = URL.createObjectURL(image);
-      previewUrlRef.current = url;
-      const img = await loadImg(url);
+      const meta = await api.studioPrepareCameraPhoto(path, removeBg);
+      if (id !== requestId.current) return;
       setPreparedMeta(meta);
-      setPreviewImg(img);
       setQuad(meta.detectedScreenQuad);
     } catch (err) {
       onNotify(`自动抠图预处理失败: ${String(err)}`, "error");
     } finally {
-      setPreparing(false);
+      if (id === requestId.current) setPreparing(false);
     }
   };
 
@@ -137,67 +118,27 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
     }
   };
 
-  // Live perspective preview inside calibrator canvas
   useEffect(() => {
-    if (!open || !previewImg || !canvasRef.current) return;
-    const canvas = canvasRef.current;
-    const w = previewImg.naturalWidth || 800;
-    const h = previewImg.naturalHeight || 560;
-    const scale = Math.min(1, 720 / Math.max(w, h));
-    const cw = Math.max(120, Math.round(w * scale));
-    const ch = Math.max(90, Math.round(h * scale));
-    if (canvas.width !== cw || canvas.height !== ch) {
-      canvas.width = cw;
-      canvas.height = ch;
-    }
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, cw, ch);
-    ctx.drawImage(previewImg, 0, 0, cw, ch);
-
-    const quadPx: [
-      [number, number],
-      [number, number],
-      [number, number],
-      [number, number],
-    ] = [
-      [quad[0][0] * cw, quad[0][1] * ch],
-      [quad[1][0] * cw, quad[1][1] * ch],
-      [quad[2][0] * cw, quad[2][1] * ch],
-      [quad[3][0] * cw, quad[3][1] * ch],
-    ];
-
-    if (samplePhoto) {
-      drawImageInPerspectiveQuad(
-        ctx,
-        samplePhoto,
-        quadPx,
-        false,
-        false,
-        1,
-        0,
-        0,
-        true,
-        false,
-        formatStudioExifParts(sampleAsset),
-      );
-    }
-
-    // Crisp amber quad outline showing exact screen area
-    ctx.save();
-    ctx.strokeStyle = "#F59E0B";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
-    ctx.beginPath();
-    ctx.moveTo(quadPx[0][0], quadPx[0][1]);
-    ctx.lineTo(quadPx[1][0], quadPx[1][1]);
-    ctx.lineTo(quadPx[2][0], quadPx[2][1]);
-    ctx.lineTo(quadPx[3][0], quadPx[3][1]);
-    ctx.closePath();
-    ctx.stroke();
-    ctx.restore();
-  }, [open, previewImg, quad, samplePhoto, sampleAsset]);
+    if (!open || !preparedMeta) return;
+    let stale = false;
+    setValid(false);
+    const raf = requestAnimationFrame(() => {
+      void api
+        .studioCalibrate(quad)
+        .then((result) => {
+          if (stale) return;
+          setValid(result.valid);
+          setPreviewImg(URL.createObjectURL(result.image));
+        })
+        .catch((e) => {
+          if (!stale) onNotify(String(e), "error");
+        });
+    });
+    return () => {
+      stale = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [open, preparedMeta, quad]);
 
   // Global pointer drag handling for 4-corner handles
   useEffect(() => {
@@ -208,12 +149,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
       const nx = Math.max(0.01, Math.min(0.99, (e.clientX - box.left) / box.width));
       const ny = Math.max(0.01, Math.min(0.99, (e.clientY - box.top) / box.height));
       setQuad((prev) => {
-        const next: ScreenQuad = [
-          [...prev[0]],
-          [...prev[1]],
-          [...prev[2]],
-          [...prev[3]],
-        ];
+        const next: ScreenQuad = [[...prev[0]], [...prev[1]], [...prev[2]], [...prev[3]]];
         next[draggingCorner] = [nx, ny];
         return next;
       });
@@ -221,9 +157,11 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
     const onUp = () => setDraggingCorner(null);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
   }, [draggingCorner]);
 
@@ -332,7 +270,9 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
           </div>
 
           <p className="text-[11px] text-zinc-400 leading-relaxed">
-            直接从索尼、富士、松下、尼康、佳能、哈苏官网保存机背白底 JPG / PNG / WebP 即可，Koma 会自动去除白底并识别屏幕区域；你也可以直接拖动下方 4 个琥珀色角点精准贴合翻转屏或斜角屏。
+            直接从索尼、富士、松下、尼康、佳能、哈苏官网保存机背白底 JPG / PNG / WebP 即可，Koma
+            会自动去除白底并识别屏幕区域；你也可以直接拖动下方 4
+            个琥珀色角点精准贴合翻转屏或斜角屏。
           </p>
 
           {/* Interactive 4-Corner Visual Drag Calibrator */}
@@ -354,12 +294,18 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                     backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0px",
                   }}
                 >
-                  <canvas
-                    ref={canvasRef}
+                  <img
+                    alt="屏幕校准预览"
+                    src={previewImg}
+                    draggable={false}
                     className="block max-w-full max-h-[300px] w-auto h-auto rounded-lg"
                   />
 
-                  {/* Draggable 4-corner handles */}
+                  {!valid && (
+                    <p className="absolute top-1 left-2 text-rose-300 bg-black/80 text-xs">
+                      请按顺时针排列四角
+                    </p>
+                  )}
                   {quad.map(([nx, ny], idx) => (
                     <button
                       key={CORNER_LABELS[idx]}
@@ -401,13 +347,10 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                   <button
                     type="button"
                     onClick={() => {
-                      // Snap quad to axis-aligned rectangle from current TL & BR
-                      setQuad((prev) => [
-                        [prev[0][0], prev[0][1]],
-                        [prev[2][0], prev[0][1]],
-                        [prev[2][0], prev[2][1]],
-                        [prev[0][0], prev[2][1]],
-                      ]);
+                      void api
+                        .studioCalibrate(quad, true)
+                        .then((r) => setQuad(r.quad))
+                        .catch((e) => onNotify(String(e), "error"));
                     }}
                     className="px-2 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200"
                   >
@@ -480,7 +423,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
           </button>
           <button
             type="button"
-            disabled={saving || preparing || !previewImg}
+            disabled={saving || preparing || !previewImg || !valid}
             onClick={() => void handleSave()}
             className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#111216] font-semibold text-xs disabled:opacity-50"
           >

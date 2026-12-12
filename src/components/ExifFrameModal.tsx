@@ -15,12 +15,8 @@ import {
 } from "lucide-react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
-import {
-  layoutCreativeFrame,
-  type FramePadding,
-  type FrameStyle,
-} from "../lib/creativeFrame";
-import { drawExifFrameCanvas } from "../lib/drawExifFrame";
+import { type FramePadding, type FrameStyle } from "../lib/creativeFrame";
+import { invoke } from "@tauri-apps/api/core";
 import { usePhotoStore } from "../store/usePhotoStore";
 import { EditableNumber } from "./EditableNumber";
 import {
@@ -47,16 +43,14 @@ function formatLabel(fmt: ExifFrameFormat): string {
   return fmt === "png" ? "PNG" : fmt === "webp" ? "WebP" : "JPG";
 }
 
-function loadHtmlImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("加载照片预览失败"));
-    img.src = src;
-  });
+interface Preview {
+  url: string;
+  id: string;
+  full: boolean;
+  warning: string | null;
+  textOverflow: boolean;
+  info: { totalW: number; totalH: number };
 }
-
 export const ExifFrameModal: React.FC = () => {
   const store = usePhotoStore();
 
@@ -79,16 +73,15 @@ export const ExifFrameModal: React.FC = () => {
   const [customEdgeMode, setCustomEdgeMode] = useState(false);
   const [customEdgeValue, setCustomEdgeValue] = useState(3200);
 
-  const [sourceImg, setSourceImg] = useState<HTMLImageElement | null>(null);
-  const [sourceSize, setSourceSize] = useState<[number, number, boolean] | null>(null);
+  const [preview, setPreview] = useState<Preview>();
+  const [includeSourceMetadata, setIncludeSourceMetadata] = useState(false);
   const [loadingSource, setLoadingSource] = useState(false);
   const [sourceError, setSourceError] = useState<string | null>(null);
-  const [frameInfo, setFrameInfo] = useState({ width: 0, height: 0, textOverflow: false });
+
   const [showOriginal, setShowOriginal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState<ExifFrameSaveResult | null>(null);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
   const captionDragRef = useRef<{ y: number; offset: number } | null>(null);
   const saveAbortRef = useRef<AbortController | null>(null);
@@ -101,13 +94,13 @@ export const ExifFrameModal: React.FC = () => {
 
   const orderedAssets = useMemo(
     () =>
-      store.frameAssetIds
-        .map((id) => assetMap.get(id))
-        .filter((a): a is MediaAsset => Boolean(a)),
+      store.frameAssetIds.map((id) => assetMap.get(id)).filter((a): a is MediaAsset => Boolean(a)),
     [store.frameAssetIds, assetMap],
   );
 
-  const currentAsset = activeId ? (assetMap.get(activeId) ?? orderedAssets[0] ?? null) : (orderedAssets[0] ?? null);
+  const currentAsset = activeId
+    ? (assetMap.get(activeId) ?? orderedAssets[0] ?? null)
+    : (orderedAssets[0] ?? null);
 
   // Reset modal defaults whenever opened
   useEffect(() => {
@@ -116,6 +109,7 @@ export const ExifFrameModal: React.FC = () => {
     setLastSaved(null);
     setSourceError(null);
     setShowOriginal(false);
+    setIncludeSourceMetadata(false);
     const fmt = store.settings.frameDefaultFormat;
     setOutputFormat(fmt === "png" || fmt === "webp" ? fmt : "jpg");
     setJpegQuality(store.settings.frameDefaultQuality ?? 94);
@@ -135,44 +129,21 @@ export const ExifFrameModal: React.FC = () => {
     };
   }, [store.frameModalOpen, store.frameAssetIds]);
 
-  // Load edited preview image + true full dimensions whenever currentAsset changes
   useEffect(() => {
-    if (!store.frameModalOpen || !currentAsset) return;
-    let alive = true;
-    setLoadingSource(true);
-    setSourceError(null);
-    setSourceImg(null);
-    setSourceSize(null);
     setLastSaved(null);
-
-    void api
-      .prepareExifFrameSource(currentAsset.id, false)
-      .then(async ({ size, image }) => {
-        if (!alive) return;
-        const url = URL.createObjectURL(image);
-        try {
-          const loaded = await loadHtmlImage(url);
-          if (!alive) return;
-          setSourceImg(loaded);
-          setSourceSize(size);
-        } finally {
-          URL.revokeObjectURL(url);
-        }
-      })
-      .catch((err) => {
-        if (alive) setSourceError(String(err));
-      })
-      .finally(() => {
-        if (alive) setLoadingSource(false);
-      });
-
+  }, [currentAsset?.id]);
+  useEffect(() => {
+    if (!store.frameModalOpen) {
+      setPreview(undefined);
+      return;
+    }
     return () => {
-      alive = false;
+      void invoke("close_native_frame").catch(() => {});
     };
-  }, [store.frameModalOpen, currentAsset?.id, currentAsset?.editRecipe]);
-
+  }, [store.frameModalOpen]);
   const frameOptions = useMemo(
     () => ({
+      maxLongEdge,
       style: frameStyle,
       padding: framePadding,
       showCamera,
@@ -185,6 +156,7 @@ export const ExifFrameModal: React.FC = () => {
       captionOffset,
     }),
     [
+      maxLongEdge,
       frameStyle,
       framePadding,
       showCamera,
@@ -198,50 +170,50 @@ export const ExifFrameModal: React.FC = () => {
     ],
   );
 
-  const frameOutput = sourceSize
-    ? layoutCreativeFrame(
-        sourceSize[0],
-        sourceSize[1],
-        frameStyle,
-        framePadding,
-        maxLongEdge ?? Infinity,
-        frameInset,
-      )
-    : null;
-
-  // Render live 60fps canvas preview
+  const frame = preview?.id === currentAsset?.id ? preview : undefined;
+  const sourceImg = frame?.url;
+  const frameOutput = frame?.info;
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview.url);
+    },
+    [preview],
+  );
   useEffect(() => {
-    if (!store.frameModalOpen || !currentAsset || !sourceImg) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const raf = requestAnimationFrame(() => {
-      if (showOriginal) {
-        const ratio = Math.min(
-          1,
-          1400 / Math.max(sourceImg.naturalWidth, sourceImg.naturalHeight),
-        );
-        canvas.width = Math.max(1, Math.round(sourceImg.naturalWidth * ratio));
-        canvas.height = Math.max(1, Math.round(sourceImg.naturalHeight * ratio));
-        const ctx = canvas.getContext("2d");
-        ctx?.drawImage(sourceImg, 0, 0, canvas.width, canvas.height);
-        return;
-      }
-      const info = drawExifFrameCanvas(canvas, sourceImg, currentAsset, {
-        ...frameOptions,
-        maxLongEdge: maxLongEdge ?? Infinity,
-        referenceSize: sourceSize ? [sourceSize[0], sourceSize[1]] : undefined,
-        previewLongEdge: 1400,
-      });
-      if (info) setFrameInfo(info);
-    });
-    return () => cancelAnimationFrame(raf);
+    if (!store.frameModalOpen || !currentAsset) return;
+    let stale = false;
+    setLoadingSource(true);
+    setSourceError(null);
+    const id = currentAsset.id;
+    const raf = requestAnimationFrame(
+      () =>
+        void invoke<ArrayBuffer>("native_frame_preview", {
+          assetId: id,
+          options: frameOptions,
+          original: showOriginal,
+        })
+          .then((bytes) => {
+            if (stale) return;
+            const { metadata, payload } = api.splitBinaryResponse<Preview>(bytes);
+            const url = URL.createObjectURL(new Blob([payload], { type: "image/jpeg" }));
+            setPreview({ ...metadata, url, id });
+          })
+          .catch((e) => {
+            if (!stale) setSourceError(String(e));
+          })
+          .finally(() => {
+            if (!stale) setLoadingSource(false);
+          }),
+    );
+    return () => {
+      stale = true;
+      cancelAnimationFrame(raf);
+    };
   }, [
     store.frameModalOpen,
-    currentAsset,
-    sourceImg,
-    sourceSize,
+    currentAsset?.id,
+    currentAsset?.editRecipe,
     frameOptions,
-    maxLongEdge,
     showOriginal,
   ]);
 
@@ -272,74 +244,49 @@ export const ExifFrameModal: React.FC = () => {
     const fmtLabel = formatLabel(outputFormat);
 
     try {
-      const source = await api.prepareExifFrameSource(currentAsset.id, true);
+      if (!frame) return;
+      if (
+        !frame.full &&
+        !(await ask("只能读取 RAW 内嵌预览，仍要生成相框吗？", {
+          title: "素材分辨率下降",
+          kind: "warning",
+        }))
+      )
+        return;
+      if (
+        frame.textOverflow &&
+        !(await ask("部分文字将缩小以适应相框，仍要生成吗？", {
+          title: "相框文字空间不足",
+          kind: "warning",
+        }))
+      )
+        return;
       controller.signal.throwIfAborted();
-      const isFull = source.size[2];
-      const url = URL.createObjectURL(source.image);
-      const off = document.createElement("canvas");
-      try {
-        const image = await loadHtmlImage(url);
-        controller.signal.throwIfAborted();
-        if (
-          !isFull &&
-          !(await ask(
-            `${currentAsset.stem} 只能读取嵌入预览，调色后尺寸为 ${image.naturalWidth} × ${image.naturalHeight}。仍要生成相框吗？`,
-            { title: "素材分辨率下降", kind: "warning" },
-          ))
-        ) {
-          return;
-        }
-        controller.signal.throwIfAborted();
-
-        const info = drawExifFrameCanvas(off, image, currentAsset, {
-          ...frameOptions,
-          maxLongEdge: maxLongEdge ?? Infinity,
-        });
-        if (
-          info?.textOverflow &&
-          !(await ask(
-            `输出画布为 ${info.width} × ${info.height}，部分文字将缩窄以适应可用宽度。仍要生成？`,
-            { title: "相框文字空间不足", kind: "warning" },
-          ))
-        ) {
-          return;
-        }
-        controller.signal.throwIfAborted();
-
-        const mime = outputFormat === "jpg" ? "image/jpeg" : "image/png";
-        const blob = await new Promise<Blob>((resolve, reject) => {
-          off.toBlob(
-            (result) =>
-              result ? resolve(result) : reject(new Error(`无法编码相框 ${fmtLabel}`)),
-            mime,
-            outputFormat === "jpg" ? jpegQuality / 100 : undefined,
-          );
-        });
-        const res = await api.saveExifFrame(
-          {
-            assetId: currentAsset.id,
-            outputFormat,
-            outputDirOverride: outputDirOverride.trim() || null,
-            copyToClipboard,
-          },
-          blob,
-          controller.signal,
+      const res = await invoke<ExifFrameSaveResult>("native_frame_save", {
+        assetId: currentAsset.id,
+        options: frameOptions,
+        save: {
+          outputFormat,
+          quality: jpegQuality,
+          includeSourceMetadata,
+          copyToClipboard,
+          outputDirOverride,
+        },
+      });
+      if (!controller.signal.aborted) {
+        setLastSaved(res);
+        store.pushToast(
+          res.clipboardError
+            ? "相框已保存，复制到剪贴板失败，可在右侧重试"
+            : "已保存 " +
+                fmtLabel +
+                " 相框" +
+                (res.copiedToClipboard ? "并复制" : "") +
+                "（" +
+                res.elapsedMs +
+                " ms）",
+          res.clipboardError ? "warn" : "success",
         );
-        if (!controller.signal.aborted) {
-          setLastSaved(res);
-          store.pushToast(
-            res.clipboardError
-              ? "相框已保存，复制到剪贴板失败，可在右侧重试"
-              : res.copiedToClipboard
-                ? `已保存 ${fmtLabel} 相框并复制，可直接 Ctrl+V 发微信（${res.elapsedMs}ms）`
-                : `已保存 ${fmtLabel} 相框到本地（${res.elapsedMs}ms）`,
-            res.clipboardError ? "warn" : "success",
-          );
-        }
-      } finally {
-        URL.revokeObjectURL(url);
-        off.width = 1;
-        off.height = 1;
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -413,8 +360,10 @@ export const ExifFrameModal: React.FC = () => {
                   <span className="text-xs">正在加载照片与无损调色预览…</span>
                 </div>
               ) : (
-                <canvas
-                  ref={canvasRef}
+                <img
+                  alt="相框预览"
+                  src={sourceImg}
+                  draggable={false}
                   onPointerDown={(e) => {
                     if (e.button !== 0) return;
                     captionDragRef.current = { y: e.clientY, offset: captionOffset };
@@ -446,7 +395,7 @@ export const ExifFrameModal: React.FC = () => {
                   {frameOutput && (
                     <span className="px-2.5 py-1 rounded-full bg-black/65 border border-white/[0.1] text-[10.5px] text-zinc-200 font-mono backdrop-blur-md">
                       {frameOutput.totalW} × {frameOutput.totalH} px
-                      {sourceSize && !sourceSize[2] ? " · 嵌入预览" : ""}
+                      {frame && !frame.full ? " · 嵌入预览" : ""}
                     </span>
                   )}
                   {showOriginal && (
@@ -609,10 +558,11 @@ export const ExifFrameModal: React.FC = () => {
                     onChange={(e) => setFrameInset(Number(e.target.value))}
                     className="pro-slider w-full"
                   />
-
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-zinc-400">文字大小</span>
-                    <span className="text-zinc-300 font-mono">{Math.round(captionScale * 100)}%</span>
+                    <span className="text-zinc-300 font-mono">
+                      {Math.round(captionScale * 100)}%
+                    </span>
                   </div>
                   <input
                     type="range"
@@ -623,7 +573,6 @@ export const ExifFrameModal: React.FC = () => {
                     onChange={(e) => setCaptionScale(Number(e.target.value))}
                     className="pro-slider w-full"
                   />
-
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-zinc-400">署名垂直位置</span>
                     <button
@@ -648,7 +597,8 @@ export const ExifFrameModal: React.FC = () => {
                     onChange={(e) => setCaptionOffset(Number(e.target.value))}
                     className="pro-slider w-full"
                   />
-                  {frameInfo.textOverflow && (
+                  {frame?.warning}{" "}
+                  {frame?.textOverflow && (
                     <p className="text-[10.5px] text-amber-300">
                       文字超出当前版面，可调小字号或调整署名位置。
                     </p>
@@ -836,9 +786,7 @@ export const ExifFrameModal: React.FC = () => {
                 <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 p-3 space-y-2">
                   <div className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5" />
-                    {lastSaved.copiedToClipboard
-                      ? "已保存并复制到剪贴板"
-                      : "相框图片已保存到本地"}
+                    {lastSaved.copiedToClipboard ? "已保存并复制到剪贴板" : "相框图片已保存到本地"}
                   </div>
                   <div
                     className="text-[10px] text-zinc-400 truncate font-mono"
@@ -872,6 +820,16 @@ export const ExifFrameModal: React.FC = () => {
 
             {/* Footer */}
             <div className="p-3.5 bg-[#12141c] border-t border-white/[0.07] space-y-2.5">
+              {outputFormat === "jpg" && (
+                <label className="flex gap-2 items-center text-xs text-zinc-300 mb-2">
+                  <input
+                    type="checkbox"
+                    checked={includeSourceMetadata}
+                    onChange={(e) => setIncludeSourceMetadata(e.target.checked)}
+                  />
+                  复制原始元数据（可能包含 GPS）
+                </label>
+              )}
               <button
                 type="button"
                 onClick={() => void pickOutputDir()}
@@ -890,7 +848,14 @@ export const ExifFrameModal: React.FC = () => {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={!currentAsset || !sourceImg || saving}
+                  disabled={
+                    !currentAsset ||
+                    !sourceImg ||
+                    saving ||
+                    loadingSource ||
+                    !!sourceError ||
+                    showOriginal
+                  }
                   onClick={() => void handleSave(false)}
                   className="py-2 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] disabled:opacity-40 text-zinc-100 font-medium text-xs flex items-center justify-center gap-1.5 transition"
                 >
@@ -903,7 +868,14 @@ export const ExifFrameModal: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  disabled={!currentAsset || !sourceImg || saving}
+                  disabled={
+                    !currentAsset ||
+                    !sourceImg ||
+                    saving ||
+                    loadingSource ||
+                    !!sourceError ||
+                    showOriginal
+                  }
                   onClick={() => void handleSave(true)}
                   className="py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[var(--pv-accent-fg)] font-semibold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-amber-500/20 transition"
                 >

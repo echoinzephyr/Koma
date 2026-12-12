@@ -8,18 +8,18 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::cache::ImageTier;
 use crate::camera_studio::{
-    self, AttachCameraPhotoInput, CameraMatchResult, CameraModelSpec, CameraPackImportResult,
+    self, AttachCameraPhotoInput, CameraModelSpec, CameraPackImportResult,
     CustomCameraInput, StudioDraft,
 };
 use crate::db::{AssetChange, Database};
 use crate::drives::list_drives;
-use crate::exif_frame::{load_edited_source, save_exif_frame_to_disk, unpack_frame_upload};
+
 use crate::exporter::run_batch_export;
 use crate::hif_video::{probe_ffmpeg_status, set_custom_ffmpeg_path};
 use crate::io_scheduler::{scheduler, Priority, Request};
 use crate::models::{
     AppSettings, AssetHashResult, CacheStats, ColorLabel, DetectedEditor, EditRecipe,
-    EjectDriveResult, ExifFrameFormat, ExifFrameSaveResult, ExportConfig, ExportSummary,
+    EjectDriveResult, ExifFrameSaveResult, ExportConfig, ExportSummary,
     FfmpegStatus, FileHashEntry, McpStatusInfo, MediaAsset, PickFlag, ScanResult, StartupTarget,
     StorageVolumeProfile,
 };
@@ -1373,91 +1373,7 @@ pub fn get_frame_output_dir(state: State<'_, AppState>) -> Result<String, String
     Ok(dir.to_string_lossy().to_string())
 }
 
-#[tauri::command]
-pub async fn prepare_exif_frame_source(
-    asset_id: String,
-    full_size: bool,
-    state: State<'_, AppState>,
-) -> Result<tauri::ipc::Response, String> {
-    let asset = state
-        .registry
-        .get_asset(&asset_id)
-        .ok_or_else(|| "找不到该照片资源".to_string())?;
-    if matches!(asset.kind, crate::models::AssetKind::Video) {
-        return Err("视频素材不支持 EXIF 参数相框".into());
-    }
-    let registry = Arc::clone(&state.registry);
-    let epoch = registry.epoch();
-    tokio::task::spawn_blocking(move || {
-        let cancelled = || registry.epoch() != epoch;
-        let io = Request::new(Priority::Interactive, &cancelled);
-        let (image, full) = load_edited_source(&asset, &registry.cache, None, &io)?;
-        io.check().map_err(|e| e.to_string())?;
-        let metadata = serde_json::to_vec(&(image.width(), image.height(), full))
-            .map_err(|e| e.to_string())?;
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(&(metadata.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(&metadata);
-        if full_size {
-            let mut png = std::io::Cursor::new(Vec::new());
-            image
-                .write_to(&mut png, image::ImageFormat::Png)
-                .map_err(|e| e.to_string())?;
-            bytes.extend_from_slice(png.get_ref());
-        } else {
-            let thumbnail = crate::cache::resize_max_edge(&image, 1600);
-            bytes.extend_from_slice(&crate::cache::encode_jpeg(&thumbnail, 95)?);
-        }
-        io.check().map_err(|e| e.to_string())?;
-        Ok(tauri::ipc::Response::new(bytes))
-    })
-    .await
-    .map_err(|e| format!("读取相框源图失败: {e}"))?
-}
-
-#[tauri::command]
-pub async fn save_exif_frame(
-    body: tauri::ipc::Request<'_>,
-    state: State<'_, AppState>,
-) -> Result<ExifFrameSaveResult, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = body.body() else {
-        return Err("相框需要二进制图像数据".into());
-    };
-    let (payload, image_bytes) = unpack_frame_upload(bytes)?;
-    let asset = state.registry.get_asset(&payload.asset_id);
-    let settings = state.db.get_settings()?;
-    let paths = Arc::clone(&state.paths);
-
-    tokio::task::spawn_blocking(move || {
-        let start = std::time::Instant::now();
-        let output_dir =
-            paths.resolve_frame_output_dir(&settings, payload.output_dir_override.as_deref())?;
-        commit_exif_frame(
-            image_bytes,
-            payload.output_format,
-            asset.as_ref(),
-            &output_dir,
-            |path| copy_frame_path(path, payload.copy_to_clipboard),
-            start,
-        )
-    })
-    .await
-    .map_err(|e| format!("保存 EXIF 相框失败: {e}"))?
-}
-
-fn commit_exif_frame(
-    image_bytes: Vec<u8>,
-    format: ExifFrameFormat,
-    asset: Option<&MediaAsset>,
-    output_dir: &Path,
-    copy: impl FnOnce(&Path) -> Result<bool, String>,
-    start: std::time::Instant,
-) -> Result<ExifFrameSaveResult, String> {
-    let path = save_exif_frame_to_disk(image_bytes, format, asset, output_dir)?;
-    Ok(finish_frame_save(&path, output_dir, copy, start))
-}
-
-fn finish_frame_save(
+pub(crate) fn finish_frame_save(
     path: &Path,
     output_dir: &Path,
     copy: impl FnOnce(&Path) -> Result<bool, String>,
@@ -1476,37 +1392,11 @@ fn finish_frame_save(
     }
 }
 
-fn copy_frame_path(path: &Path, requested: bool) -> Result<bool, String> {
+pub(crate) fn copy_frame_path(path: &Path, requested: bool) -> Result<bool, String> {
     if requested {
         copy_files_to_clipboard(&[path.to_path_buf()])?;
     }
     Ok(requested)
-}
-
-#[tauri::command]
-pub fn studio_list_camera_models(state: State<'_, AppState>) -> Result<Vec<CameraModelSpec>, String> {
-    camera_studio::list_camera_models(&state.db)
-}
-
-#[tauri::command]
-pub async fn studio_prepare_camera_photo(
-    source_path: String,
-    auto_remove_bg: Option<bool>,
-) -> Result<tauri::ipc::Response, String> {
-    tokio::task::spawn_blocking(move || {
-        let (png, meta) = camera_studio::process_camera_photo(
-            Path::new(&source_path),
-            auto_remove_bg.unwrap_or(true),
-        )?;
-        let metadata = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
-        let mut bytes = Vec::with_capacity(4 + metadata.len() + png.len());
-        bytes.extend_from_slice(&(metadata.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(&metadata);
-        bytes.extend_from_slice(&png);
-        Ok(tauri::ipc::Response::new(bytes))
-    })
-    .await
-    .map_err(|e| format!("准备相机图片失败: {e}"))?
 }
 
 #[tauri::command]
@@ -1558,27 +1448,6 @@ pub async fn studio_import_camera_pack(
 }
 
 #[tauri::command]
-pub async fn studio_match_camera(
-    asset_id: String,
-    state: State<'_, AppState>,
-) -> Result<CameraMatchResult, String> {
-    let asset = state
-        .registry
-        .get_asset(&asset_id)
-        .ok_or("找不到该照片资源")?;
-    let models = camera_studio::list_camera_models(&state.db)?;
-    let registry = Arc::clone(&state.registry);
-    let epoch = registry.epoch();
-    tokio::task::spawn_blocking(move || {
-        let cancelled = || registry.epoch() != epoch;
-        let io = Request::new(Priority::Interactive, &cancelled);
-        camera_studio::match_camera_for_asset(&asset, &registry.cache, &models, &io)
-    })
-    .await
-    .map_err(|e| format!("匹配相机失败: {e}"))
-}
-
-#[tauri::command]
 pub async fn studio_import_custom_camera(
     input: CustomCameraInput,
     state: State<'_, AppState>,
@@ -1601,74 +1470,13 @@ pub fn studio_delete_custom_camera(
 }
 
 #[tauri::command]
-pub async fn studio_read_custom_camera_image(
-    camera_id: String,
-    state: State<'_, AppState>,
-) -> Result<tauri::ipc::Response, String> {
-    let paths = Arc::clone(&state.paths);
-    let db = Arc::clone(&state.db);
-    let bytes = tokio::task::spawn_blocking(move || {
-        camera_studio::read_custom_camera_image(&paths.data_root, &db, &camera_id)
-    })
-    .await
-    .map_err(|e| format!("读取自定义相机图片失败: {e}"))??;
-    Ok(tauri::ipc::Response::new(bytes))
-}
-
-#[tauri::command]
 pub fn studio_list_drafts(state: State<'_, AppState>) -> Result<Vec<StudioDraft>, String> {
     state.db.list_studio_drafts()
 }
 
 #[tauri::command]
-pub fn studio_save_draft(
-    draft: StudioDraft,
-    state: State<'_, AppState>,
-) -> Result<StudioDraft, String> {
-    state.db.save_studio_draft(&draft)
-}
-
-#[tauri::command]
 pub fn studio_delete_draft(draft_id: String, state: State<'_, AppState>) -> Result<(), String> {
     state.db.delete_studio_draft(&draft_id)
-}
-
-#[tauri::command]
-pub async fn studio_save_export(
-    request: tauri::ipc::Request<'_>,
-    state: State<'_, AppState>,
-) -> Result<ExifFrameSaveResult, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("创意工作室需要二进制图像数据".into());
-    };
-    let (payload, image_bytes) = camera_studio::unpack_studio_upload(bytes)?;
-    let asset = state
-        .registry
-        .get_asset(&payload.asset_id)
-        .ok_or("找不到该照片资源")?;
-    let settings = state.db.get_settings()?;
-    let output_dir = state
-        .paths
-        .frame_output_dir(&settings, payload.output_dir_override.as_deref());
-
-    tokio::task::spawn_blocking(move || {
-        let start = std::time::Instant::now();
-        let path = camera_studio::save_studio_export_to_disk(
-            image_bytes,
-            payload.output_format,
-            Some(&asset),
-            &output_dir,
-            payload.include_source_metadata,
-        )?;
-        Ok(finish_frame_save(
-            &path,
-            &output_dir,
-            |path| copy_frame_path(path, payload.copy_to_clipboard),
-            start,
-        ))
-    })
-    .await
-    .map_err(|e| format!("保存创意工作室图片失败: {e}"))?
 }
 
 #[tauri::command]
@@ -1688,15 +1496,8 @@ mod command_tests {
     fn clipboard_failure_preserves_saved_exif_frame() {
         let root = tempfile::tempdir().unwrap();
         let jpeg = crate::cache::encode_jpeg(&image::DynamicImage::new_rgb8(16, 12), 94).unwrap();
-        let result = commit_exif_frame(
-            jpeg,
-            ExifFrameFormat::Jpg,
-            None,
-            root.path(),
-            |_| Err("clipboard busy".into()),
-            std::time::Instant::now(),
-        )
-        .unwrap();
+        let path = crate::exif_frame::save_exif_frame_to_disk(jpeg,crate::models::ExifFrameFormat::Jpg,None,root.path()).unwrap();
+        let result = finish_frame_save(&path,root.path(),|_| Err("clipboard busy".into()),std::time::Instant::now());
         assert_eq!(result.clipboard_error.as_deref(), Some("clipboard busy"));
         assert!(!result.copied_to_clipboard);
         assert!(Path::new(&result.output_path).is_file());

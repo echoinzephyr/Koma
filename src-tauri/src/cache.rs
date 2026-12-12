@@ -17,7 +17,7 @@ use crate::hif_video::{decode_hif_to_jpeg, extract_video_thumbnail_jpeg};
 use crate::io_scheduler::{is_mechanical, scheduler, Priority, PrioritySignal, Request};
 use crate::models::{AssetKind, MediaAsset};
 use crate::paths::AppPaths;
-use crate::raw_decode::{apply_orientation, decode_arw_full_resolution};
+use crate::raw_decode::decode_arw_full_resolution;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ImageTier {
@@ -241,9 +241,9 @@ impl ImageCache {
             ImageTier::Full => self.paths.full_dir(),
         };
         let suffix = match tier {
-            ImageTier::Thumb => ".jpg",
-            ImageTier::Preview => ".preview-v3.jpg",
-            ImageTier::Full => ".full-v2.jpg",
+            ImageTier::Thumb => ".thumb-v2.jpg",
+            ImageTier::Preview => ".preview-v4.jpg",
+            ImageTier::Full => ".full-v3.jpg",
         };
         dir.join(format!("{fingerprint}{suffix}"))
     }
@@ -541,8 +541,8 @@ fn render_source(
     edge: Option<u32>,
     quality: u8,
 ) -> Result<Arc<Vec<u8>>, String> {
-    let image = image::load_from_memory(&source.bytes).map_err(|e| e.to_string())?;
-    let image = apply_orientation(image, orient);
+    let (pixels, _) = crate::color_mgmt::decode_srgb(&source.bytes, orient)?;
+    let image = DynamicImage::ImageRgb8(pixels);
     let resized = edge.map(|edge| resize_max_edge(&image, edge));
     encode_jpeg(resized.as_ref().unwrap_or(&image), quality).map(Arc::new)
 }

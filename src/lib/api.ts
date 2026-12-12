@@ -5,13 +5,10 @@ import type {
   AppSettings,
   AssetHashResult,
   AttachCameraPhotoInput,
-  CameraMatchResult,
   CameraModelSpec,
   CameraPackImportResult,
   ColorLabel,
   CustomCameraInput,
-  ExifFrameFormat,
-  ExifFrameSaveResult,
   ExifSummary,
   MediaAsset,
   CacheCategory,
@@ -314,7 +311,7 @@ export function getFrameOutputDir(): Promise<string> {
   return invoke<string>("get_frame_output_dir");
 }
 
-function splitBinaryResponse<T>(result: ArrayBuffer | number[]) {
+export function splitBinaryResponse<T>(result: ArrayBuffer | number[]) {
   const bytes = result instanceof ArrayBuffer ? new Uint8Array(result) : Uint8Array.from(result);
   const ends = 4 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
   if (ends >= bytes.length) throw new Error("图像响应数据不完整");
@@ -322,48 +319,8 @@ function splitBinaryResponse<T>(result: ArrayBuffer | number[]) {
   return { metadata, payload: bytes.slice(ends) };
 }
 
-export async function prepareExifFrameSource(assetId: string, fullSize = false) {
-  const result = await invoke<ArrayBuffer | number[]>("prepare_exif_frame_source", {
-    assetId,
-    fullSize,
-  });
-  const { metadata, payload } = splitBinaryResponse<[number, number, boolean]>(result);
-  return {
-    size: metadata,
-    image: new Blob([payload], { type: fullSize ? "image/png" : "image/jpeg" }),
-  };
-}
-
-export async function saveExifFrame(
-  payload: {
-    assetId: string;
-    outputFormat: ExifFrameFormat;
-    outputDirOverride?: string | null;
-    copyToClipboard: boolean;
-  },
-  imageBlob: Blob,
-  signal?: AbortSignal,
-): Promise<ExifFrameSaveResult> {
-  const metadata = new TextEncoder().encode(JSON.stringify(payload));
-  const header = new Uint8Array(4);
-  new DataView(header.buffer).setUint32(0, metadata.byteLength, true);
-  const body = await new Blob([header, metadata, imageBlob]).arrayBuffer();
-  signal?.throwIfAborted();
-  return invoke<ExifFrameSaveResult>("save_exif_frame", body);
-}
-
 export async function copyFilePathToClipboard(path: string): Promise<void> {
   return invoke("copy_file_path_to_clipboard", { path });
-}
-
-export async function studioListCameraModels(): Promise<CameraModelSpec[]> {
-  return invoke<CameraModelSpec[]>("studio_list_camera_models");
-}
-
-export async function studioMatchCamera(
-  assetId: string,
-): Promise<CameraMatchResult> {
-  return invoke<CameraMatchResult>("studio_match_camera", { assetId });
 }
 
 export async function studioImportCustomCamera(
@@ -378,53 +335,12 @@ export async function studioDeleteCustomCamera(
   return invoke("studio_delete_custom_camera", { cameraId });
 }
 
-export async function studioReadCustomCameraImage(
-  cameraId: string,
-): Promise<Blob> {
-  const result = await invoke<ArrayBuffer | number[]>(
-    "studio_read_custom_camera_image",
-    { cameraId },
-  );
-  const bytes =
-    result instanceof ArrayBuffer
-      ? new Uint8Array(result)
-      : Uint8Array.from(result);
-  return new Blob([bytes], { type: "image/png" });
-}
-
 export async function studioListDrafts(): Promise<StudioDraft[]> {
   return invoke<StudioDraft[]>("studio_list_drafts");
 }
 
-export async function studioSaveDraft(
-  draft: StudioDraft,
-): Promise<StudioDraft> {
-  return invoke<StudioDraft>("studio_save_draft", { draft });
-}
-
 export async function studioDeleteDraft(draftId: string): Promise<void> {
   return invoke("studio_delete_draft", { draftId });
-}
-
-export async function studioSaveExport(
-  payload: {
-    includeSourceMetadata: boolean;
-    assetId: string;
-    templateId: string;
-    cameraId: string;
-    outputFormat: ExifFrameFormat;
-    outputDirOverride?: string | null;
-    copyToClipboard: boolean;
-  },
-  imageBlob: Blob,
-  signal?: AbortSignal,
-): Promise<ExifFrameSaveResult> {
-  const metadata = new TextEncoder().encode(JSON.stringify(payload));
-  const header = new Uint8Array(4);
-  new DataView(header.buffer).setUint32(0, metadata.byteLength, true);
-  const body = await new Blob([header, metadata, imageBlob]).arrayBuffer();
-  signal?.throwIfAborted();
-  return invoke<ExifFrameSaveResult>("studio_save_export", body);
 }
 
 export async function pickCustomCameraPngDialog(): Promise<string | null> {
@@ -442,23 +358,20 @@ export async function pickCustomCameraPngDialog(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
-export async function studioPrepareCameraPhoto(
-  sourcePath: string,
-  autoRemoveBg = true,
-): Promise<{ meta: PreparedCameraPhotoMeta; image: Blob }> {
-  const result = await invoke<ArrayBuffer | number[]>(
-    "studio_prepare_camera_photo",
-    {
-      sourcePath,
-      autoRemoveBg,
-    },
-  );
-  const { metadata, payload } =
-    splitBinaryResponse<PreparedCameraPhotoMeta>(result);
-  return {
-    meta: metadata,
-    image: new Blob([payload], { type: "image/png" }),
-  };
+export function studioPrepareCameraPhoto(sourcePath: string, autoRemoveBg: boolean) {
+  return invoke<PreparedCameraPhotoMeta>("studio_prepare_camera_photo", {
+    sourcePath,
+    autoRemoveBg,
+  });
+}
+
+export async function studioCalibrate(
+  quad: import("../types/media").ScreenQuad,
+  straighten = false,
+) {
+  const bytes = await invoke<ArrayBuffer>("studio_calibrate", { quad, straighten });
+  const { metadata, payload } = splitBinaryResponse<{ quad: typeof quad; valid: boolean }>(bytes);
+  return { ...metadata, image: new Blob([payload], { type: "image/jpeg" }) };
 }
 
 export async function studioAttachCameraPhoto(

@@ -1,0 +1,383 @@
+// Executed only in the local synthetic-fixture test window by studio-bench.mjs.
+export async function acceptance(root) {
+  const { invoke, transformCallback } = window.__TAURI_INTERNALS__;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const check = (v, msg) => {
+    if (!v) throw Error(msg);
+  };
+  const scan = async (dir) =>
+    (
+      await invoke("scan_folder", {
+        path: root + "/" + dir,
+        firstPage: "__CHANNEL__:" + transformCallback(() => {}),
+      })
+    ).assets;
+  const packet = async (name, args) => {
+    const bytes = await invoke(name, args);
+    const size = new DataView(bytes).getUint32(0, true);
+    const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, size)));
+    const url = URL.createObjectURL(
+      new Blob([new Uint8Array(bytes, 4 + size)], { type: "image/jpeg" }),
+    );
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    URL.revokeObjectURL(url);
+    return { meta, w: image.naturalWidth, h: image.naturalHeight };
+  };
+  const assets = await scan("mixed");
+  const id = (stem) => assets.find((a) => a.stem === stem)?.id;
+  const active = id("anon00");
+  check(
+    active && assets.length === 22,
+    "Unexpected scan " + JSON.stringify(assets.map((a) => [a.stem, a.kind])),
+  );
+  const ids = assets.map((a) => a.id);
+  const opened = await invoke("studio_open_session", { ids, active });
+  let view = opened.view;
+  const version = () => ({ sessionId: view.sessionId, revision: view.revision });
+  const edit = async (edit) =>
+    (view = await invoke("studio_apply_edit", { version: version(), edit, refresh: false }));
+  const preview = async (proof = false, fast = false) =>
+    packet("studio_preview", {
+      version: version(),
+      options: { fast, proof, edge: 1200, exportEdge: 3200 },
+    });
+  const out = { formats: {}, styles: [], templates: [], inspect: [], size: assets.length };
+  for (const a of assets) out.formats[a.kind] = (out.formats[a.kind] || 0) + 1;
+  const noMatch = await preview();
+  check(!noMatch.meta.camera && noMatch.meta.layout.camera === null, "unconfirmed camera shown");
+  await edit({
+    op: "patch",
+    fields: {
+      manualCamera: true,
+      cameraId: "sony-a6700",
+      customSubtitle: "海边 · 夏日",
+      photoZoom: 1.35,
+    },
+  });
+  check((await preview()).meta.bundled, "missing bundled body");
+  for (const t of opened.templates) {
+    await edit({ op: "template", id: t.id });
+    const res = await preview();
+    check(
+      t.thumbnail.photo.w > 0 &&
+        res.w === res.meta.layout.width &&
+        res.h === res.meta.layout.height,
+      "bad layout " + t.id,
+    );
+    out.templates.push(t.id);
+  }
+  const stamp = version();
+  await edit({ op: "pan", gesture: 1, dx: 0.13, dy: 0.05 });
+  await edit({ op: "pan", gesture: 1, dx: 0.21, dy: 0.07 });
+  const composed = view.document;
+  check(composed.photoOffsetX || composed.photoOffsetY, "drag had no effect");
+  await edit({ op: "undo" });
+  check(view.document.photoOffsetX === 0 && view.document.photoOffsetY === 0, "gesture undo");
+  await edit({ op: "redo" });
+  check(view.document.photoOffsetX === composed.photoOffsetX, "redo");
+  let rejected = false;
+  try {
+    await invoke("studio_apply_edit", { version: stamp, edit: { op: "reset" }, refresh: false });
+  } catch {
+    rejected = true;
+  }
+  check(rejected, "stale edits accepted");
+  const draft = await invoke("studio_write_draft", { version: version() });
+  check(JSON.parse(draft.stateJson).version === 1, "draft missing version");
+  await edit({ op: "reset" });
+  await edit({ op: "draft", id: draft.id });
+  check(JSON.stringify(composed) === JSON.stringify(view.document), "draft mismatch");
+  await edit({ op: "sync", ids });
+  await edit({ op: "select", id: id("anon01") });
+  check(
+    view.document.photoZoom === 1 &&
+      view.document.customSubtitle === composed.customSubtitle &&
+      !view.document.manualCamera,
+    "style copied crop or camera",
+  );
+  await edit({ op: "select", id: active });
+  check(view.document.photoZoom === 1.35, "lost individual crop");
+  await preview();
+  const prepared = await invoke("studio_prepare_camera_photo", {
+    sourcePath: root + "/mixed/anon00.JPG",
+    autoRemoveBg: false,
+  });
+  const calibrated = await packet("studio_calibrate", {
+    quad: [
+      [0.1, 0.23],
+      [0.71, 0.18],
+      [0.7, 0.81],
+      [0.13, 0.9],
+    ],
+    straighten: true,
+  });
+  check(
+    prepared.width > 0 &&
+      calibrated.meta.valid &&
+      calibrated.meta.quad[1][1] === calibrated.meta.quad[0][1],
+    "calibrator",
+  );
+  await edit({ op: "select", id: id("preview") });
+  const raw = await preview();
+  check(raw.meta.warnings.length > 0, "RAW not labeled");
+  out.raw = raw.meta.warnings;
+  await edit({ op: "select", id: active });
+  await preview();
+  const submit = (ids, format = "jpg") =>
+    invoke("studio_start_export", {
+      version: version(),
+      options: {
+        ids,
+        edge: 720,
+        outputFormat: format,
+        quality: 82,
+        includeSourceMetadata: false,
+        copyToClipboard: false,
+        outputDirOverride: root + "/batch",
+      },
+    });
+  const poll = async (job) => {
+    for (let n = 0; n < 600 && !job.done; n++) {
+      await sleep(80);
+      job = await invoke("studio_job_status");
+    }
+    check(job.done, "batch timeout");
+    return job;
+  };
+  let job = await submit(ids);
+  await invoke("studio_cancel_job", { id: job.id });
+  job = await poll(job);
+  check(job.cancelled, "cancel failed");
+  check(
+    job.remaining.length + job.results.length === ids.length &&
+      !job.results.some((r) => job.remaining.includes(r.id)),
+    "cancel lost pending files",
+  );
+  job = await submit(ids);
+  await invoke("studio_close_session", { sessionId: view.sessionId });
+  job = await poll(job);
+  out.batch = job.results.filter((r) => r.saved).length;
+  out.errors = job.results
+    .filter((r) => r.error)
+    .map((r) => [assets.find((a) => a.id === r.id).stem, r.error]);
+  check(out.batch === 20 && out.errors.length === 2, "batch " + JSON.stringify(out.errors));
+  const frames = {
+    padding: "standard",
+    maxLongEdge: 1024,
+    inset: 1,
+    captionScale: 1,
+    captionOffset: 0,
+    showCamera: true,
+    showLens: true,
+    showDate: true,
+    showParams: true,
+    customText: "海边 · 夏日",
+  };
+  for (const [i, style] of [
+    "galleryWhite",
+    "darkroomBlack",
+    "polaroid",
+    "blurBackdrop",
+  ].entries()) {
+    const assetId = id("anon0" + i);
+    const options = { ...frames, style };
+    const { meta, w, h } = await packet("native_frame_preview", {
+      assetId,
+      options,
+      original: false,
+    });
+    const format = ["jpg", "png", "webp", "jpg"][i];
+    const result = await invoke("native_frame_save", {
+      assetId,
+      options,
+      save: {
+        outputDirOverride: root + "/frames",
+        outputFormat: format,
+        copyToClipboard: false,
+        quality: 90,
+        includeSourceMetadata: false,
+      },
+    });
+    check(
+      result.outputPath.endsWith("." + format) && meta.info.totalW === w && meta.info.totalH === h,
+      style + " frame mismatch",
+    );
+    if (i === 2) check(w < h, "orientation not applied");
+    out.styles.push([style, w, h, format]);
+  }
+  await invoke("close_native_frame");
+  const fixture = (await scan("fixtures"))[0];
+  for (const [slot, full, rotate90] of [
+    [0, false, 0],
+    [0, true, 0],
+    [1, false, 90],
+    [2, false, 180],
+  ]) {
+    const { meta, w, h } = await packet("inspect_photo", {
+      options: {
+        assetId: fixture.id,
+        slot,
+        full,
+        histogram: true,
+        peak: [0, 1, 0],
+        clipping: true,
+        recipe: { rotate90, exposure: 0.2, contrast: 15 },
+      },
+    });
+    check(
+      meta.hist.r.length === 256 && meta.hist.max > 0 && w === meta.w && h === meta.h,
+      "histogram",
+    );
+    check(
+      full ? w === 6000 && h === 4000 : rotate90 === 90 ? h === 2048 : w === 2048,
+      "focus resolution " + w + " " + h,
+    );
+    out.inspect.push([slot, w, h]);
+    await invoke("close_inspector", { slot });
+  }
+  await invoke("plugin:event|emit", {
+    event: "tauri://drag-drop",
+    payload: { paths: [root + "/fixtures"], position: { x: 100, y: 100 } },
+  });
+  return out;
+}
+
+export async function userInterface(call, pause, capture) {
+  const evaluate = async (expression) =>
+    (await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result
+      .value;
+  const waitFor = async (expression) => {
+    for (let n = 0; n < 180; n++) {
+      const result = await evaluate(expression);
+      if (result) return result;
+      await pause(80);
+    }
+    throw Error(
+      "UI timeout " + expression + " " + (await evaluate("document.body.innerText.slice(-450)")),
+    );
+  };
+  const image = 'document.querySelector("[data-studio-photo]")';
+  const card = 'document.querySelectorAll("[data-asset-card]")';
+  const button = (t) => "document.querySelector('button[title^=\"" + t + "\"]')";
+  const click = async (target) => {
+    await waitFor(target + "!=null");
+    await evaluate(target + ".click()");
+  };
+  const check = (ok, msg) => {
+    if (!ok) throw Error(msg);
+  };
+  await waitFor(card + ".length>=2");
+  await click(button("把 1.5 秒"));
+  await waitFor(card + ".length===1");
+  await click(button("展开这组 2 张连拍"));
+  await waitFor(card + ".length===2");
+  await click(button("收起这组连拍"));
+  await waitFor(card + ".length===1");
+  await click(button("把 1.5 秒"));
+  await waitFor(card + ".length===2");
+  await evaluate(
+    card +
+      "[0].click();" +
+      card +
+      '[1].dispatchEvent(new MouseEvent("click",{bubbles:true,ctrlKey:true}))',
+  );
+  await click(button("创意工坊"));
+  await waitFor(image + "?.naturalWidth");
+  await waitFor('document.body.innerText.includes("批量导出 (2)")');
+  const other = '[...document.querySelectorAll("button")].find(b=>b.textContent.includes("侧影"))';
+  await click(other);
+  await waitFor(image + "?.naturalWidth===1200");
+  const [x, y] = await evaluate(
+    "(()=>{const r=" +
+      image +
+      ".getBoundingClientRect();return [r.left+r.width*.35,r.top+r.height*.5]})()",
+  );
+  const mouse = (type, x, y) =>
+    call("Input.dispatchMouseEvent", {
+      type,
+      x,
+      y,
+      button: "left",
+      buttons: type === "mouseReleased" ? 0 : 1,
+      clickCount: 1,
+    });
+  const rev = async () => Number(await evaluate(image + ".dataset.revision"));
+  const before = await rev();
+  await mouse("mousePressed", x, y);
+  const samples = new Set();
+  for (let i = 0; i < 32; i++) {
+    await mouse("mouseMoved", x + 5 * i, y + 1);
+    await pause(12);
+    samples.add(await rev());
+  }
+  await mouse("mouseReleased", x + 155, y + 1);
+  await pause(350);
+  const after = await rev();
+  check(samples.size > 2 && after > before, "missing intermediate drag previews " + [...samples]);
+  await click(button("撤销"));
+  await waitFor("Number(" + image + "?.dataset.revision)>" + after);
+  await click(button("重做"));
+  await waitFor("Number(" + image + "?.dataset.revision)>" + (after + 1));
+  await pause(450);
+  await capture("studio");
+  await click(button("退出创意工坊"));
+  await waitFor("!" + image);
+  await click(button("为选中照片添加"));
+  await waitFor("document.querySelector('img[alt=\"相框预览\"]')?.naturalWidth");
+  await capture("frame");
+  await click(button("关闭 (Esc)"));
+  await click(button("连拍并排对比"));
+  await click(button("实时峰值"));
+  const inspect = "document.querySelectorAll('[data-rendered=\"true\"]')";
+  await waitFor(inspect + ".length===2");
+  await evaluate(inspect + '[0].dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+  await pause(350);
+  const transforms = await evaluate(
+    "[..." + inspect + "].map(i=>i.parentElement.parentElement.parentElement.style.transform)",
+  );
+  check(
+    transforms[0] === transforms[1] && transforms[0].includes("2.4"),
+    "compare not synchronized " + transforms,
+  );
+  await waitFor("[..." + inspect + "].every(img=>img.naturalWidth===6000)");
+  const oneToOne = async () => {
+    await click(button("按原始像素查焦"));
+    await waitFor(
+      inspect +
+        ".length>0 && [..." +
+        inspect +
+        "].every(img=>img.naturalWidth===6000 && Math.abs(img.getBoundingClientRect().width * devicePixelRatio - img.naturalWidth)<1)",
+    );
+  };
+  await oneToOne();
+  await capture("compare");
+  await evaluate(
+    'window.dispatchEvent(new KeyboardEvent("keydown",{code:"Escape",key:"Escape",bubbles:true}))',
+  );
+  await waitFor(card + ".length>0");
+  await evaluate(card + '[0].dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+  await waitFor(button("峰值对焦轮廓") + "!=null");
+  await click(button("高光过曝"));
+  await waitFor(inspect + ".length===1");
+  await click(button("切换 "));
+  await waitFor(inspect + "[0]?.naturalWidth===6000");
+  await oneToOne();
+  await capture("loupe");
+  const lastSrc = await evaluate(inspect + "[0].src");
+  await click(button("下一张"));
+  await waitFor(button("已是最后一张") + "!=null");
+  await waitFor(
+    inspect + "[0]?.naturalWidth===2048 && " + inspect + "[0].src!==" + JSON.stringify(lastSrc),
+  );
+  await click(button("上一张"));
+  await waitFor(button("已是第一张") + "!=null");
+  await waitFor(inspect + "[0]?.naturalWidth===2048");
+  return {
+    burstAndNavigation: true,
+    framesDuringDrag: samples.size,
+    transforms,
+    pixelRatio: await evaluate("devicePixelRatio"),
+  };
+}

@@ -31,36 +31,20 @@ import {
 import * as api from "../lib/api";
 import {
   CANVAS_BG_SWATCHES,
-  DEFAULT_STUDIO_STATE,
-  FALLBACK_CAMERA_CATALOG,
   STUDIO_ASPECT_PRESETS,
   STUDIO_EXIF_WIDGETS,
-  STUDIO_TEMPLATES,
-  resolveCanvasDimensions,
-  resolveStudioCamera,
-  formatStudioExifParts,
-  restoreStudioState,
   orientedAspectLabel,
-  panStudioPhoto,
-  type StudioPhotoBox,
 } from "../lib/cameraStudioLayout";
-import { renderCameraStudioCanvas } from "../lib/drawCameraStudio";
-import {
-  getBundledCameraBody,
-  loadStudioCameraBody,
-  type StudioCameraBody,
-} from "../lib/studioCameraBody";
-import { usePhotoStore } from "../store/usePhotoStore";
-import { useStudioHistory } from "../hooks/useStudioHistory";
+import { getBundledCameraBody } from "../lib/studioCameraBody";
+import { mediaUrl } from "../types/media";
+import { useNativeStudio } from "../hooks/useNativeStudio";
+import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
+
 import { StudioPhotoPicker } from "./StudioPhotoPicker";
 import { CameraPhotoCalibratorModal } from "./CameraPhotoCalibratorModal";
 import {
-  type CameraMatchResult,
   type CameraModelSpec,
   type ExifFrameFormat,
-  type ExifFrameSaveResult,
-  type MediaAsset,
-  type StudioCanvasState,
   type StudioDraft,
   type StudioTemplateId,
 } from "../types/media";
@@ -79,39 +63,6 @@ const EXPORT_LONG_EDGES = [
   { value: 4096, label: "4K (4096px)" },
 ];
 
-function loadHtmlImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("加载照片失败"));
-    img.src = src;
-  });
-}
-
-function canvasToBlob(
-  canvas: HTMLCanvasElement,
-  format: ExifFrameFormat,
-  quality: number,
-): Promise<Blob> {
-  const mime =
-    format === "png"
-      ? "image/png"
-      : format === "webp"
-        ? "image/webp"
-        : "image/jpeg";
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob) resolve(blob);
-        else reject(new Error("画布编码失败"));
-      },
-      mime,
-      format === "png" ? undefined : Math.max(0.5, Math.min(1, quality / 100)),
-    );
-  });
-}
-
 function confidenceLabel(confidence: string): string {
   switch (confidence) {
     case "exact":
@@ -125,57 +76,34 @@ function confidenceLabel(confidence: string): string {
   }
 }
 
-function TemplateMiniPreview({ id, active }: { id: StudioTemplateId; active: boolean }) {
-  const stroke = active ? "#F59E0B" : "rgba(255,255,255,0.28)";
-  const camFill = active ? "rgba(245,158,11,0.38)" : "rgba(255,255,255,0.16)";
-  const photoFill = active ? "rgba(245,158,11,0.18)" : "rgba(255,255,255,0.08)";
-
+function TemplateMiniPreview({
+  layout,
+  active,
+}: {
+  layout: import("../lib/cameraStudioLayout").StudioTemplateMeta["thumbnail"];
+  active: boolean;
+}) {
   return (
-    <svg viewBox="0 0 84 64" className="w-full h-16 rounded-lg bg-[#0d0f14] border border-white/[0.06]">
-      {id === "mirror_top" && (
-        <>
-          <rect x="26" y="7" width="32" height="16" rx="3" fill={camFill} stroke={stroke} strokeWidth="1" />
-          <rect x="14" y="29" width="56" height="29" rx="2.5" fill={photoFill} stroke={stroke} strokeWidth="1" />
-        </>
-      )}
-      {id === "mirror_bottom" && (
-        <>
-          <rect x="14" y="6" width="56" height="29" rx="2.5" fill={photoFill} stroke={stroke} strokeWidth="1" />
-          <rect x="26" y="41" width="32" height="16" rx="3" fill={camFill} stroke={stroke} strokeWidth="1" />
-        </>
-      )}
-      {id === "gallery_footnote" && (
-        <>
-          <rect x="9" y="6" width="66" height="39" rx="2.5" fill={photoFill} stroke={stroke} strokeWidth="1" />
-          <rect x="10" y="50" width="18" height="5" rx="1.5" fill={camFill} />
-          <rect x="34" y="50" width="18" height="5" rx="1.5" fill={photoFill} />
-          <rect x="57" y="48" width="17" height="10" rx="2" fill={camFill} stroke={stroke} strokeWidth="0.9" />
-        </>
-      )}
-      {id === "side_profile" && (
-        <>
-          <rect x="7" y="7" width="46" height="50" rx="2.5" fill={photoFill} stroke={stroke} strokeWidth="1" />
-          <rect x="58" y="18" width="19" height="14" rx="2.5" fill={camFill} stroke={stroke} strokeWidth="0.9" />
-          <rect x="59" y="38" width="17" height="4" rx="1" fill={photoFill} />
-          <rect x="59" y="46" width="17" height="4" rx="1" fill={photoFill} />
-        </>
-      )}
-      {id === "editorial_spread" && (
-        <>
-          <rect x="4" y="4" width="48" height="56" rx="1" fill={photoFill} stroke={stroke} strokeWidth="1" />
-          <rect x="57" y="18" width="21" height="15" rx="2.5" fill={camFill} stroke={stroke} strokeWidth="0.9" />
-          <rect x="59" y="39" width="17" height="3.5" rx="1" fill={photoFill} />
-          <rect x="59" y="46" width="13" height="3.5" rx="1" fill={photoFill} />
-        </>
-      )}
-      {id === "daily_journal" && (
-        <>
-          <rect x="12" y="6" width="18" height="5" rx="1" fill={camFill} />
-          <rect x="12" y="15" width="60" height="30" rx="2.5" fill={photoFill} stroke={stroke} strokeWidth="1" />
-          <rect x="12" y="49" width="18" height="10" rx="2" fill={camFill} stroke={stroke} strokeWidth="0.9" />
-          <rect x="35" y="50" width="37" height="4" rx="1" fill={photoFill} />
-          <rect x="35" y="56" width="26" height="3" rx="1" fill={camFill} />
-        </>
+    <svg
+      viewBox={`0 0 ${layout.width} ${layout.height}`}
+      className="w-full h-16 p-1.5 rounded-lg bg-[#0d0f14] border border-white/[0.06]"
+    >
+      {[layout.photo, layout.camera].map(
+        (rect, i) =>
+          rect && (
+            <rect
+              key={i}
+              x={rect.x}
+              y={rect.y}
+              width={rect.w}
+              height={rect.h}
+              rx={16}
+              fill={active ? "#F59E0B" : "#ddd"}
+              fillOpacity={i ? 0.3 : 0.12}
+              stroke={active ? "#F59E0B" : "#777"}
+              strokeWidth={5}
+            />
+          ),
       )}
     </svg>
   );
@@ -185,88 +113,92 @@ export const CreativeStudioModal: React.FC = () => {
   const store = usePhotoStore();
   const isOpen = store.creativeStudioOpen;
 
-  const photoAssets = useMemo(
-    () => store.assets.filter((a) => a.kind !== "video"),
-    [store.assets],
-  );
+  const photoAssets = useMemo(() => store.assets.filter((a) => a.kind !== "video"), [store.assets]);
 
-  const [activeAssetId, setActiveAssetId] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
   const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const [leftTab, setLeftTab] = useState<LeftTab>("templates");
 
-  const [cameras, setCameras] = useState<CameraModelSpec[]>(
-    FALLBACK_CAMERA_CATALOG,
-  );
   const [brandFilter, setBrandFilter] = useState<string>("ALL");
   const [cameraSearch, setCameraSearch] = useState("");
-  const [widgetFilter, setWidgetFilter] = useState<
-    "all" | "time" | "params" | "palette"
-  >("all");
+  const [widgetFilter, setWidgetFilter] = useState<"all" | "time" | "params" | "palette">("all");
   const [drafts, setDrafts] = useState<StudioDraft[]>([]);
 
-  const [matchResult, setMatchResult] = useState<CameraMatchResult | null>(
-    null,
-  );
-  const [paletteColors, setPaletteColors] = useState<string[]>([]);
-
-  const [source, setSource] = useState<{ id: string; image: HTMLImageElement } | null>(null);
   const [includeSourceMetadata, setIncludeSourceMetadata] = useState(false);
-  const [sourceDims, setSourceDims] = useState<[number, number]>([1600, 1200]);
-  const [loadingSource, setLoadingSource] = useState(false);
-  const [sourceError, setSourceError] = useState<string | null>(null);
-
-  const [loadedCameraBody, setLoadedCameraBody] = useState<{
-    camera: CameraModelSpec;
-    revision: number;
-    body: StudioCameraBody | null;
-  } | null>(null);
+  const [excluded, setExcluded] = useState<string[]>([]);
   const [zoomMode, setZoomMode] = useState<"fit" | number>("fit");
 
   const [outputFormat, setOutputFormat] = useState<ExifFrameFormat>("jpg");
   const [exportLongEdge, setExportLongEdge] = useState<number>(3200);
   const [jpegQuality, setJpegQuality] = useState<number>(94);
   const [outputDirOverride, setOutputDirOverride] = useState<string>("");
-  const [saving, setSaving] = useState(false);
-  const [lastSaved, setLastSaved] = useState<ExifFrameSaveResult | null>(null);
-
-  // Interactive camera photo calibrator & batch pack import state
   const [calibratorOpen, setCalibratorOpen] = useState(false);
-  const [calibratorTarget, setCalibratorTarget] =
-    useState<CameraModelSpec | null>(null);
-  const [cameraImgRev, setCameraImgRev] = useState(0);
+  const [calibratorTarget, setCalibratorTarget] = useState<CameraModelSpec | null>(null);
+
   const [importingPack, setImportingPack] = useState(false);
 
-  const history = useStudioHistory(isOpen && !calibratorOpen && !saving);
-  const { studio, update: updateStudio } = history;
-  const photoBox = useRef<StudioPhotoBox | null>(null);
-  const drag = useRef<{ id: number; x: number; y: number; start: StudioCanvasState } | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const saveAbortRef = useRef<AbortController | null>(null);
+  const initial = store.creativeStudioAssetId ?? photoAssets[0]?.id;
+  const ids = useMemo(() => {
+    if (!isOpen) return [];
+    const selected = new Set(store.selectedIds);
+    if (initial) selected.add(initial);
+    const ordered = selectFilteredAssets(store).filter(
+      (a) => a.kind !== "video" && selected.delete(a.id),
+    );
+    return [...ordered, ...photoAssets.filter((a) => selected.has(a.id))].map((a) => a.id);
+  }, [photoAssets, store.selectedIds, initial, isOpen]);
+  const native = useNativeStudio(
+    isOpen,
+    initial,
+    ids,
+    exportLongEdge,
+    !calibratorOpen,
+    store.pushToast,
+  );
+  const {
+    view,
+    studio,
+    cameras,
+    setCameras,
+    frame,
+    job,
+    saving,
+    update: updateStudio,
+    templates: STUDIO_TEMPLATES,
+    error: sourceError,
+  } = native;
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const currentAsset = photoAssets.find((a) => a.id === view?.active) ?? null;
+  const matchResult = frame?.matchResult;
+  const paletteColors = matchResult?.paletteColors ?? [];
+  const sourceImg = frame?.url;
+  const confirmedCamera = frame?.camera;
+  const activeCamera = confirmedCamera ?? matchResult?.matched ?? cameras[0];
+  const bundledBody = getBundledCameraBody(confirmedCamera?.id ?? "");
+  const cameraName =
+    confirmedCamera?.displayName ??
+    matchResult?.rawExifModel ??
+    currentAsset?.exif.cameraModel ??
+    "";
+  const matchLabel =
+    studio?.manualCamera && confirmedCamera
+      ? "手动指定"
+      : confidenceLabel(matchResult?.confidence ?? "fallback");
+  const previewDims = frame?.layout ?? { width: 900, height: 1200 };
+  const exportDims = { width: frame?.exportDims[0], height: frame?.exportDims[1] };
+  const loadingSource = !sourceError && !sourceImg;
+  const canExport = !!frame && !sourceError && !saving && view?.revision === frame.revision;
+  const lastSaved = job?.results.find((r) => r.id === view?.active && r.saved)?.saved;
+  const omitted = new Set(excluded);
+  const checked = view?.ids.filter((id) => !omitted.has(id)) ?? [];
+  const byId = useMemo(
+    () => new Map((isOpen ? photoAssets : []).map((a) => [a.id, a])),
+    [isOpen, photoAssets],
+  );
+  const resultsById = new Map(job?.results.map((row) => [row.id, row]));
 
-  const currentAsset: MediaAsset | null = useMemo(() => {
-    if (activeAssetId) {
-      const found = photoAssets.find((a) => a.id === activeAssetId);
-      if (found) return found;
-    }
-    return photoAssets[0] ?? null;
-  }, [activeAssetId, photoAssets]);
-
-  const sourceImg = source && source.id === currentAsset?.id ? source.image : null;
-  const captureTime = useMemo(() => formatStudioExifParts(currentAsset), [currentAsset]);
-  const confirmedCamera = resolveStudioCamera(studio, matchResult, cameras);
-  const activeCamera = confirmedCamera ?? matchResult?.matched ?? cameras[0] ?? FALLBACK_CAMERA_CATALOG[0];
-  const cameraName = confirmedCamera?.displayName ??
-    (matchResult?.rawExifModel || currentAsset?.exif.cameraModel || "").trim();
-  const matchLabel = studio.manualCamera && confirmedCamera ? "手动指定" :
-    confidenceLabel(matchResult?.confidence ?? "fallback");
-  const renderState = useMemo(() => ({
-    ...studio,
-    cameraId: confirmedCamera?.id ?? "",
-    colorwayId: studio.manualCamera ? studio.colorwayId : confirmedCamera?.colorways[0]?.id ?? "black",
-    showCameraBody: Boolean(confirmedCamera) && studio.showCameraBody,
-  }), [studio, confirmedCamera]);
-
+  const sessionIds = new Set(view?.ids);
+  const failed = job?.results.filter((r) => r.error && sessionIds.has(r.id)).map((r) => r.id) ?? [];
+  const pending = job?.remaining.filter((id) => sessionIds.has(id)) ?? [];
   const brands = useMemo(() => {
     const set = new Set<string>();
     for (const c of cameras) set.add(c.brand);
@@ -290,12 +222,9 @@ export const CreativeStudioModal: React.FC = () => {
   // Initialize modal on open
   useEffect(() => {
     if (!isOpen) return;
-    setActiveAssetId(store.creativeStudioAssetId ?? photoAssets[0]?.id ?? null);
-    setLastSaved(null);
     setPhotoPickerOpen(false);
+    setExcluded([]);
     setIncludeSourceMetadata(false);
-    history.reset({ ...studio, manualCamera: false, photoOffsetX: 0, photoOffsetY: 0 });
-    setSource(null);
     setZoomMode("fit");
     const fmt = store.settings.frameDefaultFormat;
     setOutputFormat(fmt === "png" || fmt === "webp" ? fmt : "jpg");
@@ -303,235 +232,53 @@ export const CreativeStudioModal: React.FC = () => {
 
     let cancelled = false;
     void api
-      .studioListCameraModels()
-      .then((list) => {
-        if (!cancelled && list.length > 0) setCameras(list);
-      })
-      .catch(() => { if (!cancelled) store.pushToast("机身库加载失败，正在使用备用列表", "warn"); });
-    void api
       .studioListDrafts()
       .then((list) => {
         if (!cancelled) setDrafts(list);
       })
-      .catch(() => { if (!cancelled) store.pushToast("草稿列表加载失败", "warn"); });
+      .catch(() => {
+        if (!cancelled) store.pushToast("草稿列表加载失败", "warn");
+      });
 
     return () => {
       cancelled = true;
-      saveAbortRef.current?.abort();
-      saveAbortRef.current = null;
     };
   }, [isOpen, store.creativeStudioAssetId]);
 
-  // Load edited photo preview + run smart EXIF camera auto-match when asset changes
-  useEffect(() => {
-    if (!isOpen || !currentAsset) return;
-    let cancelled = false;
-    let objectUrl: string | null = null;
-    setLoadingSource(true);
-    setSource(null);
-    setMatchResult(null);
-    setPaletteColors([]);
-    setSourceError(null);
-    setLastSaved(null);
-
-    void (async () => {
-      try {
-        const [{ size, image }, match] = await Promise.all([
-          api.prepareExifFrameSource(currentAsset.id, false),
-          api.studioMatchCamera(currentAsset.id).catch(() => null),
-        ]);
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(image);
-        const img = await loadHtmlImage(objectUrl);
-        if (cancelled) {
-          URL.revokeObjectURL(objectUrl);
-          return;
-        }
-        setSource({ id: currentAsset.id, image: img });
-        setSourceDims([size[0] || img.naturalWidth, size[1] || img.naturalHeight]);
-
-        if (match) {
-          setMatchResult(match);
-          if (match.paletteColors && match.paletteColors.length > 0) {
-            setPaletteColors(match.paletteColors);
-          }
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setSourceError(String(err));
-        }
-      } finally {
-        if (!cancelled) setLoadingSource(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [isOpen, currentAsset?.id, retry]);
-
-  const bundledBody = getBundledCameraBody(activeCamera.id);
-  const hasRealCameraPhoto = Boolean(
-    confirmedCamera && (activeCamera.isCustom || activeCamera.customImagePath || bundledBody),
-  );
-  const currentCameraBody =
-    loadedCameraBody?.camera === activeCamera &&
-    loadedCameraBody.revision === cameraImgRev
-      ? loadedCameraBody
-      : null;
-  const cameraBody = currentCameraBody?.body ?? null;
-  const loadingCameraBody = hasRealCameraPhoto && !currentCameraBody;
-  const renderCamera = useMemo(
-    () =>
-      !confirmedCamera
-        ? { ...activeCamera, displayName: cameraName, brand: "", accentToken: null }
-        : !cameraBody && bundledBody && activeCamera.customImagePath
-        ? { ...activeCamera, ...bundledBody.illustration }
-        : activeCamera,
-    [activeCamera, bundledBody, cameraBody, cameraName, confirmedCamera],
-  );
-  const canExport = Boolean(sourceImg) && !sourceError && !loadingSource && !loadingCameraBody && !saving;
-
-  useEffect(() => {
-    if (!isOpen || !hasRealCameraPhoto) {
-      setLoadedCameraBody(null);
-      return;
-    }
-    let cancelled = false;
-    void loadStudioCameraBody(
-      activeCamera,
-      api.studioReadCustomCameraImage,
-      loadHtmlImage,
-    ).then((body) => {
-      if (!cancelled) {
-        setLoadedCameraBody({ camera: activeCamera, revision: cameraImgRev, body });
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, activeCamera, hasRealCameraPhoto, cameraImgRev]);
-
-  const previewDims = useMemo(
-    () =>
-      resolveCanvasDimensions(
-        studio.aspectPreset,
-        studio.orientation,
-        sourceDims[0],
-        sourceDims[1],
-        1200,
-      ),
-    [studio.aspectPreset, studio.orientation, sourceDims],
-  );
-
-  const exportDims = useMemo(
-    () =>
-      resolveCanvasDimensions(
-        studio.aspectPreset,
-        studio.orientation,
-        sourceDims[0],
-        sourceDims[1],
-        exportLongEdge,
-      ),
-    [studio.aspectPreset, studio.orientation, sourceDims, exportLongEdge],
-  );
-
-  // Live canvas redraw
-  useEffect(() => {
-    if (!isOpen || !sourceImg || !canvasRef.current) return;
-    renderCameraStudioCanvas({
-      canvas: canvasRef.current,
-      onPhotoBox: box => { photoBox.current = box; },
-      width: previewDims.width,
-      height: previewDims.height,
-      photo: sourceImg,
-      asset: currentAsset,
-      camera: renderCamera,
-      cameraBody,
-      paletteColors,
-      state: renderState,
-    });
-  }, [
-    isOpen,
-    sourceImg,
-    currentAsset,
-    renderCamera,
-    cameraBody,
-    paletteColors,
-    renderState,
-    previewDims,
-  ]);
-
-  useEffect(() => setLastSaved(null), [studio, outputFormat, includeSourceMetadata, exportLongEdge, jpegQuality]);
-
   if (!isOpen) return null;
-
+  if (!view || !studio || !activeCamera)
+    return (
+      <div className="fixed inset-0 z-50 bg-zinc-950/90 grid place-items-center text-zinc-200">
+        <div className="flex gap-4 text-sm">
+          {sourceError || (!initial ? "请选择一张照片" : "正在打开创意工坊…")}
+          {sourceError && <button onClick={native.retry}>重试</button>}
+          <button onClick={() => store.closeCreativeStudio()}>关闭</button>
+        </div>
+      </div>
+    );
   const resetCrop = () => updateStudio({ photoZoom: 1, photoOffsetX: 0, photoOffsetY: 0 });
   const canPan = !!sourceImg && studio.photoFit !== "contain";
-  const canvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
+  const canvasPoint = (e: React.PointerEvent<HTMLImageElement>) => {
+    const bounds = e.currentTarget.getBoundingClientRect();
     return {
-      x: (e.clientX - rect.left) * previewDims.width / rect.width,
-      y: (e.clientY - rect.top) * previewDims.height / rect.height,
+      x: (e.clientX - bounds.left) / bounds.width,
+      y: (e.clientY - bounds.top) / bounds.height,
     };
   };
-
-  const applyTemplate = (templateId: StudioTemplateId) => {
-    const meta = STUDIO_TEMPLATES.find((t) => t.id === templateId);
-    updateStudio({
-      templateId,
-      orientation: meta?.defaultOrientation ?? studio.orientation,
-      aspectPreset: meta?.defaultAspect ?? studio.aspectPreset,
-    });
-  };
-
-  const handleRematchCamera = () => {
-    updateStudio({ manualCamera: false });
-    setRetry(v => v + 1);
-  };
-
+  const applyTemplate = (id: StudioTemplateId) => native.send({ op: "template", id });
+  const handleRematchCamera = () => updateStudio({ manualCamera: false }, true);
   const handleSaveDraft = async () => {
-    if (!currentAsset || !canExport) return;
-    const tmpl = STUDIO_TEMPLATES.find((t) => t.id === studio.templateId);
-    const draft: StudioDraft = {
-      id: `draft-${Date.now()}`,
-      name: `${tmpl?.name ?? "创意作品"} ${cameraName || currentAsset.stem}`,
-      assetId: currentAsset.id,
-      templateId: studio.templateId,
-      cameraId: renderState.cameraId,
-      stateJson: JSON.stringify({ ...renderState, showCameraBody: studio.showCameraBody }),
-      updatedAt: Math.floor(Date.now() / 1000),
-    };
     try {
-      const saved = await api.studioSaveDraft(draft);
-      setDrafts((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
-      store.pushToast("已保存到创意工坊草稿箱", "success");
-    } catch (err) {
-      store.pushToast(`保存草稿失败: ${String(err)}`, "error");
+      const saved = await native.saveDraft();
+      setDrafts((list) => [saved, ...list].slice(0, 50));
+      store.pushToast("已保存草稿", "success");
+    } catch (e) {
+      store.pushToast(String(e), "error");
     }
   };
-
   const handleLoadDraft = (draft: StudioDraft) => {
-    if (saving) return;
-    try {
-      if (!photoAssets.some(a => a.id === draft.assetId)) {
-        store.pushToast("草稿原片不在当前目录，请先打开原片所在目录", "warn");
-        return;
-      }
-      const restored = restoreStudioState(draft.stateJson);
-      if (restored.cameraId && !cameras.some(c => c.id === restored.cameraId)) {
-        store.pushToast("草稿使用的机身不可用，请先恢复机身素材", "warn");
-        return;
-      }
-      history.reset(restored);
-      setActiveAssetId(draft.assetId);
-      setLastSaved(null);
-      setPhotoPickerOpen(false);
-      store.pushToast(`已载入草稿 ${draft.name}`, "success");
-    } catch {
-      store.pushToast("草稿数据已损坏，无法载入", "error");
-    }
+    native.send({ op: "draft", id: draft.id });
+    setZoomMode("fit");
   };
 
   const handleDeleteDraft = async (draftId: string) => {
@@ -556,16 +303,14 @@ export const CreativeStudioModal: React.FC = () => {
       cameraId: updated.id,
       colorwayId: updated.colorways[0]?.id ?? studio.colorwayId,
     });
-    setCameraImgRev((r) => r + 1);
+    updateStudio({}, true);
   };
 
   const handleClearCameraOverride = async (cameraId: string) => {
     try {
       const restored = await api.studioClearCameraPhoto(cameraId);
-      setCameras((prev) =>
-        prev.map((c) => (c.id === restored.id ? restored : c)),
-      );
-      setCameraImgRev((r) => r + 1);
+      setCameras((prev) => prev.map((c) => (c.id === restored.id ? restored : c)));
+      updateStudio({}, true);
       store.pushToast(`已恢复 ${restored.displayName} 的默认机身`, "neutral");
     } catch (err) {
       store.pushToast(`恢复失败: ${String(err)}`, "error");
@@ -583,7 +328,7 @@ export const CreativeStudioModal: React.FC = () => {
       if (res.updatedCameras.length > 0) {
         const updatedMap = new Map(res.updatedCameras.map((c) => [c.id, c]));
         setCameras((prev) => prev.map((c) => updatedMap.get(c.id) ?? c));
-        setCameraImgRev((r) => r + 1);
+        updateStudio({}, true);
       }
       store.pushToast(
         res.matchedCount > 0
@@ -602,79 +347,24 @@ export const CreativeStudioModal: React.FC = () => {
     try {
       await api.studioDeleteCustomCamera(cameraId);
       const remaining = cameras.filter((c) => c.id !== cameraId);
-      setCameras(remaining.length > 0 ? remaining : FALLBACK_CAMERA_CATALOG);
-      if (confirmedCamera?.id === cameraId || matchResult?.matched.id === cameraId) {
-        if (confirmedCamera?.id === cameraId) updateStudio({ manualCamera: false });
-        setRetry(v => v + 1);
-      }
+      setCameras(remaining);
+      updateStudio(confirmedCamera?.id === cameraId ? { manualCamera: false } : {}, true);
       store.pushToast("已移除自定义机身", "neutral");
     } catch (err) {
       store.pushToast(`删除机身失败: ${String(err)}`, "error");
     }
   };
 
-  const handleExport = async (copyToClipboard: boolean) => {
-    if (!currentAsset || !canExport) return;
-    setSaving(true);
-    const controller = new AbortController();
-    saveAbortRef.current = controller;
-    let hiUrl: string | null = null;
-    try {
-      // Reload full-resolution edited photo for crisp print/share export
-      const { image } = await api.prepareExifFrameSource(currentAsset.id, true);
-      controller.signal.throwIfAborted();
-      hiUrl = URL.createObjectURL(image);
-      const hiImg = await loadHtmlImage(hiUrl);
-      controller.signal.throwIfAborted();
-
-      const offscreen = document.createElement("canvas");
-      renderCameraStudioCanvas({
-        canvas: offscreen,
-        width: exportDims.width,
-        height: exportDims.height,
-        photo: hiImg,
-        asset: currentAsset,
-        camera: renderCamera,
-        cameraBody,
-        paletteColors,
-        state: renderState,
-      });
-
-      const blob = await canvasToBlob(offscreen, outputFormat, jpegQuality);
-      const result = await api.studioSaveExport(
-        {
-          assetId: currentAsset.id,
-          templateId: studio.templateId,
-          cameraId: renderState.cameraId,
-          outputFormat,
-          includeSourceMetadata: outputFormat === "jpg" && includeSourceMetadata,
-          outputDirOverride: outputDirOverride.trim() || null,
-          copyToClipboard,
-        },
-        blob,
-        controller.signal,
-      );
-
-      if (controller.signal.aborted) return;
-      setLastSaved(result);
-      store.pushToast(
-        copyToClipboard
-          ? result.copiedToClipboard
-            ? "已导出高清作品并复制到剪贴板"
-            : `已保存作品，但复制剪贴板失败: ${result.clipboardError ?? "未知错误"}`
-          : `高清作品已保存 (${result.elapsedMs} ms)`,
-        result.clipboardError ? "warn" : "success",
-      );
-    } catch (err) {
-      if ((err as Error)?.name !== "AbortError") {
-        store.pushToast(`导出失败: ${String(err)}`, "error");
-      }
-    } finally {
-      if (hiUrl) URL.revokeObjectURL(hiUrl);
-      setSaving(false);
-    }
-  };
-
+  const handleExport = (copyToClipboard: boolean, ids = [view.active]) =>
+    native.startExport({
+      ids,
+      copyToClipboard,
+      edge: exportLongEdge,
+      outputFormat,
+      quality: jpegQuality,
+      outputDirOverride,
+      includeSourceMetadata,
+    });
   const resolvedOutputDir =
     outputDirOverride.trim() || store.frameOutputDirResolved || "系统图片目录 / Koma Studio";
 
@@ -697,33 +387,44 @@ export const CreativeStudioModal: React.FC = () => {
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200 transition"
             >
               <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
-              <span className="max-w-[140px] truncate">
-                {currentAsset?.stem ?? "选择照片"}
-              </span>
+              <span className="max-w-[140px] truncate">{currentAsset?.stem ?? "选择照片"}</span>
               <span className="text-[10px] text-zinc-500">更换</span>
             </button>
 
             {photoPickerOpen && (
-              <StudioPhotoPicker photos={photoAssets} activeId={currentAsset?.id} onSelect={id => {
-                if (id !== currentAsset?.id) {
-                  setActiveAssetId(id);
-                  history.reset({ ...studio, manualCamera: false, photoOffsetX: 0, photoOffsetY: 0 });
-                }
-                setPhotoPickerOpen(false);
-              }} />
+              <StudioPhotoPicker
+                photos={photoAssets}
+                activeId={currentAsset?.id}
+                onSelect={(id) => {
+                  if (id !== currentAsset?.id) {
+                    native.send({ op: "select", id });
+                  }
+                  setPhotoPickerOpen(false);
+                }}
+              />
             )}
           </div>
 
           {sourceImg && (
-            <button type="button" onClick={() => confirmedCamera ? handleRematchCamera() : setLeftTab("cameras")}
+            <button
+              type="button"
+              onClick={() => (confirmedCamera ? handleRematchCamera() : setLeftTab("cameras"))}
               title={confirmedCamera ? "按当前照片 EXIF 重新匹配" : "打开机身库手动选择"}
               className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] ${
-                confirmedCamera ? "bg-emerald-500/12 border-emerald-400/30 text-emerald-300" :
-                  "bg-amber-500/10 border-amber-400/30 text-amber-300"
-              }`}>
+                confirmedCamera
+                  ? "bg-emerald-500/12 border-emerald-400/30 text-emerald-300"
+                  : "bg-amber-500/10 border-amber-400/30 text-amber-300"
+              }`}
+            >
               <Wand2 className="w-3 h-3" />
-              <span className="truncate max-w-44">{matchLabel} {confirmedCamera ? cameraName :
-                matchResult && ["series", "brand"].includes(matchResult.confidence) ? activeCamera.displayName : "· 选择机身"}</span>
+              <span className="truncate max-w-44">
+                {matchLabel}{" "}
+                {confirmedCamera
+                  ? cameraName
+                  : matchResult && ["series", "brand"].includes(matchResult.confidence)
+                    ? activeCamera.displayName
+                    : "· 选择机身"}
+              </span>
             </button>
           )}
         </div>
@@ -758,11 +459,7 @@ export const CreativeStudioModal: React.FC = () => {
           <div className="hidden md:flex items-center gap-1 bg-white/[0.04] px-1.5 py-0.5 rounded-lg border border-white/[0.07] text-[11px] text-zinc-300 tabular-nums">
             <button
               type="button"
-              onClick={() =>
-                setZoomMode((z) =>
-                  z === "fit" ? 75 : Math.max(40, z - 15),
-                )
-              }
+              onClick={() => setZoomMode((z) => (z === "fit" ? 75 : Math.max(40, z - 15)))}
               className="p-1 rounded hover:bg-white/[0.08]"
               title="缩小画布"
             >
@@ -778,11 +475,7 @@ export const CreativeStudioModal: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() =>
-                setZoomMode((z) =>
-                  z === "fit" ? 115 : Math.min(180, z + 15),
-                )
-              }
+              onClick={() => setZoomMode((z) => (z === "fit" ? 115 : Math.min(180, z + 15)))}
               className="p-1 rounded hover:bg-white/[0.08]"
               title="放大画布"
             >
@@ -880,12 +573,8 @@ export const CreativeStudioModal: React.FC = () => {
             {leftTab === "templates" && (
               <>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-zinc-200">
-                    智能相机排版模板
-                  </span>
-                  <span className="text-[10px] text-zinc-500">
-                    {STUDIO_TEMPLATES.length} 套
-                  </span>
+                  <span className="text-xs font-semibold text-zinc-200">智能相机排版模板</span>
+                  <span className="text-[10px] text-zinc-500">{STUDIO_TEMPLATES.length} 套</span>
                 </div>
                 <div className="grid grid-cols-1 gap-2">
                   {STUDIO_TEMPLATES.map((t) => {
@@ -901,19 +590,15 @@ export const CreativeStudioModal: React.FC = () => {
                             : "bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05]"
                         }`}
                       >
-                        <TemplateMiniPreview id={t.id} active={active} />
+                        <TemplateMiniPreview layout={t.thumbnail} active={active} />
                         <div>
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-zinc-100">
-                              {t.name}
-                            </span>
+                            <span className="text-xs font-semibold text-zinc-100">{t.name}</span>
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-400">
                               {t.defaultAspect}
                             </span>
                           </div>
-                          <p className="text-[10px] text-zinc-400 mt-0.5">
-                            {t.subtitle}
-                          </p>
+                          <p className="text-[10px] text-zinc-400 mt-0.5">{t.subtitle}</p>
                         </div>
                       </button>
                     );
@@ -925,9 +610,7 @@ export const CreativeStudioModal: React.FC = () => {
             {leftTab === "cameras" && (
               <>
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-xs font-semibold text-zinc-200">
-                    相机机身素材库
-                  </span>
+                  <span className="text-xs font-semibold text-zinc-200">相机机身素材库</span>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
@@ -995,7 +678,8 @@ export const CreativeStudioModal: React.FC = () => {
                 <div className="space-y-1.5">
                   {filteredCameras.map((cam) => {
                     const active = cam.id === confirmedCamera?.id;
-                    const isMatched = matchResult?.matched.id === cam.id && matchResult.confidence !== "fallback";
+                    const isMatched =
+                      matchResult?.matched.id === cam.id && matchResult.confidence !== "fallback";
                     return (
                       <div
                         key={cam.id}
@@ -1027,9 +711,7 @@ export const CreativeStudioModal: React.FC = () => {
                             <div className="text-xs font-semibold text-zinc-100 truncate">
                               {cam.displayName}
                             </div>
-                            <div className="text-[10px] text-zinc-500 mt-0.5">
-                              {cam.series}
-                            </div>
+                            <div className="text-[10px] text-zinc-500 mt-0.5">{cam.series}</div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
                             {(cam.customImagePath || getBundledCameraBody(cam.id)) && (
@@ -1111,9 +793,7 @@ export const CreativeStudioModal: React.FC = () => {
             {leftTab === "widgets" && (
               <>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-zinc-200">
-                    模块化 EXIF 组件
-                  </span>
+                  <span className="text-xs font-semibold text-zinc-200">模块化 EXIF 组件</span>
                 </div>
                 <div className="flex gap-1">
                   {(
@@ -1141,14 +821,11 @@ export const CreativeStudioModal: React.FC = () => {
 
                 <div className="space-y-1.5">
                   {STUDIO_EXIF_WIDGETS.filter(
-                    (w) =>
-                      widgetFilter === "all" ||
-                      w.category === widgetFilter ||
-                      w.id === "none",
+                    (w) => widgetFilter === "all" || w.category === widgetFilter || w.id === "none",
                   ).map((w) => {
                     const active = studio.exifWidget === w.id;
-                    const missingTime = w.category === "time" &&
-                      !(w.id === "time_big" ? captureTime.timeHm : captureTime.dateIso);
+                    const missingTime =
+                      w.category === "time" && !currentAsset?.exif.hasOriginalTime;
                     return (
                       <button
                         key={w.id}
@@ -1162,12 +839,8 @@ export const CreativeStudioModal: React.FC = () => {
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-zinc-100">
-                            {w.name}
-                          </span>
-                          {active && (
-                            <Check className="w-3.5 h-3.5 text-amber-400" />
-                          )}
+                          <span className="text-xs font-semibold text-zinc-100">{w.name}</span>
+                          {active && <Check className="w-3.5 h-3.5 text-amber-400" />}
                         </div>
                         <p className="text-[10px] text-zinc-400 mt-0.5">
                           {missingTime ? "原片缺少拍摄时间，成图将隐藏此项" : w.hint}
@@ -1182,20 +855,14 @@ export const CreativeStudioModal: React.FC = () => {
             {leftTab === "drafts" && (
               <>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-zinc-200">
-                    创意草稿箱
-                  </span>
-                  <span className="text-[10px] text-zinc-500">
-                    {drafts.length} 份
-                  </span>
+                  <span className="text-xs font-semibold text-zinc-200">创意草稿箱</span>
+                  <span className="text-[10px] text-zinc-500">{drafts.length} 份</span>
                 </div>
                 {drafts.length === 0 ? (
                   <div className="py-10 text-center space-y-2 text-zinc-500">
                     <FolderOpen className="w-7 h-7 mx-auto opacity-40" />
                     <p className="text-xs">暂无已保存草稿</p>
-                    <p className="text-[10px]">
-                      点击右上角「保存草稿」即可随时留存排版方案
-                    </p>
+                    <p className="text-[10px]">点击右上角「保存草稿」即可随时留存排版方案</p>
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -1244,41 +911,53 @@ export const CreativeStudioModal: React.FC = () => {
             {loadingSource && !sourceImg ? (
               <div className="flex flex-col items-center gap-3 text-zinc-400">
                 <Loader2 className="w-7 h-7 animate-spin text-amber-400" />
-                <span className="text-xs">正在加载高清原片并识别相机 EXIF...</span>
+                <span className="text-xs">正在生成预览并识别相机…</span>
               </div>
             ) : sourceError ? (
               <div className="text-center space-y-2 text-rose-300 max-w-md">
                 <p className="text-sm font-medium">照片载入失败</p>
                 <p className="text-xs opacity-80">{sourceError}</p>
-                <button className="text-xs underline" onClick={() => setRetry(v => v + 1)}>重新加载</button>
+                <button className="text-xs underline" onClick={native.retry}>
+                  重新加载
+                </button>
               </div>
             ) : (
               <div className="relative flex items-center justify-center">
-                <canvas
-                  ref={canvasRef}
-                  onPointerDown={e => {
-                    const box = photoBox.current;
+                <img
+                  data-studio-photo
+                  data-revision={frame?.revision}
+                  src={sourceImg}
+                  alt="原生作品预览"
+                  draggable={false}
+                  onPointerDown={(e) => {
+                    const box = frame?.layout.photo;
                     if (!box || !canPan || e.button !== 0 || !e.isPrimary) return;
                     const { x, y } = canvasPoint(e);
-                    if (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) return;
+                    const px = x * previewDims.width,
+                      py = y * previewDims.height;
+                    if (px < box.x || px > box.x + box.w || py < box.y || py > box.y + box.h)
+                      return;
+                    drag.current = { id: e.pointerId, x, y };
                     e.currentTarget.setPointerCapture(e.pointerId);
-                    drag.current = { id: e.pointerId, x, y, start: studio };
                   }}
-                  onPointerMove={e => {
+                  onPointerMove={(e) => {
                     const from = drag.current;
-                    if (!from || from.id !== e.pointerId || !photoBox.current || !sourceImg || !canPan) return;
+                    if (!from || from.id !== e.pointerId || !canPan) return;
                     const { x, y } = canvasPoint(e);
-                    updateStudio(panStudioPhoto(from.start, photoBox.current, sourceImg.naturalWidth,
-                      sourceImg.naturalHeight, x - from.x, y - from.y));
+                    native.pan(x - from.x, y - from.y);
                   }}
-                  onLostPointerCapture={() => { drag.current = null; }}
-                  onDoubleClick={() => { if (canPan) resetCrop(); }}
+                  onLostPointerCapture={() => {
+                    drag.current = null;
+                  }}
+                  onDoubleClick={() => {
+                    if (canPan) resetCrop();
+                  }}
                   title={canPan ? "拖动主照片调整构图，双击复位" : "完整显示主照片"}
                   style={
                     zoomMode === "fit"
                       ? {
                           maxWidth: "calc(100vw - 660px)",
-                          maxHeight: "calc(100vh - 150px)",
+                          maxHeight: "calc(100vh - 235px)",
                           width: "auto",
                           height: "auto",
                         }
@@ -1299,6 +978,127 @@ export const CreativeStudioModal: React.FC = () => {
             )}
           </div>
 
+          <div className="shrink-0 border-t border-white/10 bg-[#11131a] text-[11px] text-zinc-300">
+            <div className="flex items-center gap-2 px-3 py-1.5">
+              <button
+                className={native.proof ? "text-amber-300" : "text-zinc-400"}
+                aria-pressed={native.proof}
+                onClick={() => native.setProof(!native.proof)}
+              >
+                {native.proof ? "返回快速预览" : "精确校样"}
+              </button>
+              <span className="flex-1 truncate text-amber-300" title={frame?.warnings.join(" · ")}>
+                {frame?.warnings.join(" · ")}
+              </span>
+              {saving ? (
+                <>
+                  <span>
+                    {job?.results.length ?? 0} / {job?.total ?? "…"} · 导出中
+                  </span>
+                  <button onClick={native.cancel} className="text-rose-300">
+                    取消导出
+                  </button>
+                </>
+              ) : (
+                <>
+                  {job?.done && (
+                    <span
+                      title={job.results
+                        .map((r) => r.id + " " + (r.error ?? r.saved?.outputPath))
+                        .join("\n")}
+                    >
+                      {job.cancelled ? "已取消 · " : ""}已保存{" "}
+                      {job.results.filter((r) => r.saved).length}/{job.total}
+                    </span>
+                  )}
+                  {failed.length + pending.length > 0 && (
+                    <button
+                      title="使用当前构图和导出设置，跳过已保存的照片"
+                      onClick={() => handleExport(false, [...failed, ...pending])}
+                      className="text-rose-300"
+                    >
+                      {pending.length ? "继续未完成项" : "重试失败项"} (
+                      {failed.length + pending.length})
+                    </button>
+                  )}
+                  {view.ids.length > 1 && (
+                    <>
+                      <button
+                        onClick={() =>
+                          setExcluded(checked.length === view.ids.length ? [...view.ids] : [])
+                        }
+                      >
+                        {checked.length === view.ids.length ? "取消全选" : "全选"}
+                      </button>
+                      <button
+                        disabled={!checked.length}
+                        title="将当前样式应用到勾选照片，保留各自的构图和机身"
+                        onClick={() => native.send({ op: "sync", ids: checked })}
+                      >
+                        同步样式
+                      </button>
+                      <button
+                        disabled={!checked.length}
+                        className="text-amber-300 disabled:opacity-40"
+                        onClick={() => handleExport(false, checked)}
+                      >
+                        批量导出 ({checked.length})
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+            {view.ids.length > 1 && (
+              <div className="flex gap-1.5 overflow-x-auto px-3 pb-2">
+                {view.ids.map((id) => {
+                  const name = byId.get(id)?.stem ?? id;
+                  const row = resultsById.get(id);
+                  return (
+                    <div
+                      key={id}
+                      className={
+                        "flex shrink-0 gap-1.5 items-center border rounded-md p-1 " +
+                        (id === view.active
+                          ? "bg-amber-500/10 border-amber-300/70"
+                          : "border-white/10")
+                      }
+                    >
+                      <input
+                        type="checkbox"
+                        className="accent-amber-400"
+                        aria-label={"勾选 " + name}
+                        checked={!omitted.has(id)}
+                        onChange={(e) =>
+                          setExcluded(
+                            e.target.checked ? excluded.filter((i) => i !== id) : [...excluded, id],
+                          )
+                        }
+                      />
+                      <button
+                        className="flex items-center gap-1.5"
+                        title={row?.error ?? name}
+                        onClick={() => native.send({ op: "select", id })}
+                      >
+                        <img
+                          className="h-8 w-10 object-cover rounded"
+                          loading="lazy"
+                          src={mediaUrl("thumb", id)}
+                          alt=""
+                        />
+                        <span className="truncate max-w-20">{name}</span>
+                        {row?.error ? (
+                          <span className="text-rose-300">失败</span>
+                        ) : row?.saved ? (
+                          <Check size={12} className="text-emerald-300" />
+                        ) : null}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
           {/* Bottom Floating Quick Toggle Bar */}
           <div className="h-11 shrink-0 px-4 border-t border-white/[0.06] bg-[#0f1118]/95 flex items-center justify-between gap-3">
             <div className="flex items-center gap-1.5">
@@ -1311,7 +1111,11 @@ export const CreativeStudioModal: React.FC = () => {
                   { key: "showLcdGlass", label: "玻璃反光" },
                 ] as const
               ).map(({ key, label }) => {
-                if (!confirmedCamera && (key === "showCameraBody" || key === "showLcdHud" || key === "showLcdGlass")) return null;
+                if (
+                  !confirmedCamera &&
+                  (key === "showCameraBody" || key === "showLcdHud" || key === "showLcdGlass")
+                )
+                  return null;
                 const on = studio[key];
                 return (
                   <button
@@ -1331,11 +1135,7 @@ export const CreativeStudioModal: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2 text-[11px] text-zinc-400">
-              {matchResult && (
-                <span className="hidden xl:inline text-zinc-500">
-                  {matchLabel}
-                </span>
-              )}
+              {matchResult && <span className="hidden xl:inline text-zinc-500">{matchLabel}</span>}
               {lastSaved && (
                 <button
                   type="button"
@@ -1346,23 +1146,27 @@ export const CreativeStudioModal: React.FC = () => {
                   打开成图位置
                 </button>
               )}
-              <button type="button" title="撤销 (Ctrl+Z)" disabled={!history.canUndo}
-                className="disabled:opacity-30 hover:text-white" onClick={history.undo}>
+              <button
+                type="button"
+                title="撤销 (Ctrl+Z)"
+                disabled={!view.canUndo}
+                className="disabled:opacity-30 hover:text-white"
+                onClick={native.undo}
+              >
                 <Undo2 className="w-4 h-4" />
               </button>
-              <button type="button" title="重做 (Ctrl+Shift+Z)" disabled={!history.canRedo}
-                className="disabled:opacity-30 hover:text-white" onClick={history.redo}>
+              <button
+                type="button"
+                title="重做 (Ctrl+Shift+Z)"
+                disabled={!view.canRedo}
+                className="disabled:opacity-30 hover:text-white"
+                onClick={native.redo}
+              >
                 <Redo2 className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => updateStudio({
-                  ...DEFAULT_STUDIO_STATE,
-                  photoFit: "cover",
-                  manualCamera: studio.manualCamera,
-                  cameraId: studio.cameraId,
-                  colorwayId: studio.colorwayId,
-                })}
+                onClick={() => native.send({ op: "reset" })}
                 title="重置排版参数"
                 className="p-1.5 rounded-md hover:bg-white/[0.08] text-zinc-400 hover:text-zinc-100 transition"
               >
@@ -1377,128 +1181,133 @@ export const CreativeStudioModal: React.FC = () => {
           {/* Camera Colorway & Scale */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-zinc-300">
-                机身外观与比例
-              </span>
+              <span className="text-[11px] font-semibold text-zinc-300">机身外观与比例</span>
               <span className="text-[10px] text-zinc-500 truncate max-w-[130px]">
                 {cameraName || "未指定机身"}
               </span>
             </div>
 
             {!confirmedCamera ? (
-              <button type="button" className="text-amber-300 text-xs" onClick={() => setLeftTab("cameras")}>
-                未精确匹配，点击选择机身
-              </button>
-            ) : <>
-            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  setCalibratorTarget(activeCamera);
-                  setCalibratorOpen(true);
-                }}
-                className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-amber-500/14 hover:bg-amber-500/24 border border-amber-400/35 text-[11px] font-medium text-amber-200 transition"
+                className="text-amber-300 text-xs"
+                onClick={() => setLeftTab("cameras")}
               >
-                <Upload className="w-3.5 h-3.5" />
-                {hasRealCameraPhoto ? "更换 / 校准实机图" : "绑定实机背面图"}
+                未精确匹配，点击选择机身
               </button>
-              {!activeCamera.isCustom && Boolean(activeCamera.customImagePath) && (
-                <button
-                  type="button"
-                  onClick={() => void handleClearCameraOverride(activeCamera.id)}
-                  title="恢复默认机身"
-                  aria-label="恢复默认机身"
-                  className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {bundledBody && cameraBody?.kind === "bundled" && (
-              <details className="text-[11px] text-zinc-400">
-                <summary className="cursor-pointer">内置实机图来源</summary>
-                <div className="mt-1.5 space-y-1">
-                  <p>{bundledBody.author} · Wikimedia Commons</p>
-                  <p>已去除背景、裁切并标定屏幕开窗。</p>
-                  <div className="flex gap-3">
-                    {[
-                      ["原始照片", bundledBody.sourceUrl],
-                      ["CC BY-SA 4.0", bundledBody.licenseUrl],
-                    ].map(([label, url]) => (
-                      <button
-                        key={url}
-                        type="button"
-                        className="text-amber-200 underline underline-offset-2"
-                        onClick={() => void openUrl(url).catch(() => {
-                          store.pushToast("无法打开素材来源链接", "warn");
-                        })}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </details>
-            )}
-
-            {!cameraBody && activeCamera.colorways.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {activeCamera.colorways.map((cw) => {
-                  const active = renderState.colorwayId === cw.id;
-                  return (
+            ) : (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCalibratorTarget(activeCamera);
+                      setCalibratorOpen(true);
+                    }}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-amber-500/14 hover:bg-amber-500/24 border border-amber-400/35 text-[11px] font-medium text-amber-200 transition"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    {frame?.photographic ? "更换 / 校准实机图" : "绑定实机背面图"}
+                  </button>
+                  {!activeCamera.isCustom && Boolean(activeCamera.customImagePath) && (
                     <button
-                      key={cw.id}
                       type="button"
-                      onClick={() => updateStudio({ cameraId: activeCamera.id, colorwayId: cw.id })}
-                      className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] transition ${
-                        active
-                          ? "bg-amber-500/15 border-amber-400/60 text-amber-200"
-                          : "bg-white/[0.03] border-white/[0.07] text-zinc-400 hover:text-zinc-200"
-                      }`}
+                      onClick={() => void handleClearCameraOverride(activeCamera.id)}
+                      title="恢复默认机身"
+                      aria-label="恢复默认机身"
+                      className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300"
                     >
-                      <span
-                        className="w-3 h-3 rounded-full border border-white/25 shrink-0"
-                        style={{
-                          background: `linear-gradient(135deg, ${cw.topPlateHex} 45%, ${cw.bodyHex} 55%)`,
-                        }}
-                      />
-                      <span>{cw.name}</span>
+                      <RotateCcw className="w-3.5 h-3.5" />
                     </button>
-                  );
-                })}
-              </div>
-            )}
+                  )}
+                </div>
 
-            <label className="block space-y-1">
-              <div className="flex justify-between text-[11px] text-zinc-400">
-                <span>机身大小</span>
-                <span className="tabular-nums">
-                  {Math.round(studio.cameraScale * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.7}
-                max={1.35}
-                step={0.05}
-                value={studio.cameraScale}
-                onChange={(e) =>
-                  updateStudio({ cameraScale: Number(e.target.value) })
-                }
-                className="w-full accent-amber-400"
-              />
-            </label>
-            </>}
+                {bundledBody && frame?.bundled && (
+                  <details className="text-[11px] text-zinc-400">
+                    <summary className="cursor-pointer">内置实机图来源</summary>
+                    <div className="mt-1.5 space-y-1">
+                      <p>{bundledBody.author} · Wikimedia Commons</p>
+                      <p>已去除背景、裁切并标定屏幕开窗。</p>
+                      <div className="flex gap-3">
+                        {[
+                          ["原始照片", bundledBody.sourceUrl],
+                          ["CC BY-SA 4.0", bundledBody.licenseUrl],
+                        ].map(([label, url]) => (
+                          <button
+                            key={url}
+                            type="button"
+                            className="text-amber-200 underline underline-offset-2"
+                            onClick={() =>
+                              void openUrl(url).catch(() => {
+                                store.pushToast("无法打开素材来源链接", "warn");
+                              })
+                            }
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </details>
+                )}
+
+                {!frame?.photographic && activeCamera.colorways.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeCamera.colorways.map((cw) => {
+                      const active =
+                        (studio.manualCamera
+                          ? studio.colorwayId
+                          : activeCamera.colorways[0]?.id) === cw.id;
+                      return (
+                        <button
+                          key={cw.id}
+                          type="button"
+                          onClick={() =>
+                            updateStudio({ cameraId: activeCamera.id, colorwayId: cw.id })
+                          }
+                          className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] transition ${
+                            active
+                              ? "bg-amber-500/15 border-amber-400/60 text-amber-200"
+                              : "bg-white/[0.03] border-white/[0.07] text-zinc-400 hover:text-zinc-200"
+                          }`}
+                        >
+                          <span
+                            className="w-3 h-3 rounded-full border border-white/25 shrink-0"
+                            style={{
+                              background: `linear-gradient(135deg, ${cw.topPlateHex} 45%, ${cw.bodyHex} 55%)`,
+                            }}
+                          />
+                          <span>{cw.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[11px] text-zinc-400">
+                    <span>机身大小</span>
+                    <span className="tabular-nums">{Math.round(studio.cameraScale * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.7}
+                    max={1.35}
+                    step={0.05}
+                    value={studio.cameraScale}
+                    onChange={(e) => updateStudio({ cameraScale: Number(e.target.value) })}
+                    className="w-full accent-amber-400"
+                  />
+                </label>
+              </>
+            )}
           </section>
 
           <div className="h-px bg-white/[0.07]" />
 
           {/* Canvas Aspect, Background & Paper Grain */}
           <section className="space-y-2.5">
-            <span className="text-[11px] font-semibold text-zinc-300">
-              画布比例与纸面质感
-            </span>
+            <span className="text-[11px] font-semibold text-zinc-300">画布比例与纸面质感</span>
 
             <div className="grid grid-cols-4 gap-1">
               {STUDIO_ASPECT_PRESETS.map((p) => (
@@ -1507,7 +1316,8 @@ export const CreativeStudioModal: React.FC = () => {
                   type="button"
                   onClick={() => updateStudio({ aspectPreset: p.id })}
                   className={`py-1 rounded-lg text-[11px] font-medium border transition ${
-                    orientedAspectLabel(studio.aspectPreset, studio.orientation) === orientedAspectLabel(p.id, studio.orientation)
+                    orientedAspectLabel(studio.aspectPreset, studio.orientation) ===
+                    orientedAspectLabel(p.id, studio.orientation)
                       ? "bg-amber-500/18 border-amber-400/50 text-amber-200"
                       : "bg-white/[0.03] border-white/[0.06] text-zinc-400 hover:text-zinc-100"
                   }`}
@@ -1520,9 +1330,7 @@ export const CreativeStudioModal: React.FC = () => {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-zinc-400">
                 <span>画布底色</span>
-                <span className="font-mono text-[10px] uppercase">
-                  {studio.canvasBg}
-                </span>
+                <span className="font-mono text-[10px] uppercase">{studio.canvasBg}</span>
               </div>
               <div className="grid grid-cols-8 gap-1.5">
                 {CANVAS_BG_SWATCHES.map((s) => (
@@ -1542,9 +1350,7 @@ export const CreativeStudioModal: React.FC = () => {
               </div>
               {/* Extracted Photo Palette Quick Picks + Custom Color */}
               <div className="flex items-center gap-1.5 pt-1">
-                <span className="text-[10px] text-zinc-500 shrink-0">
-                  画面取色
-                </span>
+                <span className="text-[10px] text-zinc-500 shrink-0">画面取色</span>
                 {paletteColors.slice(0, 5).map((hex, i) => (
                   <button
                     key={`${hex}-${i}`}
@@ -1580,9 +1386,7 @@ export const CreativeStudioModal: React.FC = () => {
                 min={0}
                 max={100}
                 value={studio.paperGrain}
-                onChange={(e) =>
-                  updateStudio({ paperGrain: Number(e.target.value) })
-                }
+                onChange={(e) => updateStudio({ paperGrain: Number(e.target.value) })}
                 className="w-full accent-amber-400"
               />
             </label>
@@ -1593,15 +1397,11 @@ export const CreativeStudioModal: React.FC = () => {
           {/* Photo Framing & Flip */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-zinc-300">
-                照片构图与阴影
-              </span>
+              <span className="text-[11px] font-semibold text-zinc-300">照片构图与阴影</span>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() =>
-                    updateStudio({ photoFlipH: !studio.photoFlipH })
-                  }
+                  onClick={() => updateStudio({ photoFlipH: !studio.photoFlipH })}
                   title="水平翻转"
                   className={`p-1 rounded-md border transition ${
                     studio.photoFlipH
@@ -1613,9 +1413,7 @@ export const CreativeStudioModal: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    updateStudio({ photoFlipV: !studio.photoFlipV })
-                  }
+                  onClick={() => updateStudio({ photoFlipV: !studio.photoFlipV })}
                   title="垂直翻转"
                   className={`p-1 rounded-md border transition ${
                     studio.photoFlipV
@@ -1629,104 +1427,109 @@ export const CreativeStudioModal: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-1 text-[11px]">
-              {(["cover", "contain"] as const).map(mode => (
-                <button key={mode} type="button"
+              {(["cover", "contain"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
                   aria-pressed={(studio.photoFit ?? "cover") === mode}
                   className="flex-1 rounded-lg py-1.5 bg-white/5 aria-pressed:bg-amber-500/15 aria-pressed:text-amber-300"
-                  onClick={() => updateStudio({ photoFit: mode, photoZoom: 1, photoOffsetX: 0, photoOffsetY: 0 })}>
+                  onClick={() =>
+                    updateStudio({ photoFit: mode, photoZoom: 1, photoOffsetX: 0, photoOffsetY: 0 })
+                  }
+                >
                   {mode === "cover" ? "填充画框" : "完整显示"}
                 </button>
               ))}
-              <button type="button" onClick={resetCrop} className="px-1.5 text-zinc-400 hover:text-white">复位</button>
+              <button
+                type="button"
+                onClick={resetCrop}
+                className="px-1.5 text-zinc-400 hover:text-white"
+              >
+                复位
+              </button>
             </div>
             <p className="text-[10px] text-zinc-400">
-              {studio.photoFit === "contain" ? "主图完整显示，机身屏幕仍按比例填充" : "拖动主图调整构图，双击恢复居中"}
+              {studio.photoFit === "contain"
+                ? "主图完整显示，机身屏幕仍按比例填充"
+                : "拖动主图调整构图，双击恢复居中"}
             </p>
 
-            {studio.templateId !== "editorial_spread" && <>
-            <label className="block space-y-1">
-              <div className="flex justify-between text-[11px] text-zinc-400">
-                <span>画面留白边距</span>
-                <span className="tabular-nums">
-                  {Math.round(studio.photoPadding * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.5}
-                max={1.5}
-                step={0.05}
-                value={studio.photoPadding}
-                onChange={(e) =>
-                  updateStudio({ photoPadding: Number(e.target.value) })
-                }
-                className="w-full accent-amber-400"
-              />
-            </label>
+            {studio.templateId !== "editorial_spread" && (
+              <>
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[11px] text-zinc-400">
+                    <span>画面留白边距</span>
+                    <span className="tabular-nums">{Math.round(studio.photoPadding * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={1.5}
+                    step={0.05}
+                    value={studio.photoPadding}
+                    onChange={(e) => updateStudio({ photoPadding: Number(e.target.value) })}
+                    className="w-full accent-amber-400"
+                  />
+                </label>
 
-            {studio.photoFit !== "contain" && <label className="block space-y-1">
-              <div className="flex justify-between text-[11px] text-zinc-400">
-                <span>照片圆角</span>
-                <span className="tabular-nums">{studio.photoRadius}</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={50}
-                value={studio.photoRadius}
-                onChange={(e) =>
-                  updateStudio({ photoRadius: Number(e.target.value) })
-                }
-                className="w-full accent-amber-400"
-              />
-            </label>}
+                {studio.photoFit !== "contain" && (
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-[11px] text-zinc-400">
+                      <span>照片圆角</span>
+                      <span className="tabular-nums">{studio.photoRadius}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={50}
+                      value={studio.photoRadius}
+                      onChange={(e) => updateStudio({ photoRadius: Number(e.target.value) })}
+                      className="w-full accent-amber-400"
+                    />
+                  </label>
+                )}
 
-            <label className="block space-y-1">
-              <div className="flex justify-between text-[11px] text-zinc-400">
-                <span>悬浮阴影</span>
-                <span className="tabular-nums">{studio.photoShadow}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={studio.photoShadow}
-                onChange={(e) =>
-                  updateStudio({ photoShadow: Number(e.target.value) })
-                }
-                className="w-full accent-amber-400"
-              />
-            </label>
-            </>}
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[11px] text-zinc-400">
+                    <span>悬浮阴影</span>
+                    <span className="tabular-nums">{studio.photoShadow}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={studio.photoShadow}
+                    onChange={(e) => updateStudio({ photoShadow: Number(e.target.value) })}
+                    className="w-full accent-amber-400"
+                  />
+                </label>
+              </>
+            )}
 
-            {studio.photoFit !== "contain" && <label className="block space-y-1">
-              <div className="flex justify-between text-[11px] text-zinc-400">
-                <span>取景缩放</span>
-                <span className="tabular-nums">
-                  {studio.photoZoom.toFixed(2)}x
-                </span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={2.4}
-                step={0.05}
-                value={studio.photoZoom}
-                onChange={(e) =>
-                  updateStudio({ photoZoom: Number(e.target.value) })
-                }
-                className="w-full accent-amber-400"
-              />
-            </label>}
+            {studio.photoFit !== "contain" && (
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px] text-zinc-400">
+                  <span>取景缩放</span>
+                  <span className="tabular-nums">{studio.photoZoom.toFixed(2)}x</span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={2.4}
+                  step={0.05}
+                  value={studio.photoZoom}
+                  onChange={(e) => updateStudio({ photoZoom: Number(e.target.value) })}
+                  className="w-full accent-amber-400"
+                />
+              </label>
+            )}
           </section>
 
           <div className="h-px bg-white/[0.07]" />
 
           {/* Custom Text Overrides */}
           <section className="space-y-2">
-            <span className="text-[11px] font-semibold text-zinc-300">
-              标题与注脚覆盖
-            </span>
+            <span className="text-[11px] font-semibold text-zinc-300">标题与注脚覆盖</span>
             <input
               type="text"
               value={studio.customTitle}
@@ -1747,9 +1550,7 @@ export const CreativeStudioModal: React.FC = () => {
 
           {/* Export Output Options */}
           <section className="space-y-2.5 pb-4">
-            <span className="text-[11px] font-semibold text-zinc-300">
-              高清导出规格
-            </span>
+            <span className="text-[11px] font-semibold text-zinc-300">高清导出规格</span>
 
             <div className="grid grid-cols-3 gap-1">
               {OUTPUT_FORMATS.map((f) => (
@@ -1788,15 +1589,27 @@ export const CreativeStudioModal: React.FC = () => {
             {outputFormat !== "png" && (
               <label className="block text-[11px] text-zinc-300">
                 压缩质量 {jpegQuality}%
-                <input type="range" min={50} max={100} value={jpegQuality}
-                  onChange={e => setJpegQuality(Number(e.target.value))} className="w-full accent-amber-400" />
+                <input
+                  type="range"
+                  min={50}
+                  max={100}
+                  value={jpegQuality}
+                  onChange={(e) => setJpegQuality(Number(e.target.value))}
+                  className="w-full accent-amber-400"
+                />
               </label>
             )}
             {outputFormat === "jpg" && (
               <label className="flex gap-2 items-start text-[11px] text-zinc-300">
-                <input className="accent-amber-400" type="checkbox" checked={includeSourceMetadata}
-                  onChange={e => setIncludeSourceMetadata(e.target.checked)} />
-                <span>复制原始元数据（可能包含 GPS）<br />
+                <input
+                  className="accent-amber-400"
+                  type="checkbox"
+                  checked={includeSourceMetadata}
+                  onChange={(e) => setIncludeSourceMetadata(e.target.checked)}
+                />
+                <span>
+                  复制原始元数据（可能包含 GPS）
+                  <br />
                   <span className="text-zinc-400">不影响画面上的拍摄参数</span>
                 </span>
               </label>
@@ -1830,8 +1643,7 @@ export const CreativeStudioModal: React.FC = () => {
       <CameraPhotoCalibratorModal
         open={calibratorOpen}
         targetCamera={calibratorTarget}
-        samplePhoto={sourceImg}
-        sampleAsset={currentAsset}
+
         onClose={() => setCalibratorOpen(false)}
         onSaved={handleCameraPhotoSaved}
         onNotify={(msg, tone) => store.pushToast(msg, tone)}

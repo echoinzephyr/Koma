@@ -86,38 +86,8 @@ interface MonthAnchor {
   count: number;
 }
 
-interface BurstMeta {
-  key: string;
-  ids: string[];
-  count: number;
-  expanded: boolean;
-  isHead: boolean;
-}
-
-const BURST_WINDOW_MS = 1500;
-
-function parseCapturedMs(ts: string): number {
-  const ms = Date.parse(ts);
-  return Number.isFinite(ms) ? ms : NaN;
-}
-
-function pickBestBurstCover(group: MediaAsset[]): MediaAsset {
-  let best = group[0];
-  let bestScore =
-    (best.flag === "picked" ? 100 : best.flag === "rejected" ? -10 : 0) +
-    best.rating * 10;
-  for (let i = 1; i < group.length; i++) {
-    const a = group[i];
-    const score =
-      (a.flag === "picked" ? 100 : a.flag === "rejected" ? -10 : 0) +
-      a.rating * 10;
-    if (score > bestScore) {
-      best = a;
-      bestScore = score;
-    }
-  }
-  return best;
-}
+import { displayStacks, type Stack } from "./grid/burstGrouping";
+import { invoke } from "@tauri-apps/api/core";
 
 const WEEKDAY_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -256,6 +226,7 @@ export const PhotoGrid: React.FC = () => {
       store.minRating,
       store.formatFilter,
       store.flagFilter,
+      store.colorLabelFilter,
       store.searchQuery,
       store.sortMode,
     ],
@@ -294,79 +265,31 @@ export const PhotoGrid: React.FC = () => {
   const isTimeSort =
     store.sortMode === "timeDesc" || store.sortMode === "timeAsc";
 
-  // Non-destructive Burst Stacking: fold contiguous shots within <= 1.5s into one clean stack card
-  const { visibleAssets, burstMetaMap } = useMemo(() => {
-    const metaMap = new Map<string, BurstMeta>();
-    if (!store.burstStacking || !isTimeSort || filtered.length < 2) {
-      return { visibleAssets: filtered, burstMetaMap: metaMap };
-    }
-
-    const expandedSet = new Set(store.expandedBurstKeys);
-    const out: MediaAsset[] = [];
-    let i = 0;
-
-    while (i < filtered.length) {
-      const first = filtered[i];
-      if (first.kind === "video") {
-        out.push(first);
-        i += 1;
-        continue;
-      }
-
-      const cluster: MediaAsset[] = [first];
-      let prevMs = parseCapturedMs(first.capturedAt);
-      let j = i + 1;
-      while (j < filtered.length) {
-        const cur = filtered[j];
-        if (cur.kind === "video" || cur.dateGroup !== first.dateGroup) break;
-        const curMs = parseCapturedMs(cur.capturedAt);
-        if (
-          Number.isFinite(prevMs) &&
-          Number.isFinite(curMs) &&
-          Math.abs(curMs - prevMs) <= BURST_WINDOW_MS
-        ) {
-          cluster.push(cur);
-          prevMs = curMs;
-          j += 1;
-        } else {
-          break;
-        }
-      }
-
-      if (cluster.length >= 2) {
-        const key = `${cluster[0].id}__${cluster.length}`;
-        const ids = cluster.map((a) => a.id);
-        const expanded = expandedSet.has(key);
-        if (expanded) {
-          cluster.forEach((a, idx) => {
-            metaMap.set(a.id, {
-              key,
-              ids,
-              count: cluster.length,
-              expanded: true,
-              isHead: idx === 0,
-            });
-            out.push(a);
-          });
-        } else {
-          const cover = pickBestBurstCover(cluster);
-          metaMap.set(cover.id, {
-            key,
-            ids,
-            count: cluster.length,
-            expanded: false,
-            isHead: true,
-          });
-          out.push(cover);
-        }
-      } else {
-        out.push(first);
-      }
-      i = j;
-    }
-
-    return { visibleAssets: out, burstMetaMap: metaMap };
-  }, [filtered, store.burstStacking, store.expandedBurstKeys, isTimeSort]);
+  const [groups, setGroups] = useState<{ assets: MediaAsset[]; rows: Stack[] }>();
+  const stacking = store.burstStacking && isTimeSort && filtered.length > 1;
+  useEffect(() => {
+    if (!stacking) return;
+    let stale = false;
+    void invoke<Stack[]>("burst_groups", { ids: filtered.map((a) => a.id) })
+      .then((rows) => {
+        if (!stale) setGroups({ assets: filtered, rows });
+      })
+      .catch(() => {
+        if (!stale) setGroups(undefined);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [filtered, stacking]);
+  const { visibleAssets, burstMetaMap } = useMemo(
+    () =>
+      displayStacks(
+        filtered,
+        stacking && groups?.assets === filtered ? groups.rows : [],
+        store.expandedBurstKeys,
+      ),
+    [filtered, groups, stacking, store.expandedBurstKeys],
+  );
 
   const showDateGroups =
     store.settings.groupByDate && isTimeSort && visibleAssets.length > 0;

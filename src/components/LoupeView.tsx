@@ -31,7 +31,7 @@ import {
   type CropRect,
 } from "../types/media";
 import { Filmstrip } from "./Filmstrip";
-import { WebGLPhotoCanvas, type HistogramData } from "./WebGLPhotoCanvas";
+import { NativePhoto, type HistogramData } from "./NativePhoto";
 
 interface LoupeViewProps {
   cropMode: boolean;
@@ -170,6 +170,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
   // Edge bounce visual state
   const [bounceClass, setBounceClass] = useState<string>("");
 
+  const [pixelView, setPixelView] = useState(false);
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
@@ -269,6 +270,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
   }, [store.edgeBounce?.seq, store.settings.enableAnimations]);
 
   useEffect(() => {
+    setPixelView(false);
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setFullLoadedId(null);
@@ -290,6 +292,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
 
   useEffect(() => {
     if (store.zoomTrigger === 0) return;
+    setPixelView(false);
     setZoom((z) => {
       if (z > 1.05) {
         setPan({ x: 0, y: 0 });
@@ -302,13 +305,15 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
   const renderAsset =
     (displayedId ? filtered.find((a) => a.id === displayedId) : null) ?? asset;
 
+  const inspect = pixelView || !!renderAsset?.editRecipe || cropMode || store.focusPeaking ||
+    store.showClipping || (store.rightPanelOpen && !store.rapidNav);
   const wantsFull =
     renderAsset &&
     renderAsset.kind !== "video" &&
-    (zoom > 1.05 || (store.rightPanelOpen && store.rightPanelTab === "edit"));
+    (pixelView || zoom > 1.05 || (store.rightPanelOpen && store.rightPanelTab === "edit"));
 
   useEffect(() => {
-    if (!renderAsset || !wantsFull || fullLoadedId === renderAsset.id) return;
+    if (inspect || !renderAsset || !wantsFull || fullLoadedId === renderAsset.id) return;
     let cancelled = false;
     setDecodingFull(true);
     const probe = new Image();
@@ -345,7 +350,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [renderAsset?.id, wantsFull, fullLoadedId]);
+  }, [renderAsset?.id, wantsFull, fullLoadedId, inspect]);
 
   if (!asset || !renderAsset) {
     return (
@@ -356,11 +361,6 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
   }
 
   const badge = kindBadge(asset.kind);
-  const imageSrc =
-    fullLoadedId === renderAsset.id
-      ? mediaUrl("full", renderAsset.id)
-      : mediaUrl("preview", renderAsset.id);
-
   // Directional transition class (auto-bypassed during rapid key-repeat for 0ms PPT-speed culling)
   const useAnim = store.settings.enableAnimations && !store.rapidNav;
   const stageAnimClass = !useAnim
@@ -380,7 +380,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
     if (
       store.settings.loupeWheelAction === "navigate" &&
       !e.ctrlKey &&
-      zoom <= 1.02
+      !pixelView && zoom <= 1.02
     ) {
       const now = performance.now();
       if (now - lastWheelNavRef.current < 85) return;
@@ -390,6 +390,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
       }
       return;
     }
+    setPixelView(false);
     const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
     setZoom((prev) => {
       const next = Math.max(1, Math.min(5, prev * factor));
@@ -402,7 +403,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (zoom <= 1.02 || cropMode || asset.kind === "video") return;
+    if ((!pixelView && zoom <= 1.02) || cropMode || asset.kind === "video") return;
     e.preventDefault();
     setIsPanning(true);
     draggingRef.current = {
@@ -448,7 +449,8 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
         onMouseDown={handleMouseDown}
         onDoubleClick={() => {
           if (cropMode || asset.kind === "video") return;
-          if (zoom > 1.05) {
+          setPixelView(false);
+          if (pixelView || zoom > 1.05) {
             setZoom(1);
             setPan({ x: 0, y: 0 });
           } else {
@@ -456,7 +458,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
           }
         }}
         className={`relative flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center px-12 py-3 ${
-          zoom > 1.02 && !cropMode ? "cursor-grab active:cursor-grabbing" : ""
+          (pixelView || zoom > 1.02) && !cropMode ? "cursor-grab active:cursor-grabbing" : ""
         }`}
       >
         {/* Subtle transient status badges */}
@@ -488,7 +490,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               fullLoadedId === renderAsset.id &&
               zoom > 1.05 && (
                 <span className="pv-popover-in px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-[11px] backdrop-blur-md">
-                  100% 全尺寸画质
+                  已加载全尺寸
                 </span>
               )}
           </div>
@@ -564,11 +566,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                 playsInline
                 className="max-w-full max-h-full rounded-lg shadow-2xl bg-black"
               />
-            ) : !renderAsset.editRecipe &&
-              !cropMode &&
-              !store.focusPeaking &&
-              !store.showClipping &&
-              !(store.rightPanelOpen && store.rightPanelTab === "edit") ? (
+            ) : !inspect ? (
               /* Fast native hardware-accelerated <img> path for instant PPT-speed arrow-key flipping! */
               <div
                 style={{
@@ -599,9 +597,15 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                 }}
                 className="w-full h-full flex items-center justify-center"
               >
-                <WebGLPhotoCanvas
-                  src={imageSrc}
-                  fallbackSrc={mediaUrl("preview", renderAsset.id)}
+                <NativePhoto
+                  slot={0}
+                  assetId={renderAsset.id}
+                  full={!!wantsFull}
+                  pixelView={pixelView}
+                  onResolution={(ready, loading) => {
+                    setFullLoadedId(ready ? renderAsset.id : null);
+                    setDecodingFull(loading);
+                  }}
                   recipe={renderAsset.editRecipe}
                   bypassEdits={store.showBeforeAfter}
                   focusPeaking={store.focusPeaking}
@@ -723,6 +727,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.currentTarget.blur();
+                  setPixelView(false);
                   const next = Math.max(1, zoom / 1.3);
                   setZoom(next);
                   if (next <= 1.02) setPan({ x: 0, y: 0 });
@@ -736,7 +741,8 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  if (zoom > 1.05) {
+                  setPixelView(false);
+                  if (pixelView || zoom > 1.05) {
                     setZoom(1);
                     setPan({ x: 0, y: 0 });
                   } else {
@@ -746,18 +752,31 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                 className="px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums text-zinc-200 hover:bg-white/[0.07] active:scale-95 transition"
                 title={`切换 ${Math.round(preferredZoomScale * 100)}% 查对焦 (Z)`}
               >
-                {zoom <= 1.02 ? "适应" : `${Math.round(zoom * 100)}%`}
+                {pixelView ? "100%" : zoom <= 1.02 ? "适应" : `${Math.round(zoom * 100)}%`}
               </button>
               <button
                 type="button"
                 onClick={(e) => {
                   e.currentTarget.blur();
+                  setPixelView(false);
                   setZoom(Math.min(5, zoom * 1.3));
                 }}
                 className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
                 title="放大"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                title="按原始像素查焦 (1:1)"
+                aria-pressed={pixelView}
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                  setPixelView(!pixelView);
+                }}
+                className="rounded px-1.5 py-0.5 text-[11px] text-zinc-300 hover:bg-white/10 aria-pressed:text-amber-300"
+              >
+                1:1
               </button>
 
               <button

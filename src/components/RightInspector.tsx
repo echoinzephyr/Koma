@@ -33,7 +33,7 @@ import {
   type EditRecipe,
 } from "../types/media";
 import { EditableNumber } from "./EditableNumber";
-import type { HistogramData } from "./WebGLPhotoCanvas";
+import type { HistogramData } from "./NativePhoto";
 
 interface RightInspectorProps {
   histogram: HistogramData | null;

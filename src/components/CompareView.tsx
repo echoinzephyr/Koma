@@ -14,7 +14,7 @@ import { getFocusPeakingOption } from "../lib/accentTheme";
 import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
 import { kindBadge, mediaUrl } from "../types/media";
 import { Filmstrip } from "./Filmstrip";
-import { WebGLPhotoCanvas } from "./WebGLPhotoCanvas";
+import { NativePhoto } from "./NativePhoto";
 
 export const CompareView: React.FC = () => {
   const store = usePhotoStore();
@@ -25,6 +25,7 @@ export const CompareView: React.FC = () => {
     .filter((a): a is NonNullable<typeof a> => Boolean(a));
 
   // Shared zoom/pan when sync-locked; per-pane overrides when unlocked
+  const [pixelView, setPixelView] = useState(false);
   const [sharedZoom, setSharedZoom] = useState(1);
   const [sharedPan, setSharedPan] = useState({ x: 0, y: 0 });
   const [paneStates, setPaneStates] = useState<
@@ -40,6 +41,7 @@ export const CompareView: React.FC = () => {
 
   useEffect(() => {
     if (store.zoomTrigger === 0) return;
+    setPixelView(false);
     if (sharedZoom > 1.05) {
       setSharedZoom(1);
       setSharedPan({ x: 0, y: 0 });
@@ -56,6 +58,7 @@ export const CompareView: React.FC = () => {
   };
 
   const applyZoom = (id: string, nextZoom: number) => {
+    setPixelView(false);
     const clamped = Math.max(1, Math.min(5, nextZoom));
     if (store.compareSyncLocked) {
       setSharedZoom(clamped);
@@ -73,7 +76,7 @@ export const CompareView: React.FC = () => {
 
   const handleMouseDown = (id: string, e: React.MouseEvent) => {
     const cur = getTransform(id);
-    if (cur.zoom <= 1.02) return;
+    if (!pixelView && cur.zoom <= 1.02) return;
     e.preventDefault();
     dragRef.current = {
       paneId: id,
@@ -132,7 +135,7 @@ export const CompareView: React.FC = () => {
             连拍并排对比 ({compareAssets.length} 张)
           </span>
           <span className="text-[11px] text-zinc-500">
-            滚轮或按 Z 同步放大至 100% 查眼部对焦，点击卡片顶部直接入选/淘汰
+            按 Z 快速放大，按 1:1 查看原始像素
           </span>
         </div>
 
@@ -188,6 +191,19 @@ export const CompareView: React.FC = () => {
             {store.compareSyncLocked ? "联动缩放已锁定" : "独立缩放"}
           </button>
 
+          <button
+            title="按原始像素查焦 (1:1)"
+            aria-pressed={pixelView}
+            onClick={() => {
+              setSharedPan({ x: 0, y: 0 });
+              setSharedZoom(1);
+              setPaneStates({});
+              setPixelView(!pixelView);
+            }}
+            className="px-2 py-1 rounded text-zinc-300 hover:bg-white/10 aria-pressed:text-amber-300"
+          >
+            1:1
+          </button>
           <div className="flex items-center gap-1 bg-black/40 rounded-lg px-1.5 py-0.5 border border-white/[0.08]">
             <button
               onClick={() => applyZoom(compareAssets[0].id, sharedZoom / 1.3)}
@@ -197,7 +213,8 @@ export const CompareView: React.FC = () => {
             </button>
             <button
               onClick={() => {
-                if (sharedZoom > 1.05) {
+                setPixelView(false);
+                if (pixelView || sharedZoom > 1.05) {
                   setSharedZoom(1);
                   setSharedPan({ x: 0, y: 0 });
                 } else {
@@ -206,7 +223,7 @@ export const CompareView: React.FC = () => {
               }}
               className="px-1.5 text-[11px] tabular-nums text-zinc-200"
             >
-              {sharedZoom <= 1.02 ? "适应" : `${Math.round(sharedZoom * 100)}%`}
+              {pixelView ? "100%" : sharedZoom <= 1.02 ? "适应" : `${Math.round(sharedZoom * 100)}%`}
             </button>
             <button
               onClick={() => applyZoom(compareAssets[0].id, sharedZoom * 1.3)}
@@ -220,11 +237,11 @@ export const CompareView: React.FC = () => {
 
       {/* Panes grid */}
       <div className={`flex-1 grid ${gridClass} gap-1.5 p-2 overflow-hidden`}>
-        {compareAssets.map((asset) => {
+        {compareAssets.map((asset, index) => {
           const tf = getTransform(asset.id);
           const badge = kindBadge(asset.kind);
           const isActive = store.activeAssetId === asset.id;
-          const useFull = tf.zoom > 1.05 && asset.kind !== "video";
+          const useFull = (pixelView || tf.zoom > 1.05) && asset.kind !== "video";
 
           return (
             <div
@@ -327,9 +344,9 @@ export const CompareView: React.FC = () => {
                   applyZoom(asset.id, tf.zoom * factor);
                 }}
                 onMouseDown={(e) => handleMouseDown(asset.id, e)}
-                onDoubleClick={() => applyZoom(asset.id, tf.zoom > 1.05 ? 1 : 2.4)}
+                onDoubleClick={() => applyZoom(asset.id, pixelView || tf.zoom > 1.05 ? 1 : 2.4)}
                 className={`flex-1 overflow-hidden flex items-center justify-center p-2 ${
-                  tf.zoom > 1.02 ? "cursor-grab active:cursor-grabbing" : ""
+                  pixelView || tf.zoom > 1.02 ? "cursor-grab active:cursor-grabbing" : ""
                 }`}
               >
                 <div
@@ -339,15 +356,30 @@ export const CompareView: React.FC = () => {
                   }}
                   className="w-full h-full flex items-center justify-center"
                 >
-                  <WebGLPhotoCanvas
-                    src={mediaUrl(useFull ? "full" : "preview", asset.id)}
-                    fallbackSrc={mediaUrl("preview", asset.id)}
-                    recipe={asset.editRecipe}
-                    focusPeaking={store.focusPeaking}
-                    peakingColor={getFocusPeakingOption(store.settings.focusPeakingColor).rgb01}
-                    showClipping={store.showClipping}
-                    className="max-w-full max-h-full"
-                  />
+                  {!pixelView && !asset.editRecipe && !store.focusPeaking && !store.showClipping ? (
+                    <img
+                      alt={asset.stem}
+                      draggable={false}
+                      className="w-full h-full object-contain"
+                      src={mediaUrl(useFull ? "full" : "preview", asset.id)}
+                      onError={(e) => {
+                        const preview = mediaUrl("preview", asset.id);
+                        if (useFull && e.currentTarget.src !== preview) e.currentTarget.src = preview;
+                      }}
+                    />
+                  ) : (
+                    <NativePhoto
+                      slot={index + 1}
+                      assetId={asset.id}
+                      full={useFull}
+                      pixelView={pixelView}
+                      recipe={asset.editRecipe}
+                      focusPeaking={store.focusPeaking}
+                      peakingColor={getFocusPeakingOption(store.settings.focusPeakingColor).rgb01}
+                      showClipping={store.showClipping}
+                      className="max-w-full max-h-full"
+                    />
+                  )}
                 </div>
               </div>
             </div>

@@ -1,4 +1,5 @@
 pub mod arw_fast;
+mod burst;
 pub mod cache;
 pub mod camera_studio;
 pub mod color_mgmt;
@@ -90,6 +91,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(state)
+        .manage(camera_studio::commands::Service::default())
+        .manage(camera_studio::frame::Frames::default())
+        .manage(camera_studio::inspect::Inspector::default())
         .manage(mcp)
         .manage(scheduler.clone())
         .register_asynchronous_uri_scheme_protocol("photoview", move |_ctx, request, responder| {
@@ -160,21 +164,30 @@ pub fn run() {
             commands::copy_file_path_to_clipboard,
             commands::start_drag_assets,
             commands::get_frame_output_dir,
-            commands::prepare_exif_frame_source,
-            commands::save_exif_frame,
-            commands::studio_list_camera_models,
-            commands::studio_prepare_camera_photo,
+            camera_studio::frame::native_frame_preview,
+            camera_studio::frame::native_frame_save,
+            camera_studio::frame::close_native_frame,
+            camera_studio::inspect::inspect_photo,
+            camera_studio::inspect::close_inspector,
+            camera_studio::inspect::adjust_crop,
+            burst::burst_groups,
+            camera_studio::commands::studio_open_session,
+            camera_studio::commands::studio_apply_edit,
+            camera_studio::commands::studio_write_draft,
+            camera_studio::commands::studio_preview,
+            camera_studio::commands::studio_start_export,
+            camera_studio::commands::studio_job_status,
+            camera_studio::commands::studio_cancel_job,
+            camera_studio::commands::studio_close_session,
+            camera_studio::commands::studio_prepare_camera_photo,
+            camera_studio::commands::studio_calibrate,
             commands::studio_attach_camera_photo,
             commands::studio_clear_camera_photo,
             commands::studio_import_camera_pack,
-            commands::studio_match_camera,
             commands::studio_import_custom_camera,
             commands::studio_delete_custom_camera,
-            commands::studio_read_custom_camera_image,
             commands::studio_list_drafts,
-            commands::studio_save_draft,
             commands::studio_delete_draft,
-            commands::studio_save_export,
             mcp::desktop::set_mcp_gallery_selection,
         ])
         .run(tauri::generate_context!())

@@ -28,14 +28,15 @@ Coming back from a shoot with a card full of `ARW + JPG` files, Windows Photos i
 
 ### 2. High-Speed Culling and Burst Comparison
 - **Chronological Timeline Gallery**: Groups shots by date with per-day selection, year/month/day calendar and lens filters, marquee box selection, and automatic burst stacking (`1.5s`).
-- **2–4 Shot Synchronized Compare**: Linked pan and zoom across burst shots with GPU **Focus Peaking (`A`)** and **Highlight / Shadow Clipping (`H`)** overlays.
+- **2–4 Shot Synchronized Compare** supports linked pan and zoom, native focus peaking (`A`), clipping overlays (`H`) and a 1:1 view for inspecting individual pixels.
 
-### 3. EXIF Frame Studio
-- **4 Curated Templates**: Gallery white border, darkroom vinyl frame, Polaroid margin, and frosted glass backdrop reading real camera, lens, focal length, aperture, shutter, ISO, and capture date while inheriting non-destructive edits and crops.
-- **One-Click Save or Clipboard Copy**: Exports JPG / PNG / WebP (preserving original EXIF on JPG) and **never writes any file onto a camera memory card**.
+### 3. Creative Studio and EXIF Frames
+- **Creative Studio** offers six layouts, camera matching and screen calibration, per-photo crops and undo, drafts and batch export. Sync styles across selected photos while keeping each composition. Cancel a batch and retry the unfinished photos.
+- **EXIF Frames** offers a white gallery border, darkroom frame, instant print margin and blurred backdrop. Both editors use Rust for layout, color conversion, rendering and saving.
+- **Save or copy** in JPG, PNG or WebP. Original EXIF is opt-in for JPG and independent of visible captions. The editors reject output to camera cards.
 
 ### 4. Non-Destructive Adjustments, XMP Sync, and Batch Export
-- **WebGL2 Real-Time Adjustments**: Exposure, temperature, tint, contrast, highlights, shadows, saturation, rotation, straighten, and free crop with hold-`\` before/after comparison.
+- **Native adjustments** include exposure, temperature, tint, contrast, highlights, shadows, saturation, rotation, straighten and free crop. Hold `\` for a before/after comparison.
 - **Bidirectional XMP Sidecar Support**: Reads existing `.xmp` ratings/labels/edits on scan and merges updates safely without discarding third-party tags when exporting.
 - **Smart Batch Archive Export**: Organizes outputs by date (`YYYY-MM-DD`, `YYYY/YYYY-MM-DD`, or flat), tracks export history to skip duplicates, and hands off originals to PhotoCraft, Lightroom, Photoshop, Capture One, darktable, or RawTherapee.
 
@@ -70,7 +71,7 @@ Press `?` inside Koma for the full shortcut overlay (physical key codes work eve
 | **Navigation** | `←` `→` / `J` `K` | Previous / Next item |
 | | `Space` / `Enter` | Toggle Grid ↔ Loupe |
 | | `G` / `Esc` | Return to Grid / Close modal or clear selection |
-| | `Z` / Double-Click | Toggle 100% zoom (triggers full RAW decode for RAW-only ARW) |
+| | `Z` / Double-Click | Toggle quick zoom. Use the 1:1 button for actual pixels. |
 | | `C` | Enter / Exit 2–4 shot Compare view |
 | | `A` / `H` | Toggle Focus Peaking / Clipping zebra |
 | | `Tab` | Focus mode (collapse / restore side panels) |
@@ -83,7 +84,8 @@ Press `?` inside Koma for the full shortcut overlay (physical key codes work eve
 ## Tech Stack
 
 - **Desktop Shell and Backend**: Tauri v2, Rust (`rayon`, `image`, `fast_image_resize`, `rawler`, `rusqlite`, `blake3`, `drag`, `rmcp`)
-- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Zustand, `@tanstack/react-virtual`, WebGL2
+- **Frontend** uses React 19, TypeScript, Tailwind CSS v4, Zustand and `@tanstack/react-virtual` for input, navigation and display.
+- **Image processing** runs in Rust using `image`, `fast_image_resize`, `tiny-skia`, `cosmic-text`, `moxcms` and `webp`. See the [migration and validation report](docs/creative-studio-rust-migration.zh-CN.md) and [third-party notices](THIRD-PARTY-STUDIO.txt).
 
 ## Building from Source
 

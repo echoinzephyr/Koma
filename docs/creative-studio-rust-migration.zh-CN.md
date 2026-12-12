@@ -2,11 +2,11 @@
 
 **目标是让 WebView 只处理界面与输入，Rust 持有作品状态并生成每一个成图像素。** 首先迁移创意工坊，再让独立 EXIF 相框、大图和对比复用同一套处理能力。保留 Tauri、React、Tailwind、SQLite、现有操作方式和文件格式。
 
-当前状态为方案与初步基准。线上基线为 [ec993bc](https://github.com/echoinzephyr/Koma/commit/ec993bcead0a0c8082ce45e3309c8d4cb90c5536)。迁移前先单独保存本地已有的草稿、匹配、隐私、构图和撤销等修复，并为该版本留存样图。新实现对照这个修复后的版本验收。
+**本地实现已覆盖 M0–M6。** GitHub 上的[迁移前基线 ec993bc](https://github.com/echoinzephyr/Koma/commit/ec993bcead0a0c8082ce45e3309c8d4cb90c5536)与本机包含草稿、匹配、隐私、构图和撤销修复的对照提交 `e01acfb` 分开保存。以下保留原计划和迁移前测量方法。文末列出实际验证范围、结果和限制。
 
 ## 1. 为什么先做单张原生出图
 
-[工坊组件](../src/components/CreativeStudioModal.tsx) 当前请求已调色的全尺寸图像，[Rust 命令](../src-tauri/src/commands.rs) 先将其编码成 PNG。WebView 解码后调用 Canvas 绘制、再次编码并把整个作品传回 Rust 保存。预览也会先加载大图再缩小，机身匹配另取一份预览用于取色。
+[工坊组件](../src/components/CreativeStudioModal.tsx) 迁移前请求已调色的全尺寸图像，[Rust 命令](../src-tauri/src/commands.rs) 先将其编码成 PNG。WebView 解码后调用 Canvas 绘制、再次编码并把整个作品传回 Rust 保存。预览也会先加载大图再缩小，机身匹配另取一份预览用于取色。
 
 2026-12-12 在开发机上用 6000 × 4000 合成 JPG 测得下表。Rust 为优化过的本地测试构建。三轮使用同一张图，首轮缓存为空，后两轮复用缓存。各列分别计时。
 
@@ -19,7 +19,7 @@
 
 原 JPG 为 6,863,870 字节，中间 PNG 为 49,807,396 字节。缓存未命中时未观察到加速。缓存预览有二次有损编码的可能，正式实现优先复用解码后的工作图，不能将缩略图用于高清导出。
 
-另用无界面 Chrome 关闭 Canvas 硬件加速，绘制 1500 × 1000 合成图片的「镜中景」，每档 5 次，含一次单像素读回。1200、3200、4096 像素长边的中位数依次为 48、231、519 ms。这组数据只衡量软件绘制，与 Rust 测试输入不同。不能把两组结果相加，也不能据此推断真实 WebView2 的 GPU 速度。尚未实测 IPC 时间、真实 ARW、峰值内存和迁移后收益。
+另用无界面 Chrome 关闭 Canvas 硬件加速，绘制 1500 × 1000 合成图片的「镜中景」，每档 5 次，含一次单像素读回。1200、3200、4096 像素长边的中位数依次为 48、231、519 ms。这组数据只衡量软件绘制，与 Rust 测试输入不同。不能把两组结果相加，也不能据此推断真实 WebView2 的 GPU 速度。当时还没有测量 IPC、真实 ARW 和峰值内存。
 
 在项目根目录复测 Rust 基准时使用项目内的临时目录。
 
@@ -53,39 +53,38 @@ Tauri 命令 → Rust 会话与版本化文档 → 统一排版与绘制指令
 
 ## 3. 代码迁移清单
 
-建议在 [camera_studio](../src-tauri/src/camera_studio.rs) 下按职责拆分，先用模块，待独立相框接入时抽取通用绘制层。
+实现入口是 [camera_studio](../src-tauri/src/camera_studio.rs)，依赖与许可文本见 [Windows 第三方声明](../THIRD-PARTY-STUDIO.txt)。
 
-| 模块 | 迁移内容与复用点 |
+| 模块 | 负责的逻辑 |
 | --- | --- |
-| `document.rs`、`session.rs` | 接管 [StudioCanvasState](../src/types/media.ts)、[撤销历史](../src/hooks/useStudioHistory.ts) 及草稿恢复。用 serde 定义带版本的文档，历史只保留参数差异或轻量快照。一次指针拖动对应一次撤销。 |
-| `layout.rs`、`templates/` | 迁移 [比例、排版、裁切和 EXIF 格式化](../src/lib/cameraStudioLayout.ts)。模板输出可测试的元素矩形、文字基线、图层顺序和裁切区域。模板目录、默认值和缩略图由 Rust 提供。 |
-| `source.rs`、`color.rs` | 复用 [图像缓存](../src-tauri/src/cache.rs)、[编辑配方](../src-tauri/src/editor_export.rs)、[色彩管理](../src-tauri/src/color_mgmt.rs) 和现有 RAW、HIF 读取。由同一张工作图生成预览与色卡，避免识别机身时重复读图。 |
-| `render/`、`text.rs` | 迁移 [六套模板](../src/lib/drawCameraStudio.ts) 和 [程序绘制机身](../src/lib/drawCameraHardware.ts)。处理文字排版、透明裁切、机背蒙版、屏幕透视、反光、颗粒和阴影。校准器使用同一套屏幕渲染。 |
-| `assets.rs` | 接管 [内置机身与覆盖顺序](../src/lib/studioCameraBody.ts)。α6700 素材随 Rust 打包，保留来源与授权信息。用户覆盖优先，缺失时依次回退到内置照片和插画，用实际加载的几何参数。 |
-| `preview.rs`、`jobs.rs` | 复用 [I/O 调度器](../src-tauri/src/io_scheduler.rs) 及图库版本。预览仅保留最新请求。导出任务使用不可变快照，按照片汇报结果。 |
-| `output.rs` | 复用相机卡拒写、同名保护、原子落盘与剪贴板。改造 [相框写入](../src-tauri/src/exif_frame.rs) 的元数据策略，分离文件名、EXIF 与输出色彩描述。 |
-| `commands.rs`、[前端 API](../src/lib/api.ts) | 只做命令适配、类型转换、进度分发和错误展示。旧独立相框仍调用的接口在其迁移完成前保留。 |
-
-**技术选型。** 先以 Rust CPU 渲染作为可复现的参考实现，继续使用已有的 image、fast_image_resize 和 Rayon。对 tiny-skia、cosmic-text、swash 做一个模板的验证，重点检查中文、字体回退、抗锯齿和便携包体积。用同一组样片评估 Rust 端 wgpu 对透视采样、调色与混合的加速效果，包含纹理上传、回读和显示时间。只有测出收益才启用对应 GPU 路径。设备不可用或驱动异常时切回 Rust CPU。依赖尚未引入，选型需通过 Windows 构建与许可检查。
+| [document](../src-tauri/src/camera_studio/document.rs)、[session](../src-tauri/src/camera_studio/session.rs) | 版本化文档、逐图恢复、撤销重做、模板目录和批量样式同步。一次拖动只占一次撤销。 |
+| [layout](../src-tauri/src/camera_studio/layout.rs)、[labels](../src-tauri/src/camera_studio/labels.rs)、[text](../src-tauri/src/camera_studio/text.rs) | 统一生成六套模板的矩形、文字位置、色卡与裁切区域，用 cosmic-text 和 swash 处理系统字体与回退。 |
+| [source](../src-tauri/src/camera_studio/source.rs)、[color_mgmt](../src-tauri/src/color_mgmt.rs) | 图像方向、moxcms ICC 转换、编辑配方、RAW 快预览和校样。图库缩放使用相同色彩转换，缓存键已更新。 |
+| [render](../src-tauri/src/camera_studio/render.rs)、[hardware](../src-tauri/src/camera_studio/hardware.rs)、[screen](../src-tauri/src/camera_studio/screen.rs) | 纸张、颗粒、阴影、tiny-skia 机身插画、屏幕四角反向采样与反光。校准和导出使用同一屏幕绘制逻辑。 |
+| [assets](../src-tauri/src/camera_studio/assets.rs) | 用户覆盖优先，其次是内置 α6700 照片与机身插画。保留[素材声明](../public/CAMERA-ASSET-CREDITS.txt)。 |
+| [preview](../src-tauri/src/camera_studio/preview.rs)、[memory](../src-tauri/src/camera_studio/memory.rs) | 复用工作图、色卡、静态纸张、阴影、缩放后的机身及字形，按可用物理内存调节解码并发。 |
+| [jobs](../src-tauri/src/camera_studio/jobs.rs)、[output](../src-tauri/src/camera_studio/output.rs) | 后台快照、按项结果、原片变更检测、JPG / PNG / 有损 WebP 编码、原子写入和同名保护。 |
+| [frame](../src-tauri/src/camera_studio/frame.rs)、[inspect](../src-tauri/src/camera_studio/inspect.rs)、[burst](../src-tauri/src/burst.rs) | 四款独立相框，大图和对比的调色、直方图、峰值、曝光、裁切约束，以及连拍分组和封面。图库选中状态、快捷键、视口平移与同步缩放留在 UI。 |
+| [原生命令](../src-tauri/src/camera_studio/commands.rs)、[UI 会话](../src/hooks/useNativeStudio.ts)、[查焦视图](../src/components/NativePhoto.tsx) | 传递编辑意图、合并手势、展示二进制最终预览、查询任务进度。 |
 
 ## 4. 命令与一致性
 
-下列接口是设计草案。前端使用生成的类型或契约测试跟踪 Rust 定义。
+下列为设计约束。实际命令由[桌面验收脚本](../scripts/studio-acceptance.mjs)调用并检查返回值。
 
 | 命令 | 请求与返回 |
 | --- | --- |
-| `studio_open_session` | 接收有序选片 ID、活动照片及可选草稿 ID，返回会话 ID、文档版本、模板目录和控件状态。 |
-| `studio_apply_edit` | 接收会话、基础版本、操作序号、手势 ID 和编辑意图。返回已确认版本及更新字段。拖动使用相对手势起点的累计位移，以便合并中间事件。 |
-| `studio_preview` | 接收会话、照片 ID、版本及目标像素尺寸，返回预览帧、命中区域和警告。前端只显示与当前会话、照片、版本及视口一致的结果。 |
+| `studio_open_session` | 接收有序选片 ID、活动照片，返回会话 ID、文档版本、模板目录和控件状态。 |
+| `studio_apply_edit` | 接收会话、基础版本、手势 ID 和编辑意图。返回已确认版本及更新字段。拖动使用相对手势起点的累计位移，以便合并中间事件。 |
+| `studio_preview` | 接收会话、版本及目标像素尺寸，活动照片由会话决定，返回预览帧、命中区域和警告。前端只显示与当前会话、照片、版本及视口一致的结果。 |
 | `studio_start_export` | 接收已确认版本、勾选 ID、格式、尺寸、目录及隐私选项，返回任务 ID。单张和批量使用相同实现。 |
-| `studio_job_status`、`studio_cancel_job` | 支持查询、取消和重新连接。事件携带任务 ID、照片 ID、进度、错误与已落盘路径。重试只提交失败项。 |
+| `studio_job_status`、`studio_cancel_job` | 支持查询、取消和重新连接。轮询返回任务 ID、照片 ID、结果、错误、已落盘路径及取消时的剩余项。重试按当前设置提交失败和未完成项。 |
 | `studio_close_session` | 取消过期预览并释放会话缓存。已开始的导出独立运行，用户可以显式取消。 |
 
-- **版本与快照**。会话绑定图库代次及资源指纹。照片切换不丢逐图构图。导出前提交最后一个拖动事件，冻结模板版本、编辑配方、机身覆盖、字体、元数据策略和输出选项。原文件变化或移除时明确报错，避免同 ID 错片。
+- **版本与快照**。会话绑定图库代次及资源指纹。照片切换不丢逐图构图。导出前提交最后一个拖动事件，冻结模板版本、编辑配方、机身覆盖、元数据策略和输出选项。原文件变化或移除时明确报错，避免同 ID 错片。
 - **调度和内存**。一次只运行一个全尺寸导出，预览优先。按字节限制解码图、纹理和临时画布，按可用内存决定并发。超大画布按块处理，阴影需保留邻接边界。取消时停止派发新文件，检查解码、合成和写盘边界，已成功文件保持不动。
-- **预览**。拖动期间只保留最后一个待处理请求，静止后补清晰帧。静态机身、纸张、文字和阴影分层缓存。缓存键包含源指纹、编辑配方、素材版本、排版参数、尺寸与色彩策略。若 RAW 预览来自相机内嵌 JPEG，标为快速预览，并提供与导出同源的精确校样。
+- **预览**。拖动期间只保留最后一个待处理请求，静止后补清晰帧。静态机身、纸张、字形和阴影复用缓存。缓存键包含源指纹、编辑配方、素材版本、排版参数、尺寸与色彩策略。若 RAW 预览来自相机内嵌 JPEG，标为快速预览，并提供与导出同源的精确校样。
 - **颜色和隐私**。输入侧识别方向和色彩空间，转换一次，首版统一输出 sRGB。用测试色块验证 Adobe RGB 和 Display P3，未知 ICC 明确提示。当前基于描述的识别需独立验证。保留 EXIF 时也不能把旧的宽色域 ICC 标到 sRGB 像素上。JPG 默认不复制原始元数据，画面上的参数独立控制。
-- **格式兼容**。逐一验证 JPG、PNG、WebP。现有 Rust 路径包含无损 WebP 编码，前端还有有损质量选项。切换前验证有损编码器、质量控制、许可及打包；不能静默忽略质量设置。
+- **格式兼容**。逐一验证 JPG、PNG、WebP。工坊与独立相框对 WebP 使用 libwebp 有损编码，质量范围为 50–100，PNG 保持无损。
 
 ## 5. 分期交付与退出条件
 
@@ -107,4 +106,53 @@ Tauri 命令 → Rust 会话与版本化文档 → 统一排版与绘制指令
 
 ### 发布与回退
 
-旧草稿原文保留，只在用户另存时写入新版本。迁移期间同一份作品从预览到导出使用同一个引擎。失败时给出明确提示并允许用户切回旧引擎重新预览。新模板扩展、Color Walk、接触印样等功能在原生排版稳定后接续[产品路线图](creative-studio-roadmap.zh-CN.md)。
+旧草稿原文保留，另存时写入 v1 文档。兼容性验证使用隔离的旧提交 `e01acfb`，通过脚本重建旧版参考图。正式程序只包含 Rust 渲染器，没有应用内的旧引擎切换按钮。要复查旧版本，可用 `git archive e01acfb -o .cache/studio-baseline.zip` 导出到独立目录，在那里构建便携版，保持其 data 目录与新版隔离。后续模板、Color Walk、接触印样等见[产品路线图](creative-studio-roadmap.zh-CN.md)。
+
+## 6. 本机验收记录
+
+2026-12-12，Windows 11 家庭版 10.0.26300、Ryzen 7 8845HS、RTX 4060 Laptop（驱动 32.0.16.2124）、NVMe SSD、WebView2 158.0.4370.61。测试使用 Windows release、custom-protocol、独立便携目录及本地合成样片，未接触用户图库和系统剪贴板。
+
+### 可复测的功能
+
+- **M0–M2**。六套模板各取横竖两个方向和 1200、3200、4096 三档长边。对照旧版的 36 张图，逐张核对画布尺寸和主图矩形，每个坐标允许相差 1 px。比较完整 RGB 图时，各张平均绝对通道差须小于 3/255。对照表按原比例缩放，旧版在左。文字、阴影、反光随字体回退和采样器有细微差异，未对每个字形作逐像素等同承诺。38 款机身逐一检查四角凸性、边界及实际开窗。旧草稿、未知版本拒绝、一次拖动一次撤销、切图恢复、校准和版本过期均有测试。
+- **M3**。Adobe RGB 和 Display P3 色块与参考矩阵比对。嵌入 Adobe RGB 和方向 6 的 JPG 经处理后分别保存并读回 JPG、PNG、WebP，检查方向、颜色、EXIF 开关、原片不变和旧 ICC 移除。未知 ICC 触发提示。旧色彩空间不随元数据复制。导出的像素按 sRGB 解释，不嵌入原片 ICC。分块缩放保留连续采样位置，合成阴影采用全局坐标。测试中缩小与整图一致，放大时最大通道差为 2/255。
+- **M4**。便携版扫描 22 个逻辑资源，含 19 张可用 JPG（5 组配对、横竖和 EXIF 旋转），另有 10 位合成 AV1 容器、损坏 JPG 和一个只有内嵌 JPEG 的模拟 ARW。正常导出 20 张，坏图与无法高清解码的 RAW 分别报错。导出中关闭工坊后后台任务继续。取消后可按当前设置重提未完成项和失败项。Rust 测试覆盖单张与批处理结果一致、重名、原片变化、图库换代及注入式 I/O 失败。模拟设备移除和磁盘写满，未实际拔卡或填满硬盘。
+- **M5–M6**。在独立的 WebView2 测试进程中多选、拖动、撤销重做、切换界面。独立相框的四种风格各自预览并写盘。大图与对比测量 2048 预览和 6000 × 4000 全尺寸成图、90° 旋转、直方图、峰值及曝光，检查联动缩放和 1:1。保持原有快速缩放倍率，1:1 单独按设备像素比显示。查焦成图由 Rust 编为高质量 JPEG，展示链路有损。连拍按机型、日期和 1.5 秒间隔归并，已有同步平移缩放保留，未新增自动配准算法。
+
+### 性能与边界
+
+同机每组 30 次，输入为 6,863,870 字节的 6000 × 4000 合成 JPG。前端基准发出命令、接收预览、解码图片，等到下一次 requestAnimationFrame。这个时间近似可显示时间，不包含显示器扫描输出。另用真实指针事件连续拖动 32 次，读到 28 个不同的预览版本。表中单位均为毫秒，P95 取排序后第 29 个样本。
+
+| 操作 | P50 | P95 | 样本条件 |
+| --- | ---: | ---: | --- |
+| 新会话首帧 | 187.9 | 254.6 | 工作图 0/30 命中，进程和系统文件缓存可复用 |
+| 来回切片 | 37.6 | 48.5 | 两张同内容 JPG，命中 29/30 |
+| 1200 px 拖动 | 30.3 | 36.6 | 命中 30/30，含编辑确认 |
+| 1200 px 清晰帧 | 36.3 | 42.5 | 命中 30/30，测单次补帧，不含手势排队 |
+| 3200 px JPG 写盘 | 320.8 | 326.5 | 质量 94，含 20 ms 间隔的任务查询 |
+
+- 首帧解码中位数 90.4 ms。拖动时，编辑确认、预览命令往返、前端解码的中位数分别为 2.0、23.4、3.7 ms。预览命令内部合成约 4.9 ms、JPEG 编码约 15.5 ms，预览包中位数 73,474 字节。高清导出没有全分辨率图像穿过 IPC。单次导出中位读盘、解码、合成、编码、写入分别为 3.3、88.6、59.3、125.6、11.9 ms。输入没有调色配方，调色阶段近零。各阶段分位数独立计算。
+- 旧提交在相同 WebView2 中的单独 Canvas 对照使用已解码的两张 JPG，切图、拖动含单像素读回和下一帧，P50/P95 分别为 17.1/204.6 和 50.2/57.1 ms。旧版直接合成 3200 px 并编码 JPG 为 75.9/101.0 ms，未计原片读取、Rust 中间 PNG、IPC 上传或写盘。两组计时边界不同，不能据此计算整条链路加速比。旧版首轮中间 PNG 约 49.8 MB，现已移除。
+- 原生性能组主程序工作集峰值约 264 MiB，含 WebView2 的采样工作集峰值约 665 MiB，GPU 提交量采样峰值约 603 MiB。含双图 1:1、相框和批处理的功能组分别约 420、1474、859 MiB。进程工作集相加可能重复计算共享页，GPU 提交量包含 WebView2，不表示独占显存。主程序由 28,493,312 增至 32,401,408 字节。
+- 一次只合成一张高清作品。工坊工作图缓存限 12 项且最多 96 MiB，查焦工作图限 12 项且最多 256 MiB。按可用内存估算并发额度，交互请求优先。缩放照片按约 400 万像素分条，最终输出画布仍需驻留内存。原生 CPU 路径已达到热预览和补帧目标。下一步优先评估 JPEG 编码耗时。本轮没有实现或实测 wgpu，无法断言 GPU 的净收益。
+- 模拟 ARW 仅用于验证内嵌预览与高清失败，合成 HIF 路径使用 FFmpeg 解码的 AV1 静态容器。实际 Sony 机身、完整传感器 RAW 和 HEVC HIF 的兼容性仍需真实样片确认。未进行实体相机卡热拔插或跨设备色度计验证。
+
+### 复测步骤
+
+在仓库根目录执行，需包含本地对照提交的 Git 历史、Node.js 22.4 或更新版本、Chrome、WebView2、FFmpeg 和 Rust MSVC 工具链。每次使用空闲的新端口，避免混入之前的测试数据。调试端口只供测试进程在本机使用，脚本结束后关闭实例。生成物保存在被 Git 忽略的 `.cache/studio-reference`、`.cache/studio-native` 和 `.cache/studio-tests` 目录下。
+
+```powershell
+$env:TEMP = (New-Item -ItemType Directory -Force -Path .cache/studio-tests).FullName
+$env:TMP = $env:TEMP
+$env:KOMA_BENCH_FIXTURES = (New-Item -ItemType Directory -Force -Path .cache/studio-tests/fixtures).FullName
+npm.cmd test
+npm.cmd run build
+node scripts/studio-reference.mjs
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib camera_studio -- --include-ignored
+node scripts/studio-fixtures.mjs
+cargo build --release --locked --manifest-path src-tauri/Cargo.toml --bins --features custom-protocol
+pwsh -NoProfile -File scripts/test-studio-webview.ps1 -Port 19741 -Mode accept
+pwsh -NoProfile -File scripts/test-studio-webview.ps1 -Port 19742 -Mode 30
+pwsh -NoProfile -File scripts/test-studio-webview.ps1 -Port 19743 -Mode legacy
+```
