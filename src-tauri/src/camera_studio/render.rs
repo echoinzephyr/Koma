@@ -283,6 +283,13 @@ impl Scene<'_> {
             plan.camera = None;
         }
         let labels = Labels::new(self.asset, d, self.camera);
+        #[cfg(windows)]
+        if layers.is_none() && !fast && edge >= 2048 {
+            if let Some(mut out) = super::gpu::base(self, &plan, labels.light) {
+                self.finish(&mut out, &plan, self.body, &labels)?;
+                return Ok((out, plan));
+            }
+        }
         let (mut out, body) = if let Some(cache) = layers {
             let key = Document {
                 photo_offset_x: 0.,
@@ -334,11 +341,22 @@ impl Scene<'_> {
             draw_photo(&mut out, self.source, plan.photo, d, fast, labels.light)?;
             (out, self.body)
         };
+        self.finish(&mut out, &plan, body, &labels)?;
+        Ok((out, plan))
+    }
+    pub(super) fn finish(
+        &self,
+        out: &mut RgbImage,
+        plan: &Layout,
+        body: Option<&Body>,
+        labels: &Labels,
+    ) -> Result<(), String> {
+        let d = self.document;
         if let Some(r) = plan.rule {
             for x in 0..r.w.round() as i32 {
                 for y in 0..r.h.round() as i32 {
                     dot(
-                        &mut out,
+                        out,
                         r.x.round() as i32 + x,
                         r.y.round() as i32 + y,
                         if labels.light { [24, 25, 29] } else { [255; 3] },
@@ -351,15 +369,15 @@ impl Scene<'_> {
             for x in -16i32..18 {
                 let a = 41. - (x - 1).abs() as f32 * 41. / 17.;
                 for y in 0..out.height() as i32 {
-                    dot(&mut out, fold as i32 + x, y, [0; 3], a as u8)
+                    dot(out, fold as i32 + x, y, [0; 3], a as u8)
                 }
             }
         }
         if let (Some(r), Some(c)) = (plan.camera, self.camera) {
-            super::screen::draw(&mut out, r, self.source, d, c, body, &labels.hud)?;
+            super::screen::draw(out, r, self.source, d, c, body, &labels.hud)?;
         }
-        labels.draw(&mut out, d, &plan.items, self.palette);
-        Ok((out, plan))
+        labels.draw(out, d, &plan.items, self.palette);
+        Ok(())
     }
 }
 

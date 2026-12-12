@@ -234,7 +234,7 @@ export async function acceptance(root) {
       full ? w === 6000 && h === 4000 : rotate90 === 90 ? h === 2048 : w === 2048,
       "focus resolution " + w + " " + h,
     );
-    out.inspect.push([slot, w, h]);
+    out.inspect.push([slot, w, h, meta.gpu]);
     await invoke("close_inspector", { slot });
   }
   await invoke("plugin:event|emit", {
@@ -305,16 +305,43 @@ export async function userInterface(call, pause, capture) {
     });
   const rev = async () => Number(await evaluate(image + ".dataset.revision"));
   const before = await rev();
+  const ready = await evaluate(image + '.dataset.surfaceReady==="true"');
+  const original = await evaluate(image + ".src");
+  const adapters = new Set();
+  // Pair a pointer with the next React commit only when no subsequent input
+  // arrived in between. A present acknowledgment does not measure scanout.
+  await evaluate(`(()=>{
+    const img=${image};
+    const data=window.__timing={samples:[],pending:[],coalesced:0};
+    img.addEventListener("pointermove",()=>data.pending.push(performance.now()));
+    const observer=new MutationObserver(()=>{
+      if(data.pending.length===1) data.samples.push(performance.now()-data.pending[0]);
+      else data.coalesced+=data.pending.length;
+      data.pending=[];
+    });
+    observer.observe(img,{attributes:true,attributeFilter:["data-revision"]});
+    img.addEventListener("pointerup",()=>observer.disconnect(),{once:true});
+  })()`);
   await mouse("mousePressed", x, y);
   const samples = new Set();
   for (let i = 0; i < 32; i++) {
     await mouse("mouseMoved", x + 5 * i, y + 1);
     await pause(12);
     samples.add(await rev());
+    const adapter = await evaluate(image + ".dataset.adapter");
+    if (adapter) {
+      check((await evaluate(image + ".src")) === original, "JPEG replaced during native pan");
+      adapters.add(adapter);
+    }
   }
   await mouse("mouseReleased", x + 155, y + 1);
   await pause(350);
+  const timings = await evaluate("window.__timing");
+  const latency = timings.samples.sort((a, b) => a - b);
+  const pct = (p) => latency[Math.ceil(p * latency.length) - 1];
   const after = await rev();
+  check(!(await evaluate(image + ".dataset.adapter")), "native surface did not settle");
+  check(ready === !!adapters.size, "GPU preview not presented");
   check(samples.size > 2 && after > before, "missing intermediate drag previews " + [...samples]);
   await click(button("撤销"));
   await waitFor("Number(" + image + "?.dataset.revision)>" + after);
@@ -322,6 +349,17 @@ export async function userInterface(call, pause, capture) {
   await waitFor("Number(" + image + "?.dataset.revision)>" + (after + 1));
   await pause(450);
   await capture("studio");
+  const slider = "document.querySelector('input[type=range][max=\"2.4\"]')";
+  const [sx, sy] = await evaluate(
+    `(()=>{const r=${slider}.getBoundingClientRect();return [r.left+15,r.top+r.height/2]})()`,
+  );
+  await mouse("mousePressed", sx, sy);
+  await mouse("mouseMoved", sx + 80, sy);
+  await waitFor("Number(" + image + ".dataset.revision)>" + (after + 2));
+  if (ready) await waitFor(image + ".dataset.adapter");
+  await mouse("mouseReleased", sx + 80, sy);
+  await waitFor("!" + image + ".dataset.adapter");
+  await waitFor("Number(" + slider + ".value)>1");
   await click(button("退出创意工坊"));
   await waitFor("!" + image);
   await click(button("为选中照片添加"));
@@ -376,6 +414,8 @@ export async function userInterface(call, pause, capture) {
   await waitFor(inspect + "[0]?.naturalWidth===2048");
   return {
     burstAndNavigation: true,
+    adapters: [...adapters],
+    latency: { count: latency.length, p50: pct(0.5), p95: pct(0.95), coalesced: timings.coalesced },
     framesDuringDrag: samples.size,
     transforms,
     pixelRatio: await evaluate("devicePixelRatio"),

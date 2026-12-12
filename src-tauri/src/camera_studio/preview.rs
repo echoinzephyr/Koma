@@ -91,11 +91,30 @@ struct Working {
 }
 #[derive(Default)]
 pub struct Cache {
+    #[cfg(windows)]
+    live: Option<Arc<gpu::Live>>,
     sources: VecDeque<Arc<Working>>,
     layers: Option<render::Layers>,
     camera: Option<(String, Camera)>,
 }
 impl Cache {
+    #[cfg(windows)]
+    pub fn live(
+        &self,
+        asset: &MediaAsset,
+        doc: &mut Document,
+        edge: u32,
+    ) -> Option<Arc<gpu::Live>> {
+        let work = self.sources.front()?;
+        if work.id != asset.id || work.recipe != asset.edit_recipe {
+            return None;
+        }
+        self.camera.as_ref()?.1.normalize(doc);
+        self.live
+            .as_ref()
+            .filter(|live| live.matches(doc, edge))
+            .cloned()
+    }
     pub fn sample(&self, id: &str) -> Option<RgbImage> {
         let src = &self.sources.iter().find(|w| w.id == id)?.pixels;
         Some(
@@ -117,6 +136,10 @@ impl Cache {
         }) {
             if i != 0 {
                 self.layers = None;
+                #[cfg(windows)]
+                {
+                    self.live = None;
+                }
             }
             let w = self.sources.remove(i).unwrap();
             self.sources.push_front(w.clone());
@@ -184,6 +207,7 @@ pub struct Input {
     pub fast: bool,
     pub proof: bool,
     pub edge: u32,
+    pub prepare_surface: bool,
     pub export_edge: u32,
 }
 pub type Geometry = ((u32, u32), f32, u32);
@@ -202,6 +226,10 @@ impl Input {
         let (work, hit) = cache.get(&self.asset, &self.models, self.proof, &io)?;
         if !hit {
             cache.layers = None;
+            #[cfg(windows)]
+            {
+                cache.live = None;
+            }
         }
         let d = &mut self.document;
         let id = if d.manual_camera {
@@ -216,24 +244,50 @@ impl Input {
             let cam = Camera::resolve(&self.root, &self.db, &self.models, &work.matched, d);
             cache.camera = Some((key, cam));
         }
-        let Cache { camera, layers, .. } = &mut *cache;
+        let Cache {
+            camera,
+            layers,
+            #[cfg(windows)]
+            live,
+            ..
+        } = &mut *cache;
         let camera = &camera.as_ref().unwrap().1;
         camera.normalize(d);
         let loaded = start.elapsed();
         check()?;
         let edge = self.edge.clamp(320, 2048);
-        let (image, plan) = Scene {
+        let scene = Scene {
             document: d,
             asset: &self.asset,
             source: &work.pixels,
             camera: camera.spec.as_ref(),
             body: camera.body.as_deref(),
             palette: &work.matched.palette_colors,
-        }
-        .compose(edge, self.fast, Some(layers))?;
-        let rendered = start.elapsed();
-        check()?;
-        let jpeg = encode(image, ExifFrameFormat::Jpg, if self.fast { 84 } else { 95 })?;
+        };
+        let mut render = || {
+            let (image, plan) = scene.compose(edge, self.fast, Some(layers))?;
+            let rendered = start.elapsed();
+            check()?;
+            let jpeg = encode(image, ExifFrameFormat::Jpg, if self.fast { 84 } else { 95 })?;
+            Ok::<_, String>((jpeg, plan, rendered, start.elapsed() - rendered))
+        };
+        #[cfg(windows)]
+        let (result, surface_ready) = {
+            if live.as_ref().is_some_and(|l| !l.matches(d, edge)) {
+                *live = None;
+            }
+            let result = if self.prepare_surface && !self.fast && live.is_none() {
+                let (result, prepared) = rayon::join(render, || gpu::Live::prepare(&scene, edge));
+                *live = prepared.map(Arc::new);
+                result
+            } else {
+                render()
+            };
+            (result, live.is_some())
+        };
+        #[cfg(not(windows))]
+        let (result, surface_ready) = (render(), false);
+        let (jpeg, plan, rendered, encoded) = result?;
         check()?;
         let mut warnings: Vec<&str> = work.warning.as_deref().into_iter().collect();
         if !work.full {
@@ -256,6 +310,7 @@ impl Input {
             work.timings
         };
         let meta = serde_json::json!({
+        "surfaceReady":surface_ready,
         "layout": plan,
         "matchResult": work.matched,
         "camera": camera.spec,
@@ -271,7 +326,7 @@ impl Input {
         "queue": queued.as_micros(),
         "load": (loaded-queued).as_micros(),
         "render": (rendered-loaded).as_micros(),
-        "encode": (start.elapsed()-rendered).as_micros()
+        "encode": encoded.as_micros()
         }
         });
         Ok((

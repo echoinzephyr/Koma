@@ -166,7 +166,12 @@ impl Options {
                 (h as f32 * 192. / long).round() as u32,
                 true,
             )?;
-            bg = image::imageops::blur(&bg, (short * 0.045).max(16. * scale) * 192. / long);
+            let sigma = (short * 0.045).max(16. * scale) * 192. / long;
+            #[cfg(windows)]
+            let blurred = super::gpu::blur(&bg, sigma);
+            #[cfg(not(windows))]
+            let blurred: Option<RgbImage> = None;
+            bg = blurred.unwrap_or_else(|| image::imageops::blur(&bg, sigma));
             let bh = bg.height() as f32;
             for (_, j, p) in bg.enumerate_pixels_mut() {
                 let shade = (1. - (bh - j as f32) * h as f32 / (bh * bottom * 1.3)).max(0.) * 0.58;

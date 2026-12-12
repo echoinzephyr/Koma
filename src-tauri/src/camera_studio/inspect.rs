@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     commands::AppState,
-    editor_export::apply_edit_recipe,
+    editor_export::{apply_geometry, apply_tone, needs_tone},
     io_scheduler::{Priority, Request},
     models::{CropRect, EditRecipe, ExifFrameFormat, MediaAsset},
 };
@@ -102,7 +102,7 @@ impl Base {
         Ok(base)
     }
 }
-fn histogram(rgb: &RgbImage) -> serde_json::Value {
+pub(super) fn histogram(rgb: &RgbImage) -> serde_json::Value {
     let mut bins = [[0u32; 256]; 3];
     let step = (rgb.width().max(rgb.height()) / 512).max(1) as usize;
     for y in (0..rgb.height()).step_by(step) {
@@ -115,7 +115,7 @@ fn histogram(rgb: &RgbImage) -> serde_json::Value {
     let max = bins.iter().flatten().max().unwrap();
     serde_json::json!({"r":bins[0].as_slice(),"g":bins[1].as_slice(),"b":bins[2].as_slice(),"max":max})
 }
-fn overlays(rgb: &mut RgbImage, clipping: bool, peak: Option<[f32; 3]>) {
+pub(super) fn overlays(rgb: &mut RgbImage, clipping: bool, peak: Option<[f32; 3]>) {
     if !clipping && peak.is_none() {
         return;
     }
@@ -183,15 +183,39 @@ pub async fn inspect_photo(
         let _budget = super::memory::reserve(&a, &io)?;
         let base = Base::read(&bases, &a, epoch, options.full, &io)?;
         check()?;
+        let recipe = options.recipe.as_ref().filter(|r| !r.is_identity());
         let mut rgb = base.source.pixels.clone();
-        if let Some(recipe) = options.recipe.filter(|r| !r.is_identity()) {
-            rgb = apply_edit_recipe(DynamicImage::ImageRgb8(rgb), &recipe).into_rgb8();
+        if let Some(r) = recipe {
+            rgb = apply_geometry(DynamicImage::ImageRgb8(rgb), r).into_rgb8();
         }
         check()?;
-        let hist = options.histogram.then(|| histogram(&rgb));
-        overlays(&mut rgb, options.clipping, options.peak);
+        #[cfg(windows)]
+        let accelerated =
+            if options.peak.is_some() || recipe.is_some_and(needs_tone) || options.clipping {
+                super::gpu::adjust(
+                    &rgb,
+                    recipe,
+                    options.histogram,
+                    options.clipping,
+                    options.peak,
+                )
+            } else {
+                None
+            };
+        #[cfg(not(windows))]
+        let accelerated: Option<(RgbImage, Option<serde_json::Value>)> = None;
+        let gpu = accelerated.is_some();
+        let (rgb, hist) = accelerated.unwrap_or_else(|| {
+            if let Some(r) = recipe {
+                rgb = apply_tone(DynamicImage::ImageRgb8(rgb), r).into_rgb8();
+            }
+            let hist = options.histogram.then(|| histogram(&rgb));
+            overlays(&mut rgb, options.clipping, options.peak);
+            (rgb, hist)
+        });
         check()?;
         let meta = serde_json::json!({
+        "gpu": gpu,
         "hist": hist,
         "w": rgb.width(),
         "h": rgb.height(),

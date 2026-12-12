@@ -78,7 +78,12 @@ pub(crate) fn load_source_with_resolution(
     }
 }
 
-pub fn apply_edit_recipe(mut img: DynamicImage, recipe: &EditRecipe) -> DynamicImage {
+pub fn apply_edit_recipe(img: DynamicImage, recipe: &EditRecipe) -> DynamicImage {
+    let img = apply_geometry(img, recipe);
+    apply_tone(img, recipe)
+}
+
+pub(crate) fn apply_geometry(mut img: DynamicImage, recipe: &EditRecipe) -> DynamicImage {
     // 1. Discrete 90-degree clockwise rotation
     img = match recipe.rotate_90.rem_euclid(360) {
         90 => img.rotate90(),
@@ -104,17 +109,22 @@ pub fn apply_edit_recipe(mut img: DynamicImage, recipe: &EditRecipe) -> DynamicI
         img = img.crop_imm(cx, cy, cw, ch);
     }
 
-    // 4. Color & Tone adjustments (parallel per-row via Rayon, exact match to WebGL2 fragment shader)
-    let needs_tone = recipe.exposure.abs() >= 0.001
+    img
+}
+
+pub(crate) fn needs_tone(recipe: &EditRecipe) -> bool {
+    recipe.exposure.abs() >= 0.001
         || recipe.temperature.abs() >= 0.1
         || recipe.tint.abs() >= 0.1
         || recipe.contrast.abs() >= 0.1
         || recipe.highlights.abs() >= 0.1
         || recipe.shadows.abs() >= 0.1
-        || recipe.saturation.abs() >= 0.1;
+        || recipe.saturation.abs() >= 0.1
+}
 
-    if needs_tone {
-        let mut rgb = img.to_rgb8();
+pub(crate) fn apply_tone(mut img: DynamicImage, recipe: &EditRecipe) -> DynamicImage {
+    if needs_tone(recipe) {
+        let mut rgb = img.into_rgb8();
         let exp_mult = 2.0_f32.powf(recipe.exposure);
         let temp = recipe.temperature / 100.0;
         let tint = recipe.tint / 100.0;
@@ -129,7 +139,7 @@ pub fn apply_edit_recipe(mut img: DynamicImage, recipe: &EditRecipe) -> DynamicI
         let raw = rgb.as_mut();
         raw.par_chunks_mut(3 * 4096).for_each(|chunk| {
             for px in chunk.chunks_exact_mut(3) {
-                // Physical linear-light exposure and white balance (exact match to WebGL2 shader)
+                // Physical linear-light exposure and white balance
                 let mut r = srgb_to_linear(px[0] as f32 / 255.0) * exp_mult * r_gain;
                 let mut g = srgb_to_linear(px[1] as f32 / 255.0) * exp_mult * g_gain;
                 let mut b = srgb_to_linear(px[2] as f32 / 255.0) * exp_mult * b_gain;

@@ -26,6 +26,8 @@ interface Opened {
   cameras: CameraModelSpec[];
 }
 interface Frame {
+  surfaceReady: boolean;
+  adapter?: string;
   active: string;
   revision: number;
   url: string;
@@ -71,6 +73,14 @@ export function useNativeStudio(
   const [cameras, setCameras] = useState<CameraModelSpec[]>([]);
   const [templates, setTemplates] = useState<StudioTemplateMeta[]>([]);
   const [frame, setFrame] = useState<Frame>();
+  const imageRef = useRef<HTMLImageElement>(null);
+  const presented = useRef<{ sessionId: string; through: number } | undefined>(undefined);
+  const hideSurface = (release = false) => {
+    const last = presented.current;
+    if (!last) return;
+    if (release) presented.current = undefined;
+    void invoke("studio_hide_surface", { ...last, release }).catch(() => {});
+  };
   const [job, setJob] = useState<Job>();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
@@ -131,6 +141,7 @@ export function useNativeStudio(
       });
     return () => {
       closed = true;
+      hideSurface(true);
       if (current.current) close(current.current.sessionId);
       current.current = undefined;
       gesture.current = undefined;
@@ -139,19 +150,59 @@ export function useNativeStudio(
     };
   }, [open, active, openRetry]);
 
+  // Only cover a fully visible image during an active photo or slider gesture.
+  // Keep the last decoded image underneath for immediate recovery.
+  const present = async (v: View) => {
+    const img = imageRef.current;
+    if (!img || img.dataset.surfaceReady !== "true" || img.dataset.asset !== v.active) return false;
+    const box = img.getBoundingClientRect();
+    const clip = img.parentElement?.parentElement?.getBoundingClientRect();
+    if (
+      !clip ||
+      box.width < 16 ||
+      box.height < 16 ||
+      box.left < clip.left ||
+      box.top < clip.top ||
+      box.right > clip.right ||
+      box.bottom > clip.bottom
+    )
+      return false;
+    const px = (n: number) => Math.round(n * window.devicePixelRatio);
+    const viewport = { x: px(box.x), y: px(box.y), width: px(box.width), height: px(box.height) };
+    const sessionId = v.sessionId;
+    const through = v.revision;
+    presented.current = { sessionId, through };
+    const adapter = await invoke<string | null>("studio_present", {
+      version: versionOf(v),
+      viewport,
+    }).catch(() => null);
+    if (!adapter || current.current !== v || !gesture.current) {
+      void invoke("studio_hide_surface", { sessionId, through, release: !current.current }).catch(
+        () => {},
+      );
+      return false;
+    }
+    setFrame((prev) =>
+      prev?.active === v.active ? { ...prev, adapter, revision: through } : prev,
+    );
+    return true;
+  };
   const request = async (v: View, fast: boolean) => {
     if (current.current !== v) return;
     const seq = ++previewSeq.current;
     setError("");
     try {
-      const options = { edge: proof ? 2048 : 1200, exportEdge, fast, proof };
+      const options = { edge: proof ? 2048 : 1200, exportEdge, fast, proof, prepareSurface: !fast };
       const bytes = await invoke<ArrayBuffer>("studio_preview", { version: versionOf(v), options });
       if (current.current !== v || seq !== previewSeq.current) return;
       const { metadata, payload } = splitBinaryResponse<Frame>(bytes);
       const url = URL.createObjectURL(new Blob([payload], { type: "image/jpeg" }));
       setFrame({ ...metadata, url, active: v.active, revision: v.revision });
     } catch (e) {
-      if (current.current === v && seq === previewSeq.current) setError(String(e));
+      if (current.current === v && seq === previewSeq.current) {
+        hideSurface();
+        setError(String(e));
+      }
     }
   };
 
@@ -191,7 +242,17 @@ export function useNativeStudio(
         fastView.current = fast ? result : undefined;
         setView(result);
         // One render in flight. While waiting, replace the pending cumulative gesture.
-        if (fast) await request(result, true);
+        if (fast) {
+          const supportsSurface =
+            next.edit.op === "pan" ||
+            (next.edit.op === "patch" &&
+              Object.keys(next.edit.fields).every((k) =>
+                ["photoZoom", "photoRadius", "photoShadow", "paperGrain"].includes(k),
+              ));
+          if (supportsSurface && (await present(result))) return;
+          if ("gesture" in next.edit && gesture.current === next.edit.gesture)
+            await request(result, true);
+        }
       } catch (e) {
         if (current.current?.sessionId === session) notify(String(e), "error");
       } finally {
@@ -238,18 +299,39 @@ export function useNativeStudio(
         setRetry((n) => n + 1);
       }
     };
+    const interrupt = () => {
+      hideSurface();
+      end();
+    };
+    const lost = (e: PointerEvent) => {
+      if (e.target === imageRef.current) end();
+    };
+    window.addEventListener("lostpointercapture", lost);
+    window.addEventListener("resize", interrupt);
+    const scroll = (event: Event) => {
+      if (
+        event.target instanceof HTMLElement &&
+        imageRef.current &&
+        event.target.contains(imageRef.current)
+      )
+        interrupt();
+    };
+    window.addEventListener("scroll", scroll, true);
     window.addEventListener("keydown", key);
     window.addEventListener("pointerdown", start, true);
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
-    window.addEventListener("blur", end);
+    window.addEventListener("blur", interrupt);
     return () => {
       end();
       window.removeEventListener("keydown", key);
       window.removeEventListener("pointerdown", start, true);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
-      window.removeEventListener("blur", end);
+      window.removeEventListener("blur", interrupt);
+      window.removeEventListener("lostpointercapture", lost);
+      window.removeEventListener("resize", interrupt);
+      window.removeEventListener("scroll", scroll, true);
     };
   }, [open, keyboard, saving]);
 
@@ -262,7 +344,7 @@ export function useNativeStudio(
     () => () => {
       if (frame) URL.revokeObjectURL(frame.url);
     },
-    [frame],
+    [frame?.url],
   );
 
   useEffect(() => {
@@ -324,6 +406,20 @@ export function useNativeStudio(
     cameras,
     setCameras,
     templates,
+    imageRef,
+    imageError: () => {
+      hideSurface(true);
+      setError("预览显示失败，请重试");
+    },
+    loaded: () => {
+      if (
+        !frame?.adapter &&
+        presented.current &&
+        frame &&
+        frame.revision >= presented.current.through
+      )
+        hideSurface();
+    },
     frame: frame?.active === view?.active ? frame : undefined,
     job,
     saving,

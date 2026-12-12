@@ -52,6 +52,8 @@ pub async fn studio_open_session(
     state: State<'_, AppState>,
     service: State<'_, Service>,
 ) -> Result<serde_json::Value, String> {
+    #[cfg(windows)]
+    gpu::warm_up();
     let session = Session::new(&state.registry, ids, active)?;
     let models = list_camera_models(&state.db)?;
     let result = serde_json::json!({"view":session.view(),"templates":presets(),"cameras":models});
@@ -121,6 +123,8 @@ pub fn studio_write_draft(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preview {
+    #[serde(default)]
+    prepare_surface: bool,
     edge: u32,
     export_edge: u32,
     fast: bool,
@@ -150,6 +154,7 @@ pub async fn studio_preview(
             fast: options.fast,
             proof: options.proof,
             edge: options.edge,
+            prepare_surface: options.prepare_surface,
             export_edge: options.export_edge,
         })
     })?;
@@ -248,7 +253,13 @@ pub fn studio_cancel_job(id: String, service: State<'_, Service>) -> Result<(), 
     Ok(())
 }
 #[tauri::command]
-pub fn studio_close_session(session_id: String, service: State<'_, Service>) {
+pub fn studio_close_session(
+    window: tauri::WebviewWindow,
+    session_id: String,
+    service: State<'_, Service>,
+) {
+    #[cfg(windows)]
+    studio_hide_surface(window, session_id.clone(), u64::MAX, true);
     if let Ok(mut slot) = service.active.lock() {
         if slot.as_ref().is_some_and(|a| a.session.id == session_id) {
             *slot = None
@@ -345,4 +356,60 @@ pub async fn studio_calibrate(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub async fn studio_present(
+    window: tauri::WebviewWindow,
+    version: Version,
+    viewport: gpu::surface::Viewport,
+    state: State<'_, AppState>,
+    service: State<'_, Service>,
+) -> Result<Option<String>, String> {
+    let (ticket, request, live, doc) = service.with(&version, |a| {
+        let s = &a.session;
+        let (_, _, edge) = s.geometry.ok_or("尚无画布")?;
+        let (asset, mut doc) = s.snapshot(&state.registry, &s.active)?;
+        let live = a
+            .cache
+            .try_lock()
+            .ok()
+            .and_then(|cache| cache.live(&asset, &mut doc, edge));
+        Ok((
+            s.ticket.clone(),
+            s.ticket.load(Ordering::Acquire),
+            live,
+            doc,
+        ))
+    })?;
+    let Some(live) = live else { return Ok(None) };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let owner = window.clone();
+    window
+        .run_on_main_thread(move || {
+            if ticket.load(Ordering::Acquire) == request {
+                let _ = tx.send(gpu::surface::present(
+                    &owner,
+                    &version.session_id,
+                    version.revision,
+                    viewport,
+                    &live,
+                    &doc,
+                ));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(rx.await.ok().flatten())
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub fn studio_hide_surface(
+    window: tauri::WebviewWindow,
+    session_id: String,
+    through: u64,
+    release: bool,
+) {
+    let _ = window.run_on_main_thread(move || gpu::surface::hide(&session_id, through, release));
 }

@@ -924,6 +924,12 @@ export const CreativeStudioModal: React.FC = () => {
             ) : (
               <div className="relative flex items-center justify-center">
                 <img
+                  ref={native.imageRef}
+                  data-surface-ready={frame?.surfaceReady ? "true" : "false"}
+                  data-adapter={frame?.adapter}
+                  data-asset={frame?.active}
+                  onLoad={native.loaded}
+                  onError={native.imageError}
                   data-studio-photo
                   data-revision={frame?.revision}
                   src={sourceImg}

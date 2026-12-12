@@ -48,6 +48,9 @@ percent-encoding = "2"
 drag = "2.1"
 
 [target.'cfg(windows)'.dependencies]
+wgpu = { version = "24", default-features = false, features = ["dx12", "wgsl"] }
+pollster = "0.4"
+bytemuck = "1"
 windows-sys = { version = "0.59", features = [
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Storage_FileSystem",

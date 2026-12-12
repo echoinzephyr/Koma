@@ -1,6 +1,7 @@
 param(
  [Parameter(Mandatory)][int]$Port,
- [string]$Mode = "accept"
+ [ValidatePattern('^(accept|surface|legacy|[1-9][0-9]*)$')][string]$Mode = "accept",
+ [switch]$ForceCpu
 )
 $ErrorActionPreference = "Stop"
 if ($Port -lt 1024 -or $Port -gt 65535 -or [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port -contains $Port) {
@@ -15,6 +16,7 @@ Copy-Item -LiteralPath src-tauri/target/release/koma-mcp.exe,public/CAMERA-ASSET
 Set-Content -LiteralPath (Join-Path $folder.FullName "portable.flag") -Value "Synthetic fixture test"
 $env:KOMA_DATA_DIR = ""
 $env:PHOTOVIEW_DATA_DIR = ""
+if ($ForceCpu) { $env:KOMA_FORCE_CPU = "1" }
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port --remote-debugging-address=127.0.0.1 --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows"
 $proc = Start-Process -FilePath $binary.FullName -WindowStyle Hidden -PassThru
 try {

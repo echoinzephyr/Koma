@@ -33,7 +33,7 @@ function call(method, params) {
     ws.send(JSON.stringify({ method, id, params }));
   });
 }
-async function bench(root, count) {
+async function bench(root, count, surface) {
   const api = window.__TAURI_INTERNALS__,
     invoke = api.invoke;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -74,7 +74,13 @@ async function bench(root, count) {
     const edited = now();
     const data = await invoke("studio_preview", {
       version,
-      options: { edge: 1200, exportEdge: 3200, proof: false, fast: type === "drag" },
+      options: {
+        edge: 1200,
+        exportEdge: 3200,
+        proof: false,
+        fast: type === "drag",
+        prepareSurface: surface,
+      },
     });
     const received = now();
     const len = new DataView(data).getUint32(0, true) + 4;
@@ -98,6 +104,39 @@ async function bench(root, count) {
   for (let i = 0; i < count; i++)
     await preview("switch", { op: "select", id: ids[(i + 1) % ids.length] });
   await preview("settle", { op: "select", id: ids[0] });
+  if (surface) {
+    const viewport = { x: 10, y: 10, width: 600, height: 800 };
+    const present = () => invoke("studio_present", { version, viewport });
+    if (!(await present())) throw Error("GPU swapchain unavailable");
+    results.surface = [];
+    let last = now();
+    for (let i = 0; i < count; i++) {
+      const start = now();
+      await edit({
+        op: "pan",
+        gesture: 100,
+        dx: Math.sin(i / 4) * 0.12,
+        dy: Math.cos(i / 4) * 0.1,
+      });
+      const edited = now();
+      if (!(await present())) throw Error("GPU swapchain lost");
+      const end = now();
+      results.surface.push({
+        elapsed: end - start,
+        edit: edited - start,
+        present: end - edited,
+        interval: end - last,
+      });
+      last = end;
+    }
+    await invoke("studio_hide_surface", {
+      sessionId: version.sessionId,
+      through: version.revision,
+      release: true,
+    });
+    const invalid = await invoke("studio_present", { version, viewport: { ...viewport, x: -100 } });
+    if (invalid) throw Error("unbounded surface accepted");
+  }
   for (let i = 0; i < count; i++) {
     await preview("drag", {
       op: "pan",
@@ -183,21 +222,26 @@ try {
     fs.writeFileSync(path.join(dir, "acceptance.json"), JSON.stringify(res));
     const ui = await userInterface(call, pause, capture);
     console.log(ui);
+    if (process.env.KOMA_FORCE_CPU && (ui.adapters.length || res.inspect.some((row) => row[3])))
+      throw Error("CPU override ignored");
+    if (ui.adapters.length && !res.inspect.every((row) => row[3]))
+      throw Error("Unexpected compute fallback");
     fs.writeFileSync(path.join(dir, "ui.json"), JSON.stringify(ui));
   } else {
     const baseline = process.argv[3] === "legacy";
-    const n = baseline ? 30 : Number(process.argv[3] || 30);
+    const surface = process.argv[3] === "surface";
+    const n = baseline || surface ? 30 : Number(process.argv[3] || 30);
     const {
       result: { value: results },
     } = await call("Runtime.evaluate", {
       expression: baseline
         ? await (await import("./studio-legacy-bench.mjs")).legacy(dir)
-        : "(" + bench + ")(" + JSON.stringify(dir) + "," + n + ")",
+        : "(" + bench + ")(" + JSON.stringify(dir) + "," + n + "," + surface + ")",
       awaitPromise: true,
       returnByValue: true,
     });
     fs.writeFileSync(
-      path.join(dir, (baseline ? "legacy-" : "metrics-") + n + ".json"),
+      path.join(dir, (baseline ? "legacy-" : surface ? "surface-" : "metrics-") + n + ".json"),
       JSON.stringify(results),
     );
     for (const [group, rows] of Object.entries(results)) {

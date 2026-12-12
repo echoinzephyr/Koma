@@ -116,6 +116,18 @@ pub fn run() {
                     .data_directory(webview2_dir.clone());
 
             let win = builder.build()?;
+            #[cfg(windows)]
+            win.on_window_event(|event| {
+                if matches!(
+                    event,
+                    tauri::WindowEvent::CloseRequested { .. }
+                        | tauri::WindowEvent::Destroyed
+                        | tauri::WindowEvent::Resized(_)
+                        | tauri::WindowEvent::Focused(false)
+                ) {
+                    camera_studio::gpu::surface::clear();
+                }
+            });
             if (initial_zoom - 1.0).abs() > 0.001 {
                 let _ = win.set_zoom(initial_zoom);
             }
@@ -175,6 +187,10 @@ pub fn run() {
             camera_studio::commands::studio_apply_edit,
             camera_studio::commands::studio_write_draft,
             camera_studio::commands::studio_preview,
+            #[cfg(windows)]
+            camera_studio::commands::studio_present,
+            #[cfg(windows)]
+            camera_studio::commands::studio_hide_surface,
             camera_studio::commands::studio_start_export,
             camera_studio::commands::studio_job_status,
             camera_studio::commands::studio_cancel_job,

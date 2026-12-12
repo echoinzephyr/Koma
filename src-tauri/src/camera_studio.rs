@@ -15,6 +15,8 @@ pub(crate) mod frame;
 pub(crate) mod inspect;
 mod jobs;
 mod memory;
+#[cfg(windows)]
+pub(crate) mod gpu;
 pub(crate) mod commands;
 pub(crate) mod source;
 #[cfg(test)]

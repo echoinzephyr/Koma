@@ -33,6 +33,7 @@ Coming back from a shoot with a card full of `ARW + JPG` files, Windows Photos i
 ### 3. Creative Studio and EXIF Frames
 - **Creative Studio** offers six layouts, camera matching and screen calibration, per-photo crops and undo, drafts and batch export. Sync styles across selected photos while keeping each composition. Cancel a batch and retry the unfinished photos.
 - **EXIF Frames** offers a white gallery border, darkroom frame, instant print margin and blurred backdrop. Both editors use Rust for layout, color conversion, rendering and saving.
+- **Windows GPU preview** uses Rust and wgpu on D3D12 for fully visible Studio pans and selected sliders. The CPU takes over when acceleration is unavailable. Set `KOMA_FORCE_CPU=1` before launching to disable native GPU processing. See the [test results and limits](docs/creative-studio-rust-migration.zh-CN.md).
 - **Save or copy** in JPG, PNG or WebP. Original EXIF is opt-in for JPG and independent of visible captions. The editors reject output to camera cards.
 
 ### 4. Non-Destructive Adjustments, XMP Sync, and Batch Export
