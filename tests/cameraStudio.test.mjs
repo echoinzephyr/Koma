@@ -3,13 +3,68 @@ import test from "node:test";
 import {
   computeCoverCropRect,
   computeQuadBounds,
+  DEFAULT_STUDIO_STATE,
   deriveInkPalette,
+  FALLBACK_CAMERA_CATALOG,
+  fitStudioPhoto,
   formatStudioExifParts,
+  orientedAspectLabel,
+  panStudioPhoto,
   resolveCanvasDimensions,
+  resolveStudioCamera,
+  restoreStudioState,
   splitTitleAccent,
   STUDIO_TEMPLATES,
 } from "../src/lib/cameraStudioLayout.ts";
 import { getBundledCameraBody, loadStudioCameraBody } from "../src/lib/studioCameraBody.ts";
+
+test("only an exact match or an explicit camera can render a body", () => {
+  const [sony, lumix] = FALLBACK_CAMERA_CATALOG;
+  const match = { matched: sony, confidence: "exact" };
+  const resolve = (state, result) => resolveStudioCamera(state, result, FALLBACK_CAMERA_CATALOG);
+  assert.equal(resolve(DEFAULT_STUDIO_STATE, match), sony);
+  for (const confidence of ["fallback", "brand", "series"]) {
+    assert.equal(resolve(DEFAULT_STUDIO_STATE, { ...match, confidence }), null);
+  }
+  const legacy = restoreStudioState(JSON.stringify({
+    ...DEFAULT_STUDIO_STATE, cameraId: lumix.id, colorwayId: "silver",
+  }));
+  assert.equal(resolve(legacy, match), lumix);
+  assert.equal(legacy.colorwayId, "silver");
+  assert.equal(resolve(legacy, null), lumix);
+  assert.equal(resolve({ ...legacy, cameraId: "removed" }, match), null);
+  assert.throws(() => restoreStudioState("{}"));
+});
+
+test("studio leaves missing, invalid and filesystem dates blank", () => {
+  for (const asset of [null, { dateGroup: "2026-12-12" }, { capturedAt: "2026-02-29" },
+    { capturedAt: "2025-04-25T02:35:45", exif: { hasOriginalTime: false } }]) {
+    const parts = formatStudioExifParts(asset);
+    for (const field of ["dateIso", "dateSlash", "dateRetro", "monthShort", "dayTwoDigit", "yearFourDigit", "timeHm"]) {
+      assert.equal(parts[field], "");
+    }
+  }
+  const leap = formatStudioExifParts({ capturedAt: "2024-02-29" });
+  assert.equal(leap.dateIso, "2024-02-29");
+  assert.equal(leap.timeHm, "");
+});
+
+test("aspect labels follow the canvas including legacy landscape presets", () => {
+  assert.equal(orientedAspectLabel("4:3", "portrait"), "3:4");
+  assert.equal(orientedAspectLabel("3:4", "landscape"), "4:3");
+  assert.equal(orientedAspectLabel("16:9", "portrait"), "9:16");
+});
+
+test("contain keeps the whole photo centered; panning follows flips and clamps at edges", () => {
+  const box = { x: 10, y: 20, w: 600, h: 600 };
+  assert.deepEqual(fitStudioPhoto(box, 4000, 6000), { x: 110, y: 20, w: 400, h: 600 });
+  assert.deepEqual(panStudioPhoto(DEFAULT_STUDIO_STATE, box, 4000, 6000, 50, 75),
+    { photoOffsetX: 0, photoOffsetY: -0.5 });
+  assert.equal(panStudioPhoto({ ...DEFAULT_STUDIO_STATE, photoFlipV: true }, box,
+    4000, 6000, 0, 750).photoOffsetY, 1);
+  assert.equal(panStudioPhoto({ ...DEFAULT_STUDIO_STATE, photoFlipH: true }, box,
+    6000, 4000, -750, 0).photoOffsetX, -1);
+});
 
 test("resolveCanvasDimensions respects portrait, landscape, and 1:1 presets", () => {
   const portrait = resolveCanvasDimensions("3:4", "portrait", 6000, 4000, 1600);

@@ -97,6 +97,8 @@ pub struct StartupTarget {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ExifSummary {
+    #[serde(default)]
+    pub has_original_time: bool,
     pub camera_model: Option<String>,
     pub lens_model: Option<String>,
     pub focal_length: Option<String>,

@@ -148,7 +148,7 @@ pub fn save_exif_frame_to_disk(
     crate::storage_device::check_directory_writable(&canonical)
         .map_err(|e| format!("相框输出目录不可写: {e}"))?;
 
-    write_frame_to_disk(image_bytes, format, primary_asset, output_dir, "Koma_相框")
+    write_frame_to_disk(image_bytes, format, primary_asset, output_dir, "Koma_相框", true)
 }
 
 /// Writes an image atomically to a directory the caller has already checked.
@@ -158,10 +158,11 @@ pub(crate) fn write_frame_to_disk(
     primary_asset: Option<&MediaAsset>,
     output_dir: &Path,
     filename_prefix: &str,
+    include_source_metadata: bool,
 ) -> Result<PathBuf, String> {
     let io = Request::new(Priority::Interactive, &|| false);
     let final_bytes = match format {
-        ExifFrameFormat::Jpg => match primary_asset {
+        ExifFrameFormat::Jpg => match primary_asset.filter(|_| include_source_metadata) {
             Some(asset) => inject_source_metadata(asset, image_bytes, &io),
             None => image_bytes,
         },

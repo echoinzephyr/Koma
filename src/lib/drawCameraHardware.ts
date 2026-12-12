@@ -495,8 +495,10 @@ function drawWaistLevelHasselblad(
 ) {
   ctx.save();
   ctx.shadowColor = "rgba(0, 0, 0, 0.24)";
-  ctx.shadowBlur = Math.max(10, w * 0.08);
-  ctx.shadowOffsetY = Math.max(5, h * 0.045);
+  // Canvas shadows use device pixels even when the drawing context is scaled.
+  const scale = ctx.getTransform().a;
+  ctx.shadowBlur = Math.max(10, w * 0.08) * scale;
+  ctx.shadowOffsetY = Math.max(5, h * 0.045) * scale;
 
   // 907X front lens barrel peeking above the tilted CFV digital back
   const barrelW = w * 0.44;
@@ -664,8 +666,9 @@ export function drawProceduralCameraHardware(
   ctx.save();
   // Soft studio ambient drop shadow
   ctx.shadowColor = "rgba(0, 0, 0, 0.26)";
-  ctx.shadowBlur = Math.max(10, w * 0.065);
-  ctx.shadowOffsetY = Math.max(4, h * 0.038);
+  const scale = ctx.getTransform().a;
+  ctx.shadowBlur = Math.max(10, w * 0.065) * scale;
+  ctx.shadowOffsetY = Math.max(4, h * 0.038) * scale;
 
   // 1. Top Plate Protrusions (EVF Prism Hump / Left Eyecup / Top Knurled Dials)
   if (isEvf) {

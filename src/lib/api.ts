@@ -408,6 +408,7 @@ export async function studioDeleteDraft(draftId: string): Promise<void> {
 
 export async function studioSaveExport(
   payload: {
+    includeSourceMetadata: boolean;
     assetId: string;
     templateId: string;
     cameraId: string;

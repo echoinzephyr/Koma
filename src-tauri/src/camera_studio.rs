@@ -135,6 +135,8 @@ pub struct StudioExportPayload {
     #[serde(default)]
     pub output_dir_override: Option<String>,
     #[serde(default)]
+    pub include_source_metadata: bool,
+    #[serde(default)]
     pub copy_to_clipboard: bool,
 }
 
@@ -521,9 +523,12 @@ pub(crate) fn save_studio_export_to_disk(
     format: ExifFrameFormat,
     asset: Option<&MediaAsset>,
     output_dir: &Path,
+    include_source_metadata: bool,
 ) -> Result<PathBuf, String> {
     let canonical = prepare_studio_output_dir(output_dir)?;
-    let path = write_frame_to_disk(image_bytes, format, asset, &canonical, "Koma_Studio")?;
+    let path = write_frame_to_disk(
+        image_bytes, format, asset, &canonical, "Koma_Studio", include_source_metadata,
+    )?;
     Ok(output_dir.join(path.file_name().expect("export filename")))
 }
 
@@ -958,6 +963,49 @@ mod tests {
     use serde_json::json;
     use std::collections::HashSet;
     use std::sync::Arc;
+
+    // Run explicitly with cargo test --lib studio_source_benchmark -- --ignored --nocapture.
+    #[test]
+    #[ignore = "24 MP pipeline timing, no performance thresholds"]
+    fn studio_source_benchmark() {
+        use crate::cache::{encode_jpeg, resize_max_edge};
+        use std::time::Instant;
+
+        let root = tempfile::tempdir().unwrap();
+        let jpg = root.path().join("source.jpg");
+        let fixture = RgbImage::from_fn(6000, 4000, |x, y| {
+            let noise = x.wrapping_mul(2654435761) ^ y.wrapping_mul(2246822519);
+            let n = ((noise ^ (noise >> 13)) & 15) as u8;
+            Rgb([(x / 26) as u8 + n, (y / 18) as u8 + n, ((x + y) / 42) as u8 + n])
+        });
+        fs::write(&jpg, encode_jpeg(&fixture.into(), 94).unwrap()).unwrap();
+        let asset = source_asset(Some(&jpg), None);
+        let cache = ImageCache::new(
+            Arc::new(crate::paths::AppPaths::from_root(root.path().join("data")).unwrap()),
+            0,
+        );
+        let io = Request::new(Priority::Interactive, &|| false);
+        for pass in 0..3 {
+            let t = Instant::now();
+            let (image, _) = load_edited_source(&asset, &cache, None, &io).unwrap();
+            let decoded = t.elapsed();
+            let preview = encode_jpeg(&resize_max_edge(&image, 1600), 95).unwrap();
+            let preview_time = t.elapsed();
+            let mut png = Cursor::new(Vec::new());
+            image.write_to(&mut png, ImageFormat::Png).unwrap();
+            let png_time = t.elapsed() - preview_time;
+            let t = Instant::now();
+            let (small, _) = load_edited_source(&asset, &cache, Some(1600), &io).unwrap();
+            let cached = encode_jpeg(&small, 95).unwrap();
+            let cached_time = t.elapsed();
+            let t = Instant::now();
+            let original = io.read(&jpg).unwrap();
+            eprintln!(
+                "pass {pass}: decode={decoded:.1?} preview={preview_time:.1?} cached={cached_time:.1?} png={png_time:.1?} direct={:.1?} bytes: preview={} cached={} png={} jpg={}",
+                t.elapsed(), preview.len(), cached.len(), png.get_ref().len(), original.len()
+            );
+        }
+    }
 
     const RECT: [[f32; 2]; 4] = [[0.1, 0.2], [0.8, 0.2], [0.8, 0.9], [0.1, 0.9]];
 
@@ -1708,6 +1756,7 @@ mod tests {
         assert_eq!(payload.asset_id, "asset-1");
         assert_eq!(payload.template_id, "mirror_top");
         assert_eq!(payload.camera_id, "leica-q3");
+        assert!(!payload.include_source_metadata);
         assert_eq!(payload.output_format, ExifFrameFormat::Jpg);
         assert_eq!(payload.output_dir_override, None);
         assert!(!payload.copy_to_clipboard);
@@ -1755,7 +1804,7 @@ mod tests {
             fs::create_dir_all(card.join(signature)).unwrap();
             for output in [&card, &card.join("another/folder")] {
                 let error =
-                    save_studio_export_to_disk(png_bytes(), ExifFrameFormat::Png, None, output)
+                    save_studio_export_to_disk(png_bytes(), ExifFrameFormat::Png, None, output, false)
                         .unwrap_err();
                 assert!(error.contains("相机存储卡"));
             }
@@ -1776,6 +1825,7 @@ mod tests {
             ExifFrameFormat::Jpg,
             Some(&asset),
             &output,
+            true,
         )
         .unwrap();
         let next = save_studio_export_to_disk(
@@ -1783,9 +1833,12 @@ mod tests {
             ExifFrameFormat::Jpg,
             Some(&asset),
             &output,
+            false,
         )
         .unwrap();
         assert_ne!(first, next);
+        assert_eq!(fs::read(&next).unwrap(), jpeg_bytes(None));
+        assert!(next.file_name().unwrap().to_string_lossy().starts_with("Koma_Studio_Trip_042_"));
         assert_eq!(first.parent(), Some(output.as_path()));
         assert!(first
             .file_name()
@@ -1801,15 +1854,15 @@ mod tests {
         );
         let png = png_bytes();
         let path =
-            save_studio_export_to_disk(png.clone(), ExifFrameFormat::Png, Some(&asset), &output)
+            save_studio_export_to_disk(png.clone(), ExifFrameFormat::Png, Some(&asset), &output, false)
                 .unwrap();
         assert_eq!(fs::read(path).unwrap(), png);
         let path =
-            save_studio_export_to_disk(png, ExifFrameFormat::Webp, Some(&asset), &output).unwrap();
+            save_studio_export_to_disk(png, ExifFrameFormat::Webp, Some(&asset), &output, false).unwrap();
         assert_eq!(image::open(&path).unwrap().width(), 36);
         let webp = fs::read(path).unwrap();
         let native =
-            save_studio_export_to_disk(webp.clone(), ExifFrameFormat::Webp, Some(&asset), &output)
+            save_studio_export_to_disk(webp.clone(), ExifFrameFormat::Webp, Some(&asset), &output, false)
                 .unwrap();
         assert_eq!(fs::read(native).unwrap(), webp);
     }

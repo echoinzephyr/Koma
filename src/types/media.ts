@@ -66,6 +66,7 @@ export interface RenameAssetsResult {
 }
 
 export interface ExifSummary {
+  hasOriginalTime?: boolean;
   cameraModel?: string | null;
   lensModel?: string | null;
   focalLength?: string | null;
@@ -666,6 +667,8 @@ export type StudioAspectPreset =
   | "auto";
 
 export interface StudioCanvasState {
+  manualCamera?: boolean;
+  photoFit?: "cover" | "contain";
   templateId: StudioTemplateId;
   orientation: StudioOrientation;
   aspectPreset: StudioAspectPreset;

@@ -1658,6 +1658,7 @@ pub async fn studio_save_export(
             payload.output_format,
             Some(&asset),
             &output_dir,
+            payload.include_source_metadata,
         )?;
         Ok(finish_frame_save(
             &path,

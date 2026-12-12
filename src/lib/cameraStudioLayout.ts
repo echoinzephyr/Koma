@@ -1,4 +1,5 @@
 import type {
+  CameraMatchResult,
   CameraModelSpec,
   MediaAsset,
   ScreenQuad,
@@ -137,7 +138,6 @@ export const STUDIO_ASPECT_PRESETS: { id: StudioAspectPreset; label: string }[] 
     { id: "4:5", label: "4:5" },
     { id: "2:3", label: "2:3" },
     { id: "1:1", label: "1:1" },
-    { id: "4:3", label: "4:3" },
     { id: "16:9", label: "16:9" },
     { id: "auto", label: "自适应" },
   ];
@@ -168,6 +168,32 @@ export const DEFAULT_STUDIO_STATE: StudioCanvasState = {
   photoOffsetX: 0,
   photoOffsetY: 0,
 };
+
+export function orientedAspectLabel(preset: StudioAspectPreset, orientation: StudioOrientation) {
+  if (preset === "auto") return "自适应";
+  const [a, b] = preset.split(":").map(Number);
+  return (a > b) === (orientation === "landscape") ? preset : `${b}:${a}`;
+}
+
+// A suggestion is not evidence of what camera took the picture.
+export function resolveStudioCamera(
+  state: StudioCanvasState,
+  match: CameraMatchResult | null,
+  cameras: CameraModelSpec[],
+) {
+  if (state.manualCamera) return cameras.find(c => c.id === state.cameraId) ?? null;
+  if (match?.confidence !== "exact") return null;
+  return cameras.find(c => c.id === match.matched.id) ?? match.matched;
+}
+
+export function restoreStudioState(json: string): StudioCanvasState {
+  const saved = JSON.parse(json) as Partial<StudioCanvasState>;
+  if (!STUDIO_TEMPLATES.some(t => t.id === saved.templateId) || typeof saved.cameraId !== "string") {
+    throw new Error("无法识别草稿");
+  }
+  // Legacy drafts only saved the camera ID. Preserve it on restore.
+  return { ...DEFAULT_STUDIO_STATE, ...saved, manualCamera: Boolean(saved.cameraId) };
+}
 
 export interface StudioDimensions {
   width: number;
@@ -359,27 +385,23 @@ export function formatStudioExifParts(
   if (shutterNum) tokens.push(`${shutterNum}s`);
   if (isoStr) tokens.push(`ISO ${isoStr}`);
 
-  const captured = (asset?.capturedAt ?? "").trim();
-  let year = "2026";
+  const captured = exif?.hasOriginalTime === false ? "" : (asset?.capturedAt ?? "").trim();
+  let year = "";
   let monthIdx = 0;
-  let day = "01";
-  let timeHm = "14:20";
+  let day = "";
+  let timeHm = "";
 
   const dtMatch = captured.match(
-    /(\d{4})[-/:](\d{1,2})[-/:](\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?/,
+    /^(\d{4})[-/:](\d{1,2})[-/:](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::\d{2})?)?$/,
   );
-  if (dtMatch) {
+  if (dtMatch && Number(dtMatch[2]) >= 1 && Number(dtMatch[2]) <= 12 &&
+      Number(dtMatch[3]) >= 1 && Number(dtMatch[3]) <= new Date(Date.UTC(+dtMatch[1], +dtMatch[2], 0)).getUTCDate()) {
     year = dtMatch[1];
     monthIdx = Math.max(0, Math.min(11, parseInt(dtMatch[2], 10) - 1));
     day = dtMatch[3].padStart(2, "0");
-    if (dtMatch[4] && dtMatch[5]) {
+    if (dtMatch[4] && dtMatch[5] && +dtMatch[4] < 24 && +dtMatch[5] < 60) {
       timeHm = `${dtMatch[4].padStart(2, "0")}:${dtMatch[5]}`;
     }
-  } else if (asset?.dateGroup && /^\d{4}-\d{2}-\d{2}$/.test(asset.dateGroup)) {
-    const parts = asset.dateGroup.split("-");
-    year = parts[0];
-    monthIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
-    day = parts[2];
   }
 
   const mm = String(monthIdx + 1).padStart(2, "0");
@@ -397,10 +419,10 @@ export function formatStudioExifParts(
     lensLine: (exif?.lensModel ?? "").trim(),
     inlineParams: tokens.join("   "),
     paramTokens: tokens,
-    dateIso: `${year}-${mm}-${day}`,
-    dateSlash: `${year} / ${mm} / ${day}`,
-    dateRetro: `'${yy} ${mm} ${day}`,
-    monthShort: MONTH_NAMES[monthIdx] ?? "JAN",
+    dateIso: year ? `${year}-${mm}-${day}` : "",
+    dateSlash: year ? `${year} / ${mm} / ${day}` : "",
+    dateRetro: year ? `'${yy} ${mm} ${day}` : "",
+    monthShort: year ? MONTH_NAMES[monthIdx] : "",
     dayTwoDigit: day,
     yearFourDigit: year,
     timeHm,
@@ -475,6 +497,34 @@ export function computeCoverCropRect(
   const sx = (safeSrcW - sw) / 2 + clampedOx * maxShiftX;
   const sy = (safeSrcH - sh) / 2 + clampedOy * maxShiftY;
   return { sx, sy, sw, sh };
+}
+
+export interface StudioPhotoBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function fitStudioPhoto(box: StudioPhotoBox, srcW: number, srcH: number): StudioPhotoBox {
+  const scale = Math.min(box.w / srcW, box.h / srcH);
+  const w = srcW * scale;
+  const h = srcH * scale;
+  return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
+}
+
+// Convert canvas movement to the normalized source offsets used by the cropper.
+export function panStudioPhoto(
+  state: StudioCanvasState, box: StudioPhotoBox, srcW: number, srcH: number,
+  dx: number, dy: number,
+) {
+  const { sw, sh } = computeCoverCropRect(srcW, srcH, box.w, box.h, state.photoZoom);
+  const shift = (start: number, delta: number, extent: number, flip: boolean) =>
+    extent <= 0.001 ? 0 : Math.max(-1, Math.min(1, start + (flip ? delta : -delta) / extent));
+  return {
+    photoOffsetX: shift(state.photoOffsetX, dx, (srcW - sw) * box.w / (2 * sw), state.photoFlipH),
+    photoOffsetY: shift(state.photoOffsetY, dy, (srcH - sh) * box.h / (2 * sh), state.photoFlipV),
+  };
 }
 
 export function computeQuadBounds(quad: ScreenQuad): {

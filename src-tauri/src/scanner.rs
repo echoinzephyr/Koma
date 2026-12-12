@@ -423,7 +423,8 @@ fn scan_cache_key(entry: &mut RawGroupEntry) -> String {
         &entry.sidecar_xml,
     ))
     .unwrap_or_default();
-    format!("v1-{}", blake3::hash(&encoded).to_hex())
+    // Rebuild older summaries once so file mtimes aren't treated as capture times.
+    format!("v2-{}", blake3::hash(&encoded).to_hex())
 }
 
 struct ScanMetadataCache<'a> {
@@ -714,7 +715,9 @@ fn read_exif_fast(path: &Path, io: &Request<'_>) -> (ExifSummary, Option<NaiveDa
         .or_else(|| exif.get_field(Tag::ImageLength, In::PRIMARY))
         .and_then(|f| f.value.get_uint(0));
 
-    let dt = get_str(Tag::DateTimeOriginal)
+    let original = get_str(Tag::DateTimeOriginal);
+    let has_original = original.is_some();
+    let dt = original
         .or_else(|| get_str(Tag::DateTimeDigitized))
         .or_else(|| get_str(Tag::DateTime))
         .and_then(|s| {
@@ -723,6 +726,7 @@ fn read_exif_fast(path: &Path, io: &Request<'_>) -> (ExifSummary, Option<NaiveDa
                 .ok()
         });
 
+    summary.has_original_time = has_original && dt.is_some();
     (summary, dt)
 }
 

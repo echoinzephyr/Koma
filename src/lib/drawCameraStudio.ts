@@ -7,6 +7,8 @@ import type {
 } from "../types/media";
 import {
   computeCoverCropRect,
+  fitStudioPhoto,
+  type StudioPhotoBox,
   deriveInkPalette,
   formatStudioExifParts,
   splitTitleAccent,
@@ -18,6 +20,7 @@ import type { StudioCameraBody } from "./studioCameraBody";
 
 export interface RenderCameraStudioOptions {
   canvas: HTMLCanvasElement;
+  onPhotoBox?: (box: StudioPhotoBox) => void;
   width: number;
   height: number;
   photo: HTMLImageElement | HTMLCanvasElement;
@@ -261,6 +264,7 @@ export function drawImageInPerspectiveQuad(
   showGlassSheen: boolean,
   showLcdHud: boolean,
   exif: FormattedStudioExif,
+  renderScale = 1,
 ) {
   const [tl, tr, br, bl] = quadPx;
   const topW = Math.hypot(tr[0] - tl[0], tr[1] - tl[1]);
@@ -375,8 +379,8 @@ export function drawImageInPerspectiveQuad(
   }
 
   // Minimalist live-view viewfinder HUD inside LCD
-  if (showLcdHud && avgW >= 78) {
-    const hudH = Math.max(12, avgH * 0.14);
+  if (showLcdHud && avgW >= 78 * renderScale) {
+    const hudH = Math.max(12 * renderScale, avgH * 0.14);
     const hudGrad = ctx.createLinearGradient(
       0,
       Math.max(bl[1], br[1]) - hudH * 1.5,
@@ -420,7 +424,7 @@ export function drawImageInPerspectiveQuad(
     ctx.stroke();
 
     // Bottom HUD telemetry text
-    const hudFont = Math.max(6.5, Math.min(13, avgH * 0.078));
+    const hudFont = Math.max(6.5 * renderScale, Math.min(13 * renderScale, avgH * 0.078));
     ctx.font = `600 ${hudFont.toFixed(1)}px ${FONT_MONO}`;
     ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
     ctx.textAlign = "center";
@@ -521,9 +525,17 @@ export function drawCameraWithLiveScreen(
     h,
   );
 
+  // Keep hardware detail thresholds on the same 3200px design grid at all sizes.
+  const scale = Math.max(ctx.canvas.width, ctx.canvas.height) / 3200;
   if (!cameraBody) {
     const colorway = getActiveColorway(camera, colorwayId);
-    drawProceduralCameraHardware(ctx, x, y, w, h, camera, colorway, quadPx);
+    const designQuad = mapNormalizedQuadToBox(
+      camera.screenQuad, x / scale, y / scale, w / scale, h / scale,
+    );
+    ctx.save();
+    ctx.scale(scale, scale);
+    drawProceduralCameraHardware(ctx, x / scale, y / scale, w / scale, h / scale, camera, colorway, designQuad);
+    ctx.restore();
   } else if (cameraBody.kind === "local") {
     ctx.save();
     ctx.shadowColor = "rgba(0, 0, 0, 0.22)";
@@ -547,6 +559,7 @@ export function drawCameraWithLiveScreen(
     state.showLcdGlass,
     state.showLcdHud,
     exif,
+    scale,
   );
 
   // A bundled body has an LCD opening. Draw it last so the eyecup can cover the LCD.
@@ -749,6 +762,30 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
     Math.min(2.1, cameraBody?.aspectRatio ?? (camera.aspectRatio || 1.46)),
   );
 
+  const drawMainPhoto = (x: number, y: number, w: number, h: number, radius: number, shadow: number) => {
+    const src = getSourceDims(photo);
+    const fit = state.photoFit === "contain";
+    const box = fit ? fitStudioPhoto({ x, y, w, h }, src.w, src.h) : { x, y, w, h };
+    opts.onPhotoBox?.(box);
+    drawCroppedPhotoInRect(
+      ctx, photo, box.x, box.y, box.w, box.h,
+      fit ? 0 : radius, shadow, state.photoFlipH, state.photoFlipV,
+      fit ? 1 : state.photoZoom, fit ? 0 : state.photoOffsetX, fit ? 0 : state.photoOffsetY,
+      ink.lightSurface,
+    );
+  };
+
+  const drawMirrorSubtitle = (x: number, y: number, maxWidth: number) => {
+    if (!state.customSubtitle.trim() || !state.showCameraTitle) return;
+    ctx.save();
+    ctx.font = `500 ${shortSide * 0.016}px ${FONT_SANS}`;
+    ctx.fillStyle = ink.secondary;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(state.customSubtitle.trim(), x, y, maxWidth);
+    ctx.restore();
+  };
+
   drawCanvasBackground(ctx, width, height, state.canvasBg, state.paperGrain);
 
   if (state.templateId === "mirror_top" || state.templateId === "mirror_bottom") {
@@ -765,25 +802,10 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
       const photoZoneY = isTop ? marginY + cameraZoneH + marginY * 0.35 : marginY;
 
       // 1. Main Photo
-      drawCroppedPhotoInRect(
-        ctx,
-        photo,
-        marginX,
-        photoZoneY,
-        width - marginX * 2,
-        photoZoneH,
-        photoRadius,
-        state.photoShadow,
-        state.photoFlipH,
-        state.photoFlipV,
-        state.photoZoom,
-        state.photoOffsetX,
-        state.photoOffsetY,
-        ink.lightSurface,
-      );
+      drawMainPhoto(marginX, photoZoneY, width - marginX * 2, photoZoneH, photoRadius, state.photoShadow);
 
       // 2. Title + Rear Camera Body + EXIF Line
-      const titleY = cameraZoneY + cameraZoneH * 0.1;
+      const titleY = cameraZoneY + cameraZoneH * (state.customSubtitle.trim() ? 0.068 : 0.1);
       if (state.showCameraTitle) {
         drawAccentTitle(
           ctx,
@@ -798,6 +820,7 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
         );
       }
 
+      drawMirrorSubtitle(width / 2, cameraZoneY + cameraZoneH * 0.15, width - 2 * marginX);
       if (state.showCameraBody) {
         const maxCamH = cameraZoneH * 0.62 * state.cameraScale;
         const maxCamW = (width - marginX * 2) * 0.54 * state.cameraScale;
@@ -860,22 +883,7 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
       const panelX = isTop ? marginX : width - marginX - panelW;
       const photoX = isTop ? panelX + panelW + marginX * 0.6 : marginX;
 
-      drawCroppedPhotoInRect(
-        ctx,
-        photo,
-        photoX,
-        marginY,
-        photoW,
-        photoH,
-        photoRadius,
-        state.photoShadow,
-        state.photoFlipH,
-        state.photoFlipV,
-        state.photoZoom,
-        state.photoOffsetX,
-        state.photoOffsetY,
-        ink.lightSurface,
-      );
+      drawMainPhoto(photoX, marginY, photoW, photoH, photoRadius, state.photoShadow);
 
       const centerX = panelX + panelW / 2;
       if (state.showCameraTitle) {
@@ -892,6 +900,7 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
         );
       }
 
+      drawMirrorSubtitle(centerX, height * 0.25, panelW);
       if (state.showCameraBody) {
         const maxCamW = panelW * 0.86 * state.cameraScale;
         const maxCamH = height * 0.38 * state.cameraScale;
@@ -952,22 +961,7 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
     const photoW = width - marginX * 2;
     const photoH = height - marginTop - footerH - shortSide * 0.024;
 
-    drawCroppedPhotoInRect(
-      ctx,
-      photo,
-      marginX,
-      marginTop,
-      photoW,
-      photoH,
-      photoRadius,
-      state.photoShadow,
-      state.photoFlipH,
-      state.photoFlipV,
-      state.photoZoom,
-      state.photoOffsetX,
-      state.photoOffsetY,
-      ink.lightSurface,
-    );
+    drawMainPhoto(marginX, marginTop, photoW, photoH, photoRadius, state.photoShadow);
 
     const footerTop = marginTop + photoH + shortSide * 0.02;
     const footerMidY = footerTop + footerH * 0.5;
@@ -1064,22 +1058,7 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
     const photoW = width - sideW - margin * 2.5;
     const photoH = height - margin * 2;
 
-    drawCroppedPhotoInRect(
-      ctx,
-      photo,
-      margin,
-      margin,
-      photoW,
-      photoH,
-      photoRadius,
-      state.photoShadow,
-      state.photoFlipH,
-      state.photoFlipV,
-      state.photoZoom,
-      state.photoOffsetX,
-      state.photoOffsetY,
-      ink.lightSurface,
-    );
+    drawMainPhoto(margin, margin, photoW, photoH, photoRadius, state.photoShadow);
 
     const sx = margin + photoW + margin * 0.65;
     const cx = sx + sideW / 2;
@@ -1173,22 +1152,7 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
     const rightW = width - splitX;
     const rightCenterX = splitX + rightW / 2;
 
-    drawCroppedPhotoInRect(
-      ctx,
-      photo,
-      0,
-      0,
-      splitX,
-      height,
-      0,
-      0,
-      state.photoFlipH,
-      state.photoFlipV,
-      state.photoZoom,
-      state.photoOffsetX,
-      state.photoOffsetY,
-      ink.lightSurface,
-    );
+    drawMainPhoto(0, 0, splitX, height, 0, 0);
 
     // Subtle book fold shadow
     const foldGrad = ctx.createLinearGradient(splitX - 16, 0, splitX + 18, 0);
@@ -1236,17 +1200,17 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
       );
     }
 
-    if (state.showExifLine && exif.inlineParams) {
+    if ((state.showExifLine && exif.inlineParams) || state.customSubtitle.trim()) {
       ctx.save();
       ctx.font = `500 ${Math.max(11, shortSide * 0.016).toFixed(1)}px ${FONT_MONO}`;
       ctx.fillStyle = ink.secondary;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(exif.inlineParams, rightCenterX, height * 0.72);
+      if (state.showExifLine) ctx.fillText(exif.inlineParams, rightCenterX, height * 0.72, rightW * 0.9);
       if (subText) {
         ctx.font = `400 ${Math.max(10, shortSide * 0.014).toFixed(1)}px ${FONT_SANS}`;
         ctx.fillStyle = ink.muted;
-        ctx.fillText(subText, rightCenterX, height * 0.775);
+        ctx.fillText(subText, rightCenterX, height * 0.775, rightW * 0.9);
       }
       ctx.restore();
     }
@@ -1314,22 +1278,7 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
   ctx.stroke();
 
   // Main photo
-  drawCroppedPhotoInRect(
-    ctx,
-    photo,
-    marginX,
-    photoY,
-    width - marginX * 2,
-    photoH,
-    photoRadius,
-    state.photoShadow,
-    state.photoFlipH,
-    state.photoFlipV,
-    state.photoZoom,
-    state.photoOffsetX,
-    state.photoOffsetY,
-    ink.lightSurface,
-  );
+  drawMainPhoto(marginX, photoY, width - marginX * 2, photoH, photoRadius, state.photoShadow);
 
   // Bottom journal band: mini camera left + EXIF & color palette right
   const footY = photoY + photoH + shortSide * 0.03;
@@ -1361,16 +1310,17 @@ export function renderCameraStudioCanvas(opts: RenderCameraStudioOptions): void 
     rightBlockLeft = marginX + camW + shortSide * 0.038;
   }
 
-  if (state.showExifLine && exif.inlineParams) {
+  if ((state.showExifLine && exif.inlineParams) || state.customSubtitle.trim()) {
     ctx.save();
     ctx.font = `600 ${Math.max(11, shortSide * 0.017).toFixed(1)}px ${FONT_MONO}`;
     ctx.fillStyle = ink.primary;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(exif.inlineParams, rightBlockLeft, footMidY - shortSide * 0.025);
+    const available = width - marginX - rightBlockLeft;
+    if (state.showExifLine) ctx.fillText(exif.inlineParams, rightBlockLeft, footMidY - shortSide * 0.025, available);
     ctx.font = `400 ${Math.max(10, shortSide * 0.0145).toFixed(1)}px ${FONT_SANS}`;
     ctx.fillStyle = ink.muted;
-    ctx.fillText(subText, rightBlockLeft, footMidY + shortSide * 0.008);
+    ctx.fillText(subText, rightBlockLeft, footMidY + shortSide * 0.008, available);
     ctx.restore();
   }
 
