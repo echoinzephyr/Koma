@@ -12,9 +12,11 @@ use image::{
 #[test]
 fn catalog_screens_are_bounded_and_convex() {
     let cameras = built_in_camera_models();
-    assert_eq!(cameras.len(), 38);
+    assert!(cameras.len() >= 60);
+    assert_eq!(cameras.iter().filter(|c| c.brand == "SONY").count(), 20);
+    assert!(cameras.iter().filter(|c| c.brand == "NIKON").count() >= 15);
     for c in cameras {
-        let q = Body::bundled(&c.id).map_or(c.screen_quad, |b| b.quad);
+        let q = Body::bundled(&c.id, &c.colorways[0].id).map_or(c.screen_quad, |b| b.quad);
         for i in 0..4 {
             let [a, b] = q[i];
             let [x, y] = q[(i + 1) % 4];
@@ -53,7 +55,7 @@ fn studio_reference_matrix() {
         .into_iter()
         .find(|c| c.id == "sony-a6700")
         .unwrap();
-    let body = Body::bundled(&camera.id).unwrap();
+    let body = Body::bundled(&camera.id, &camera.colorways[0].id).unwrap();
     let mut sheets = std::collections::HashMap::new();
     let rows = v["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 36);
@@ -122,7 +124,7 @@ fn cached_layers_match_full_frames_and_flipped_crops() {
         .into_iter()
         .find(|m| m.id == "sony-a6700")
         .unwrap();
-    let body = Body::bundled(&camera.id).unwrap();
+    let body = Body::bundled(&camera.id, &camera.colorways[0].id).unwrap();
     let mut layers = None;
     for preset in session::presets() {
         let mut doc = Document {
@@ -181,7 +183,7 @@ fn each_camera_projects_an_lcd_inside_the_body() {
         ..Default::default()
     };
     for camera in built_in_camera_models() {
-        let body = Body::bundled(&camera.id);
+        let body = Body::bundled(&camera.id, &camera.colorways[0].id);
         let (out, layout) = Scene {
             source: &src,
             asset: &asset,
@@ -200,6 +202,170 @@ fn each_camera_projects_an_lcd_inside_the_body() {
             let y = r.y + r.h * (v * 0.85 + center(1) * 0.15);
             let c = out.get_pixel(x.round() as u32, y.round() as u32);
             assert!(c[1] > 145 && c[0] < 80, "{} {x} {y} {c:?}", camera.id)
+        }
+    }
+}
+
+#[test]
+fn sony_photos_match_finishes_and_credits() {
+    let credits = include_str!("../../../public/CAMERA-ASSET-CREDITS.txt");
+    for (id, finish, dimensions) in [
+        ("sony-a6000", "black", (2400, 1344)),
+        ("sony-fx30", "cinema-gray", (2400, 1440)),
+        ("sony-a6700", "black", (1600, 1051)),
+    ] {
+        let photo = Body::bundled(id, finish).unwrap();
+        assert_eq!(photo.image.dimensions(), dimensions);
+        let credit = assets::credit(id, finish).unwrap();
+        for field in [
+            credit.author,
+            credit.source_url,
+            credit.license,
+            credit.license_url,
+        ] {
+            assert!(credits.contains(field), "{id} {field}");
+        }
+        for v in [0.25, 0.5, 0.75] {
+            let [a, _, b, _] = photo.quad;
+            let x = (a[0] + v * (b[0] - a[0])) * dimensions.0 as f32;
+            let y = (a[1] + v * (b[1] - a[1])) * dimensions.1 as f32;
+            assert_eq!(photo.image.get_pixel(x as u32, y as u32)[3], 0, "{id}");
+        }
+    }
+    assert!(Body::bundled("sony-a6000", "silver-black").is_none());
+    assert!(Body::bundled("sony-fx3", "cinema-gray").is_none());
+}
+
+#[test]
+fn sony_finishes_have_clear_apertures() {
+    let sample = RgbImage::from_pixel(240, 160, image::Rgb([8, 220, 35]));
+    for c in built_in_camera_models()
+        .into_iter()
+        .filter(|c| c.brand == "SONY")
+    {
+        for finish in &c.colorways {
+            let body = Body::bundled(&c.id, &finish.id);
+            let aspect = body.as_ref().map_or(c.aspect_ratio, |b| b.aspect);
+            let mut out = RgbImage::new(720, 560);
+            let r = Rect::new(0., 0., 720., 560.).fit(aspect);
+            let d = Document {
+                colorway_id: finish.id.clone(),
+                show_lcd_hud: false,
+                show_lcd_glass: false,
+                ..Default::default()
+            };
+            screen::draw(&mut out, r, &sample, &d, &c, body.as_deref(), "").unwrap();
+            let q = body.as_ref().map_or(c.screen_quad, |b| b.quad);
+            for [u, v] in q {
+                let point =
+                    |axis: usize, z: f32| z * 0.92 + q.iter().map(|p| p[axis]).sum::<f32>() * 0.02;
+                let pixel = out.get_pixel(
+                    (r.x + r.w * point(0, u)) as u32,
+                    (r.y + r.h * point(1, v)) as u32,
+                );
+                assert!(
+                    pixel[1] > 185 && pixel[0] < 50,
+                    "{} {} {:?}",
+                    c.id,
+                    finish.id,
+                    pixel
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "Generates contact sheet in .cache and checks the full Sony export matrix"]
+fn sony_contact_sheet() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join(".cache");
+    std::fs::create_dir_all(&root).unwrap();
+    let cameras = built_in_camera_models()
+        .into_iter()
+        .filter(|c| c.brand == "SONY")
+        .collect::<Vec<_>>();
+    let mut sheet = RgbImage::from_pixel(4 * 540, 5 * 410, image::Rgb([219, 221, 223]));
+    let asset = tests::source_asset(Some(Path::new("sony.jpg")), None);
+    let src = RgbImage::from_fn(720, 480, |x, y| {
+        image::Rgb([(45 + x / 5) as u8, (93 + y / 5) as u8, 157])
+    });
+    for (i, c) in cameras.iter().enumerate() {
+        // Show the optional finishes alongside their black siblings.
+        let color = match c.id.as_str() {
+            "sony-a7cr" | "sony-a6100" | "sony-zv-e10m2" => &c.colorways[1],
+            _ => &c.colorways[0],
+        };
+        let doc = Document {
+            manual_camera: true,
+            camera_id: c.id.clone(),
+            colorway_id: color.id.clone(),
+            show_lcd_hud: false,
+            ..Default::default()
+        };
+        let body = Body::bundled(&c.id, &doc.colorway_id);
+        let ratio = body.as_ref().map_or(c.aspect_ratio, |b| b.aspect);
+        let (x, y) = ((i % 4) as f32 * 540., (i / 4) as f32 * 410.);
+        screen::draw(
+            &mut sheet,
+            Rect::new(x + 16., y + 8., 508., 354.).fit(ratio),
+            &src,
+            &doc,
+            c,
+            body.as_deref(),
+            "",
+        )
+        .unwrap();
+        text::Font::new(22., [30; 3]).bold().draw(
+            &mut sheet,
+            &c.display_name,
+            x + 270.,
+            y + 384.,
+            layout::Align::Center,
+            510.,
+        );
+    }
+    sheet.save(root.join("sony-backs.png")).unwrap();
+    for c in &cameras {
+        let body = Body::bundled(&c.id, &c.colorways[0].id);
+        for preset in session::presets() {
+            for orientation in ["portrait", "landscape"] {
+                let doc = Document {
+                    manual_camera: true,
+                    camera_id: c.id.clone(),
+                    colorway_id: c.colorways[0].id.clone(),
+                    template_id: preset.id,
+                    orientation: orientation.into(),
+                    ..Default::default()
+                };
+                let scene = Scene {
+                    source: &src,
+                    asset: &asset,
+                    camera: Some(c),
+                    body: body.as_deref(),
+                    document: &doc,
+                    palette: &[],
+                };
+                for edge in [640, 3200] {
+                    let (image, plan) = scene.render(edge, false).unwrap();
+                    assert_eq!(image.dimensions(), (plan.width, plan.height));
+                    if let Some(r) = plan.camera {
+                        assert!(
+                            r.x >= 0.
+                                && r.y >= 0.
+                                && r.x + r.w <= plan.width as f32 + 1.
+                                && r.y + r.h <= plan.height as f32 + 1.,
+                            "{} {:?} {} {:?}",
+                            c.id,
+                            preset.id,
+                            orientation,
+                            r
+                        );
+                    }
+                }
+            }
         }
     }
 }

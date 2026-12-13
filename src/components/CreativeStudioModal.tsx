@@ -35,7 +35,8 @@ import {
   STUDIO_EXIF_WIDGETS,
   orientedAspectLabel,
 } from "../lib/cameraStudioLayout";
-import { getBundledCameraBody } from "../lib/studioCameraBody";
+import { cameraMatches } from "../lib/studioCameraBody";
+import { StudioCameraThumbnail } from "./StudioCameraThumbnail";
 import { mediaUrl } from "../types/media";
 import { useNativeStudio } from "../hooks/useNativeStudio";
 import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
@@ -77,17 +78,21 @@ function confidenceLabel(confidence: string): string {
 }
 
 function TemplateMiniPreview({
+  src,
   layout,
   active,
 }: {
+  src?: string;
   layout: import("../lib/cameraStudioLayout").StudioTemplateMeta["thumbnail"];
   active: boolean;
 }) {
   return (
     <svg
       viewBox={`0 0 ${layout.width} ${layout.height}`}
-      className="w-full h-16 p-1.5 rounded-lg bg-[#0d0f14] border border-white/[0.06]"
+      className="w-full h-16 p-1.5 bg-[var(--pv-input)] border border-white/[0.06]"
     >
+      {src && layout.photo && <image href={src} x={layout.photo.x} y={layout.photo.y}
+        width={layout.photo.w} height={layout.photo.h} preserveAspectRatio="xMidYMid slice" />}
       {[layout.photo, layout.camera].map(
         (rect, i) =>
           rect && (
@@ -97,10 +102,10 @@ function TemplateMiniPreview({
               y={rect.y}
               width={rect.w}
               height={rect.h}
-              rx={16}
-              fill={active ? "#F59E0B" : "#ddd"}
+              rx={0}
+              fill={active ? "var(--oa-ink)" : "#ddd"}
               fillOpacity={i ? 0.3 : 0.12}
-              stroke={active ? "#F59E0B" : "#777"}
+              stroke={active ? "var(--oa-ink)" : "#777"}
               strokeWidth={5}
             />
           ),
@@ -120,6 +125,7 @@ export const CreativeStudioModal: React.FC = () => {
 
   const [brandFilter, setBrandFilter] = useState<string>("ALL");
   const [cameraSearch, setCameraSearch] = useState("");
+  const [seriesFilter, setSeriesFilter] = useState("");
   const [widgetFilter, setWidgetFilter] = useState<"all" | "time" | "params" | "palette">("all");
   const [drafts, setDrafts] = useState<StudioDraft[]>([]);
 
@@ -173,7 +179,7 @@ export const CreativeStudioModal: React.FC = () => {
   const sourceImg = frame?.url;
   const confirmedCamera = frame?.camera;
   const activeCamera = confirmedCamera ?? matchResult?.matched ?? cameras[0];
-  const bundledBody = getBundledCameraBody(confirmedCamera?.id ?? "");
+  const bundledBody = frame?.credit;
   const cameraName =
     confirmedCamera?.displayName ??
     matchResult?.rawExifModel ??
@@ -205,19 +211,14 @@ export const CreativeStudioModal: React.FC = () => {
     return ["ALL", ...Array.from(set)];
   }, [cameras]);
 
-  const filteredCameras = useMemo(() => {
-    const q = cameraSearch.trim().toLowerCase();
-    return cameras.filter((c) => {
-      if (brandFilter !== "ALL" && c.brand !== brandFilter) return false;
-      if (!q) return true;
-      return (
-        c.displayName.toLowerCase().includes(q) ||
-        c.brand.toLowerCase().includes(q) ||
-        c.series.toLowerCase().includes(q) ||
-        c.exifAliases.some((a) => a.toLowerCase().includes(q))
-      );
-    });
-  }, [cameras, brandFilter, cameraSearch]);
+  const series = useMemo(() => [...new Set(cameras
+    .filter((c) => c.brand === brandFilter)
+    .map((c) => c.series))], [cameras, brandFilter]);
+  const filteredCameras = useMemo(() => cameras.filter((c) =>
+    (brandFilter === "ALL" || c.brand === brandFilter) &&
+    (!series.includes(seriesFilter) || c.series === seriesFilter) &&
+    cameraMatches(c, cameraSearch)
+  ), [cameras, brandFilter, cameraSearch, series, seriesFilter]);
 
   // Initialize modal on open
   useEffect(() => {
@@ -250,7 +251,7 @@ export const CreativeStudioModal: React.FC = () => {
     return (
       <div className="fixed inset-0 z-50 bg-zinc-950/90 grid place-items-center text-zinc-200">
         <div className="flex gap-4 text-sm">
-          {sourceError || (!initial ? "请选择一张照片" : "正在打开创意工坊…")}
+          {sourceError || (!initial ?"请选择一张照片" :"正在打开创意工坊…")}
           {sourceError && <button onClick={native.retry}>重试</button>}
           <button onClick={() => store.closeCreativeStudio()}>关闭</button>
         </div>
@@ -369,14 +370,14 @@ export const CreativeStudioModal: React.FC = () => {
     outputDirOverride.trim() || store.frameOutputDirResolved || "系统图片目录 / Koma Studio";
 
   return (
-    <div className="pv-backdrop-in fixed inset-0 z-50 bg-[#0b0d12]/92 backdrop-blur-xl flex flex-col text-zinc-100 select-none">
+    <div className="oa-studio pv-backdrop-in fixed inset-0 z-50 bg-[var(--pv-input)] flex flex-col text-zinc-100 select-none">
       {/* Top Studio Toolbar */}
-      <header className="h-12 shrink-0 px-4 border-b border-white/[0.08] bg-[#11131a]/95 flex items-center justify-between gap-3">
+      <header className="h-12 shrink-0 px-4 border-b border-white/[0.08] bg-[var(--pv-panel)] flex items-center justify-between gap-3">
         {/* Left: Title + Auto-Matched Camera Badge + Switch Photo */}
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-300">
+          <div className="flex items-center gap-2 px-2.5 py-1 bg-amber-500/15 border border-amber-400/30 text-amber-300">
             <Sparkles className="w-3.5 h-3.5" />
-            <span className="text-xs font-semibold tracking-wide">创意工坊</span>
+            <span className="oa-studio-title">创意工坊</span>
           </div>
 
           <div className="relative">
@@ -384,10 +385,10 @@ export const CreativeStudioModal: React.FC = () => {
               type="button"
               disabled={saving}
               onClick={() => setPhotoPickerOpen((v) => !v)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200 transition"
+              className="flex items-center gap-1.5 px-2.5 py-1 bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200 transition"
             >
               <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
-              <span className="max-w-[140px] truncate">{currentAsset?.stem ?? "选择照片"}</span>
+              <span className="max-w-[140px] truncate">{currentAsset?.stem ??"选择照片"}</span>
               <span className="text-[10px] text-zinc-500">更换</span>
             </button>
 
@@ -410,7 +411,7 @@ export const CreativeStudioModal: React.FC = () => {
               type="button"
               onClick={() => (confirmedCamera ? handleRematchCamera() : setLeftTab("cameras"))}
               title={confirmedCamera ? "按当前照片 EXIF 重新匹配" : "打开机身库手动选择"}
-              className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] ${
+              className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1 border text-[11px] ${
                 confirmedCamera
                   ? "bg-emerald-500/12 border-emerald-400/30 text-emerald-300"
                   : "bg-amber-500/10 border-amber-400/30 text-amber-300"
@@ -418,7 +419,7 @@ export const CreativeStudioModal: React.FC = () => {
             >
               <Wand2 className="w-3 h-3" />
               <span className="truncate max-w-44">
-                {matchLabel}{" "}
+                {matchLabel}{""}
                 {confirmedCamera
                   ? cameraName
                   : matchResult && ["series", "brand"].includes(matchResult.confidence)
@@ -431,11 +432,11 @@ export const CreativeStudioModal: React.FC = () => {
 
         {/* Center: Orientation + Zoom Controls */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center bg-white/[0.04] p-0.5 rounded-lg border border-white/[0.07]">
+          <div className="flex items-center bg-white/[0.04] p-0.5 border border-white/[0.07]">
             <button
               type="button"
               onClick={() => updateStudio({ orientation: "landscape" })}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
+              className={`px-2.5 py-1 text-[11px] font-medium transition ${
                 studio.orientation === "landscape"
                   ? "bg-white/[0.14] text-white"
                   : "text-zinc-400 hover:text-zinc-200"
@@ -446,7 +447,7 @@ export const CreativeStudioModal: React.FC = () => {
             <button
               type="button"
               onClick={() => updateStudio({ orientation: "portrait" })}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
+              className={`px-2.5 py-1 text-[11px] font-medium transition ${
                 studio.orientation === "portrait"
                   ? "bg-white/[0.14] text-white"
                   : "text-zinc-400 hover:text-zinc-200"
@@ -456,7 +457,7 @@ export const CreativeStudioModal: React.FC = () => {
             </button>
           </div>
 
-          <div className="hidden md:flex items-center gap-1 bg-white/[0.04] px-1.5 py-0.5 rounded-lg border border-white/[0.07] text-[11px] text-zinc-300 tabular-nums">
+          <div className="hidden md:flex items-center gap-1 bg-white/[0.04] px-1.5 py-0.5 border border-white/[0.07] text-[11px] text-zinc-300 tabular-nums">
             <button
               type="button"
               onClick={() => setZoomMode((z) => (z === "fit" ? 75 : Math.max(40, z - 15)))}
@@ -494,7 +495,7 @@ export const CreativeStudioModal: React.FC = () => {
             type="button"
             disabled={!canExport}
             onClick={() => void handleSaveDraft()}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200 transition"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200 transition"
           >
             <Save className="w-3.5 h-3.5 text-zinc-400" />
             保存草稿
@@ -504,7 +505,7 @@ export const CreativeStudioModal: React.FC = () => {
             type="button"
             disabled={!canExport}
             onClick={() => void handleExport(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs text-zinc-100 disabled:opacity-50 transition"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs text-zinc-100 disabled:opacity-50 transition"
           >
             <ClipboardCopy className="w-3.5 h-3.5 text-amber-300" />
             复制成图
@@ -514,7 +515,7 @@ export const CreativeStudioModal: React.FC = () => {
             type="button"
             disabled={!canExport}
             onClick={() => void handleExport(false)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#111216] font-semibold text-xs disabled:opacity-50 transition"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-[#111216] font-semibold text-xs disabled:opacity-50 transition"
           >
             {saving ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -528,7 +529,7 @@ export const CreativeStudioModal: React.FC = () => {
             type="button"
             onClick={() => store.closeCreativeStudio()}
             title="退出创意工坊 (Esc)"
-            className="ml-1 p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08] transition"
+            className="ml-1 p-1.5 text-zinc-400 hover:text-white hover:bg-white/[0.08] transition"
           >
             <X className="w-4 h-4" />
           </button>
@@ -538,9 +539,9 @@ export const CreativeStudioModal: React.FC = () => {
       {/* Main 3-Column Workstation */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left Navigation Rail + Resource Drawer */}
-        <aside className="w-[300px] shrink-0 border-r border-white/[0.08] bg-[#12141c] flex min-h-0">
+        <aside className="oa-catalog w-[300px] shrink-0 border-r border-white/[0.08] bg-[var(--pv-panel)] flex min-h-0">
           {/* Vertical Icon Rail */}
-          <div className="w-14 shrink-0 border-r border-white/[0.06] py-2.5 flex flex-col items-center gap-1.5 bg-[#0f1118]">
+          <div className="w-14 shrink-0 border-r border-white/[0.06] py-2.5 flex flex-col items-center gap-1.5 bg-[var(--pv-input)]">
             {(
               [
                 { id: "templates", label: "模板", Icon: LayoutGrid },
@@ -555,7 +556,7 @@ export const CreativeStudioModal: React.FC = () => {
                   key={id}
                   type="button"
                   onClick={() => setLeftTab(id)}
-                  className={`w-11 py-2 rounded-xl flex flex-col items-center justify-center gap-1 transition ${
+                  className={`w-11 py-2 flex flex-col items-center justify-center gap-1 transition ${
                     active
                       ? "bg-amber-500/18 text-amber-300 border border-amber-400/35"
                       : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] border border-transparent"
@@ -570,30 +571,30 @@ export const CreativeStudioModal: React.FC = () => {
 
           {/* Left Drawer Body */}
           <div className="flex-1 min-w-0 overflow-y-auto p-3 space-y-3">
-            {leftTab === "templates" && (
+            {leftTab ==="templates" && (
               <>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-zinc-200">智能相机排版模板</span>
                   <span className="text-[10px] text-zinc-500">{STUDIO_TEMPLATES.length} 套</span>
                 </div>
                 <div className="grid grid-cols-1 gap-2">
-                  {STUDIO_TEMPLATES.map((t) => {
+                  {STUDIO_TEMPLATES.map((t,i) => {
                     const active = studio.templateId === t.id;
                     return (
                       <button
                         key={t.id}
                         type="button"
                         onClick={() => applyTemplate(t.id)}
-                        className={`text-left p-2.5 rounded-xl border transition space-y-2 ${
+                        className={`text-left p-2.5 border transition space-y-2 ${
                           active
                             ? "bg-amber-500/10 border-amber-400/60"
                             : "bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05]"
                         }`}
                       >
-                        <TemplateMiniPreview layout={t.thumbnail} active={active} />
+                        <TemplateMiniPreview src={currentAsset?mediaUrl("thumb",currentAsset.id):undefined} layout={t.thumbnail} active={active} />
                         <div>
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-zinc-100">{t.name}</span>
+                            <span className="text-xs font-semibold text-zinc-100">0{i+1}　{t.name}</span>
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-400">
                               {t.defaultAspect}
                             </span>
@@ -617,7 +618,7 @@ export const CreativeStudioModal: React.FC = () => {
                       disabled={importingPack}
                       onClick={() => void handleImportCameraPack()}
                       title="选择文件夹批量导入并自动抠图升级全部内置机型"
-                      className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-[10px] font-medium text-zinc-200 transition disabled:opacity-50"
+                      className="flex items-center gap-1 px-1.5 py-1 bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-[10px] font-medium text-zinc-200 transition disabled:opacity-50"
                     >
                       {importingPack ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -633,7 +634,7 @@ export const CreativeStudioModal: React.FC = () => {
                         setCalibratorOpen(true);
                       }}
                       title="导入新机型产品图并自动去白底抠图"
-                      className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[10px] font-medium text-amber-300 transition"
+                      className="flex items-center gap-1 px-1.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[10px] font-medium text-amber-300 transition"
                     >
                       <Plus className="w-3 h-3" />
                       新增
@@ -642,13 +643,13 @@ export const CreativeStudioModal: React.FC = () => {
                 </div>
 
                 {/* Search Input */}
-                <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08]">
+                <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.04] border border-white/[0.08]">
                   <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                   <input
                     type="text"
                     value={cameraSearch}
                     onChange={(e) => setCameraSearch(e.target.value)}
-                    placeholder="搜索型号如 S5 / X100VI / 907X"
+                    placeholder="搜索机型或 EXIF 型号"
                     className="bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none w-full"
                   />
                 </div>
@@ -661,8 +662,11 @@ export const CreativeStudioModal: React.FC = () => {
                       <button
                         key={brand}
                         type="button"
-                        onClick={() => setBrandFilter(brand)}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition ${
+                        onClick={() => {
+                          setBrandFilter(brand);
+                          setSeriesFilter("");
+                        }}
+                        className={`px-2 py-0.5 text-[10px] font-medium transition ${
                           active
                             ? "bg-amber-500 text-[#111216]"
                             : "bg-white/[0.05] text-zinc-400 hover:text-zinc-100"
@@ -674,10 +678,25 @@ export const CreativeStudioModal: React.FC = () => {
                   })}
                 </div>
 
+                {series.length > 1 && (
+                  <select
+                    aria-label="筛选机身系列"
+                    value={series.includes(seriesFilter) ? seriesFilter : ""}
+                    onChange={(event) => setSeriesFilter(event.target.value)}
+                    className="w-full border border-white/10 bg-[var(--pv-input)] p-1.5 text-xs text-zinc-200"
+                  >
+                    <option value="">全部系列</option>
+                    {series.map((name) => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                )}
+                {!filteredCameras.length && <p className="text-xs text-zinc-400">没有匹配的机型</p>}
                 {/* Camera List */}
                 <div className="space-y-1.5">
                   {filteredCameras.map((cam) => {
                     const active = cam.id === confirmedCamera?.id;
+                    const finish = active && studio.manualCamera
+                      ? studio.colorwayId
+                      : cam.colorways[0]?.id ?? "black";
                     const isMatched =
                       matchResult?.matched.id === cam.id && matchResult.confidence !== "fallback";
                     return (
@@ -688,39 +707,34 @@ export const CreativeStudioModal: React.FC = () => {
                         onClick={() =>
                           updateStudio({
                             cameraId: cam.id,
-                            colorwayId: cam.colorways[0]?.id ?? "black",
+                            colorwayId: finish,
                           })
                         }
                         onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                             e.preventDefault();
                             updateStudio({
                               cameraId: cam.id,
-                              colorwayId: cam.colorways[0]?.id ?? "black",
+                              colorwayId: finish,
                             });
                           }
                         }}
-                        className={`p-2.5 rounded-xl border transition cursor-pointer ${
+                        className={`p-2.5 border transition cursor-pointer ${
                           active
                             ? "bg-amber-500/12 border-amber-400/60"
                             : "bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05]"
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <StudioCameraThumbnail camera={cam} finish={finish} />
+                        <div className="flex items-center justify-between gap-1">
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-zinc-100 truncate">
+                            <div className="text-xs font-semibold text-zinc-100">
                               {cam.displayName}
                             </div>
-                            <div className="text-[10px] text-zinc-500 mt-0.5">{cam.series}</div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
-                            {(cam.customImagePath || getBundledCameraBody(cam.id)) && (
-                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
-                                实机图
-                              </span>
-                            )}
                             {isMatched && (
-                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">
+                              <span className="text-[9px] font-semibold px-1.5 py-0.5 bg-emerald-500/20 text-emerald-300">
                                 推荐
                               </span>
                             )}
@@ -766,7 +780,7 @@ export const CreativeStudioModal: React.FC = () => {
                           </div>
                         </div>
 
-                        {cam.colorways.length > 0 && (
+                        {!cam.customImagePath && cam.colorways.length > 1 && (
                           <div className="mt-2 flex items-center gap-1.5">
                             {cam.colorways.slice(0, 6).map((cw) => (
                               <span
@@ -808,7 +822,7 @@ export const CreativeStudioModal: React.FC = () => {
                       key={cat.id}
                       type="button"
                       onClick={() => setWidgetFilter(cat.id)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition ${
+                      className={`px-2 py-0.5 text-[10px] font-medium transition ${
                         widgetFilter === cat.id
                           ? "bg-amber-500 text-[#111216]"
                           : "bg-white/[0.05] text-zinc-400 hover:text-zinc-100"
@@ -832,7 +846,7 @@ export const CreativeStudioModal: React.FC = () => {
                         type="button"
                         disabled={missingTime}
                         onClick={() => updateStudio({ exifWidget: w.id })}
-                        className={`w-full text-left p-2.5 rounded-xl border transition ${
+                        className={`w-full text-left p-2.5 border transition ${
                           active
                             ? "bg-amber-500/12 border-amber-400/60"
                             : "bg-white/[0.02] border-white/[0.06] hover:bg-white/[0.05]"
@@ -843,7 +857,7 @@ export const CreativeStudioModal: React.FC = () => {
                           {active && <Check className="w-3.5 h-3.5 text-amber-400" />}
                         </div>
                         <p className="text-[10px] text-zinc-400 mt-0.5">
-                          {missingTime ? "原片缺少拍摄时间，成图将隐藏此项" : w.hint}
+                          {missingTime ?"原片缺少拍摄时间，成图将隐藏此项" : w.hint}
                         </p>
                       </button>
                     );
@@ -869,7 +883,7 @@ export const CreativeStudioModal: React.FC = () => {
                     {drafts.map((d) => (
                       <div
                         key={d.id}
-                        className="p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.07] space-y-2"
+                        className="p-2.5 bg-white/[0.03] border border-white/[0.07] space-y-2"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -892,7 +906,7 @@ export const CreativeStudioModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleLoadDraft(d)}
-                          className="w-full py-1 rounded-lg bg-white/[0.06] hover:bg-amber-500/20 hover:text-amber-300 text-[11px] font-medium transition"
+                          className="w-full py-1 bg-white/[0.06] hover:bg-amber-500/20 hover:text-amber-300 text-[11px] font-medium transition"
                         >
                           载入此草稿
                         </button>
@@ -906,8 +920,8 @@ export const CreativeStudioModal: React.FC = () => {
         </aside>
 
         {/* Center Live Canvas Stage */}
-        <main className="flex-1 min-w-0 flex flex-col bg-[#090b10] relative overflow-hidden">
-          <div className="flex-1 min-h-0 overflow-auto flex items-center justify-center p-6">
+        <main className="flex-1 min-w-0 flex flex-col bg-[var(--pv-stage)] relative overflow-hidden">
+          <div className="oa-dark flex-1 min-h-0 overflow-auto flex items-center justify-center p-6">
             {loadingSource && !sourceImg ? (
               <div className="flex flex-col items-center gap-3 text-zinc-400">
                 <Loader2 className="w-7 h-7 animate-spin text-amber-400" />
@@ -972,10 +986,10 @@ export const CreativeStudioModal: React.FC = () => {
                           height: `${Math.round((previewDims.height * zoomMode) / 100)}px`,
                         }
                   }
-                  className={`rounded-lg shadow-[0_24px_80px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08] ${canPan ? "touch-none cursor-grab active:cursor-grabbing" : ""}`}
+                  className={`shadow-[0_24px_80px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08] ${canPan ? "touch-none cursor-grab active:cursor-grabbing" : ""}`}
                 />
                 {loadingSource && (
-                  <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/75 border border-white/10 text-[11px] text-amber-300 flex items-center gap-1.5">
+                  <div className="absolute top-3 right-3 px-2.5 py-1 bg-black/75 border border-white/10 text-[11px] text-amber-300 flex items-center gap-1.5">
                     <Loader2 className="w-3 h-3 animate-spin" />
                     切换照片中
                   </div>
@@ -984,7 +998,7 @@ export const CreativeStudioModal: React.FC = () => {
             )}
           </div>
 
-          <div className="shrink-0 border-t border-white/10 bg-[#11131a] text-[11px] text-zinc-300">
+          <div className="shrink-0 border-t border-white/10 bg-[var(--pv-panel)] text-[11px] text-zinc-300">
             <div className="flex items-center gap-2 px-3 py-1.5">
               <button
                 className={native.proof ? "text-amber-300" : "text-zinc-400"}
@@ -993,7 +1007,7 @@ export const CreativeStudioModal: React.FC = () => {
               >
                 {native.proof ? "返回快速预览" : "精确校样"}
               </button>
-              <span className="flex-1 truncate text-amber-300" title={frame?.warnings.join(" · ")}>
+              <span className="flex-1 truncate text-amber-300" title={frame?.warnings.join(" ·")}>
                 {frame?.warnings.join(" · ")}
               </span>
               {saving ? (
@@ -1023,7 +1037,7 @@ export const CreativeStudioModal: React.FC = () => {
                       onClick={() => handleExport(false, [...failed, ...pending])}
                       className="text-rose-300"
                     >
-                      {pending.length ? "继续未完成项" : "重试失败项"} (
+                      {pending.length ?"继续未完成项" : "重试失败项"} (
                       {failed.length + pending.length})
                     </button>
                   )}
@@ -1064,7 +1078,7 @@ export const CreativeStudioModal: React.FC = () => {
                     <div
                       key={id}
                       className={
-                        "flex shrink-0 gap-1.5 items-center border rounded-md p-1 " +
+                        "flex shrink-0 gap-1.5 items-center border p-1 " +
                         (id === view.active
                           ? "bg-amber-500/10 border-amber-300/70"
                           : "border-white/10")
@@ -1073,7 +1087,7 @@ export const CreativeStudioModal: React.FC = () => {
                       <input
                         type="checkbox"
                         className="accent-amber-400"
-                        aria-label={"勾选 " + name}
+                        aria-label={"勾选" + name}
                         checked={!omitted.has(id)}
                         onChange={(e) =>
                           setExcluded(
@@ -1106,7 +1120,7 @@ export const CreativeStudioModal: React.FC = () => {
             )}
           </div>
           {/* Bottom Floating Quick Toggle Bar */}
-          <div className="h-11 shrink-0 px-4 border-t border-white/[0.06] bg-[#0f1118]/95 flex items-center justify-between gap-3">
+          <div className="h-11 shrink-0 px-4 border-t border-white/[0.06] bg-[var(--pv-input)] flex items-center justify-between gap-3">
             <div className="flex items-center gap-1.5">
               {(
                 [
@@ -1128,7 +1142,7 @@ export const CreativeStudioModal: React.FC = () => {
                     key={key}
                     type="button"
                     onClick={() => updateStudio({ [key]: !on })}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
+                    className={`px-2.5 py-1 text-[11px] font-medium border transition ${
                       on
                         ? "bg-amber-500/18 border-amber-400/40 text-amber-200"
                         : "bg-white/[0.03] border-white/[0.07] text-zinc-500 hover:text-zinc-200"
@@ -1146,7 +1160,7 @@ export const CreativeStudioModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void api.revealInExplorer(lastSaved.outputPath)}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition"
+                  className="flex items-center gap-1 px-2 py-0.5 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition"
                 >
                   <FolderSearch className="w-3 h-3" />
                   打开成图位置
@@ -1174,7 +1188,7 @@ export const CreativeStudioModal: React.FC = () => {
                 type="button"
                 onClick={() => native.send({ op: "reset" })}
                 title="重置排版参数"
-                className="p-1.5 rounded-md hover:bg-white/[0.08] text-zinc-400 hover:text-zinc-100 transition"
+                className="p-1.5 hover:bg-white/[0.08] text-zinc-400 hover:text-zinc-100 transition"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -1183,7 +1197,7 @@ export const CreativeStudioModal: React.FC = () => {
         </main>
 
         {/* Right Properties Inspector */}
-        <aside className="w-[290px] shrink-0 border-l border-white/[0.08] bg-[#12141c] overflow-y-auto p-3.5 space-y-4">
+        <aside className="oa-instruments w-[290px] shrink-0 border-l border-white/[0.08] bg-[var(--pv-panel)] overflow-y-auto p-3.5 space-y-4">
           {/* Camera Colorway & Scale */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
@@ -1210,10 +1224,10 @@ export const CreativeStudioModal: React.FC = () => {
                       setCalibratorTarget(activeCamera);
                       setCalibratorOpen(true);
                     }}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-amber-500/14 hover:bg-amber-500/24 border border-amber-400/35 text-[11px] font-medium text-amber-200 transition"
+                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 bg-amber-500/14 hover:bg-amber-500/24 border border-amber-400/35 text-[11px] font-medium text-amber-200 transition"
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    {frame?.photographic ? "更换 / 校准实机图" : "绑定实机背面图"}
+                    {frame?.photographic ?"更换 / 校准实机图" :"绑定实机背面图"}
                   </button>
                   {!activeCamera.isCustom && Boolean(activeCamera.customImagePath) && (
                     <button
@@ -1221,7 +1235,7 @@ export const CreativeStudioModal: React.FC = () => {
                       onClick={() => void handleClearCameraOverride(activeCamera.id)}
                       title="恢复默认机身"
                       aria-label="恢复默认机身"
-                      className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300"
+                      className="p-1.5 bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                     </button>
@@ -1237,7 +1251,7 @@ export const CreativeStudioModal: React.FC = () => {
                       <div className="flex gap-3">
                         {[
                           ["原始照片", bundledBody.sourceUrl],
-                          ["CC BY-SA 4.0", bundledBody.licenseUrl],
+                          [bundledBody.license, bundledBody.licenseUrl],
                         ].map(([label, url]) => (
                           <button
                             key={url}
@@ -1257,7 +1271,7 @@ export const CreativeStudioModal: React.FC = () => {
                   </details>
                 )}
 
-                {!frame?.photographic && activeCamera.colorways.length > 0 && (
+                {(!frame?.photographic || frame.bundled) && activeCamera.colorways.length > 1 && (
                   <div className="flex flex-wrap gap-1.5">
                     {activeCamera.colorways.map((cw) => {
                       const active =
@@ -1271,7 +1285,7 @@ export const CreativeStudioModal: React.FC = () => {
                           onClick={() =>
                             updateStudio({ cameraId: activeCamera.id, colorwayId: cw.id })
                           }
-                          className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] transition ${
+                          className={`flex items-center gap-1.5 px-2 py-1 border text-[11px] transition ${
                             active
                               ? "bg-amber-500/15 border-amber-400/60 text-amber-200"
                               : "bg-white/[0.03] border-white/[0.07] text-zinc-400 hover:text-zinc-200"
@@ -1321,7 +1335,7 @@ export const CreativeStudioModal: React.FC = () => {
                   key={p.id}
                   type="button"
                   onClick={() => updateStudio({ aspectPreset: p.id })}
-                  className={`py-1 rounded-lg text-[11px] font-medium border transition ${
+                  className={`py-1 text-[11px] font-medium border transition ${
                     orientedAspectLabel(studio.aspectPreset, studio.orientation) ===
                     orientedAspectLabel(p.id, studio.orientation)
                       ? "bg-amber-500/18 border-amber-400/50 text-amber-200"
@@ -1345,7 +1359,7 @@ export const CreativeStudioModal: React.FC = () => {
                     type="button"
                     title={s.name}
                     onClick={() => updateStudio({ canvasBg: s.hex })}
-                    className={`h-6 rounded-md border transition ${
+                    className={`h-6 border transition ${
                       studio.canvasBg.toLowerCase() === s.hex.toLowerCase()
                         ? "border-amber-400 ring-2 ring-amber-400/40 scale-105"
                         : "border-white/20 hover:scale-105"
@@ -1363,13 +1377,13 @@ export const CreativeStudioModal: React.FC = () => {
                     type="button"
                     title={`使用画面提取色 ${hex}`}
                     onClick={() => updateStudio({ canvasBg: hex })}
-                    className="w-5 h-5 rounded-full border border-white/25 hover:scale-110 transition"
+                    className="w-5 h-5 border border-white/25 hover:scale-110 transition"
                     style={{ backgroundColor: hex }}
                   />
                 ))}
                 <label
                   title="自定义画布颜色"
-                  className="ml-auto w-5 h-5 rounded-full border border-white/30 overflow-hidden cursor-pointer"
+                  className="ml-auto w-5 h-5 border border-white/30 overflow-hidden cursor-pointer"
                   style={{ backgroundColor: studio.canvasBg }}
                 >
                   <input
@@ -1409,7 +1423,7 @@ export const CreativeStudioModal: React.FC = () => {
                   type="button"
                   onClick={() => updateStudio({ photoFlipH: !studio.photoFlipH })}
                   title="水平翻转"
-                  className={`p-1 rounded-md border transition ${
+                  className={`p-1 border transition ${
                     studio.photoFlipH
                       ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
                       : "bg-white/[0.04] border-white/[0.07] text-zinc-400 hover:text-zinc-100"
@@ -1421,7 +1435,7 @@ export const CreativeStudioModal: React.FC = () => {
                   type="button"
                   onClick={() => updateStudio({ photoFlipV: !studio.photoFlipV })}
                   title="垂直翻转"
-                  className={`p-1 rounded-md border transition ${
+                  className={`p-1 border transition ${
                     studio.photoFlipV
                       ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
                       : "bg-white/[0.04] border-white/[0.07] text-zinc-400 hover:text-zinc-100"
@@ -1433,12 +1447,12 @@ export const CreativeStudioModal: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-1 text-[11px]">
-              {(["cover", "contain"] as const).map((mode) => (
+              {(["cover","contain"] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   aria-pressed={(studio.photoFit ?? "cover") === mode}
-                  className="flex-1 rounded-lg py-1.5 bg-white/5 aria-pressed:bg-amber-500/15 aria-pressed:text-amber-300"
+                  className="flex-1 py-1.5 bg-white/5 aria-pressed:bg-amber-500/15 aria-pressed:text-amber-300"
                   onClick={() =>
                     updateStudio({ photoFit: mode, photoZoom: 1, photoOffsetX: 0, photoOffsetY: 0 })
                   }
@@ -1455,7 +1469,7 @@ export const CreativeStudioModal: React.FC = () => {
               </button>
             </div>
             <p className="text-[10px] text-zinc-400">
-              {studio.photoFit === "contain"
+              {studio.photoFit ==="contain"
                 ? "主图完整显示，机身屏幕仍按比例填充"
                 : "拖动主图调整构图，双击恢复居中"}
             </p>
@@ -1541,14 +1555,14 @@ export const CreativeStudioModal: React.FC = () => {
               value={studio.customTitle}
               onChange={(e) => updateStudio({ customTitle: e.target.value })}
               placeholder={`默认标题: ${cameraName || "自定义标题"}`}
-              className="w-full px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400/60"
+              className="w-full px-2.5 py-1.5 bg-white/[0.04] border border-white/[0.08] text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400/60"
             />
             <input
               type="text"
               value={studio.customSubtitle}
               onChange={(e) => updateStudio({ customSubtitle: e.target.value })}
               placeholder="自定义副标题或拍摄地点"
-              className="w-full px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400/60"
+              className="w-full px-2.5 py-1.5 bg-white/[0.04] border border-white/[0.08] text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400/60"
             />
           </section>
 
@@ -1564,7 +1578,7 @@ export const CreativeStudioModal: React.FC = () => {
                   key={f.id}
                   type="button"
                   onClick={() => setOutputFormat(f.id)}
-                  className={`py-1 rounded-lg text-[11px] font-medium border transition ${
+                  className={`py-1 text-[11px] font-medium border transition ${
                     outputFormat === f.id
                       ? "bg-amber-500/18 border-amber-400/50 text-amber-200"
                       : "bg-white/[0.03] border-white/[0.07] text-zinc-400 hover:text-zinc-100"
@@ -1581,7 +1595,7 @@ export const CreativeStudioModal: React.FC = () => {
                   key={opt.value}
                   type="button"
                   onClick={() => setExportLongEdge(opt.value)}
-                  className={`py-1 rounded-lg text-[10px] font-medium border transition ${
+                  className={`py-1 text-[10px] font-medium border transition ${
                     exportLongEdge === opt.value
                       ? "bg-white/[0.14] border-white/25 text-white"
                       : "bg-white/[0.03] border-white/[0.06] text-zinc-400 hover:text-zinc-200"
@@ -1635,7 +1649,7 @@ export const CreativeStudioModal: React.FC = () => {
                 </button>
               </div>
               <div
-                className="px-2.5 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] text-[10px] text-zinc-400 truncate"
+                className="px-2.5 py-1.5 bg-white/[0.03] border border-white/[0.06] text-[10px] text-zinc-400 truncate"
                 title={resolvedOutputDir}
               >
                 {resolvedOutputDir}

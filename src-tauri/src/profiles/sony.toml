@@ -1,0 +1,22 @@
+# Koma Built-in Camera Profile: SONY
+# Copy this file into data/profiles/ and edit to override or add new models without recompiling.
+
+id = "sony"
+name = "SONY"
+badge = "SONY"
+accent = "#FF5A26"
+
+[card]
+root_files = []
+root_dirs = ["AVF_INFO", "PRIVATE/SONY", "PRIVATE/M4ROOT/CLIP"]
+dcim_globs = ["*MSDCF", "*SONY"]
+extra_scan_dirs = ["PRIVATE/M4ROOT/CLIP"]
+badge_sd = "SONY SD"
+badge_cfx = "SONY CFx"
+
+[media]
+raw_exts = ["arw"]
+video_exts = ["mp4", "mov", "mts", "m2ts"]
+xml_sidecar_suffixes = ["m01"]
+preview_strategy = "tiff_standard"
+max_preview_mb = 12

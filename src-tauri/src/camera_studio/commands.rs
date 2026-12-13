@@ -267,6 +267,55 @@ pub fn studio_close_session(
     }
 }
 
+#[tauri::command]
+pub async fn studio_camera_thumbnail(
+    camera_id: String,
+    colorway_id: String,
+    state: State<'_, AppState>,
+) -> Result<tauri::ipc::Response, String> {
+    let root = state.paths.data_root.clone();
+    let db = state.db.clone();
+    tokio::task::spawn_blocking(move || {
+        // An import can update the card before the current session refreshes.
+        let model = list_camera_models(&db)?
+            .into_iter()
+            .find(|c| c.id == camera_id)
+            .ok_or("机身已移除")?;
+        let mut doc = document::Document {
+            manual_camera: true,
+            camera_id,
+            colorway_id,
+            show_lcd_hud: false,
+            ..Default::default()
+        };
+        let camera = preview::Camera::load(&root, &db, Some(model), &doc);
+        camera.normalize(&mut doc);
+        let spec = camera.spec.as_ref().ok_or("机身不可用")?;
+        let body = camera.body.as_deref();
+        let aspect = body.map_or(spec.aspect_ratio, |b| b.aspect);
+        let mut image = image::RgbImage::from_pixel(248, 164, image::Rgb([52, 56, 65]));
+        let area = document::Rect::new(8., 6., 232., 152.).fit(aspect);
+        // A neutral display sample avoids exposing the open photo in the library.
+        let sample = image::RgbImage::from_fn(150, 100, |x, y| {
+            let v = ((x + 2 * y) / 5) as u8;
+            image::Rgb([111 - v, 145 - v, 162 - v])
+        });
+        screen::draw(&mut image, area, &sample, &doc, spec, body, "")?;
+        let kind = match body {
+            Some(b) if b.bundled => "photo",
+            Some(_) => "custom",
+            None if spec.brand == "SONY" && !spec.is_custom => "detailed",
+            None => "illustration",
+        };
+        preview::packet(
+            serde_json::json!({"kind":kind}),
+            render::encode(image, ExifFrameFormat::Jpg, 92)?,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 struct Calibration {
     image: image::RgbImage,
     sample: Option<image::RgbImage>,

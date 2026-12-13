@@ -178,7 +178,7 @@ export default function App() {
   const hasFolder = store.rootPath !== null;
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[var(--pv-bg)] text-[var(--pv-text)] overflow-hidden select-none border border-white/[0.08]">
+    <div className="oa-app h-screen w-screen flex flex-col bg-[var(--pv-bg)] text-[var(--pv-text)] overflow-hidden select-none border border-white/[0.08]">
       <TitleBar />
       <FilterStrip />
 
@@ -201,8 +201,8 @@ export default function App() {
 
           {/* External folder drag-over indicator when browsing an active folder */}
           {hasFolder && externalDragOver && (
-            <div className="pv-backdrop-in pointer-events-none absolute inset-3 z-40 rounded-2xl border-2 border-dashed border-amber-400/80 bg-[#0f1118]/80 backdrop-blur-md flex flex-col items-center justify-center gap-2.5 shadow-2xl">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
+            <div className="oa-dark pv-backdrop-in pointer-events-none absolute inset-3 z-40 border-2 border-dashed border-amber-400/80 bg-[#0f1118]/80 backdrop-blur-md flex flex-col items-center justify-center gap-2.5 shadow-2xl">
+              <div className="w-12 h-12 bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
                 <FolderOpen className="w-6 h-6" />
               </div>
               <div className="text-sm font-semibold text-zinc-100">
@@ -216,10 +216,10 @@ export default function App() {
 
           {/* Scanning overlay */}
           {store.scanning && (
-            <div className="pv-backdrop-in absolute inset-0 z-30 bg-black/70 backdrop-blur-md flex flex-col items-center justify-center gap-3">
+            <div className="oa-dark pv-backdrop-in absolute inset-0 z-30 bg-black/70 backdrop-blur-md flex flex-col items-center justify-center gap-3">
               <Loader2 className="w-7 h-7 text-amber-400 animate-spin" />
               <div className="text-xs font-medium text-zinc-200">
-                正在并发扫描并自动合并 ARW + JPG...
+                正在并发扫描并自动合并 RAW + JPG...
               </div>
             </div>
           )}
@@ -247,7 +247,7 @@ export default function App() {
         {store.toasts.map((t) => (
           <div
             key={t.id}
-            className={`pv-toast-in px-3.5 py-1.5 rounded-full text-xs font-medium shadow-2xl border backdrop-blur-xl ${
+            className={`oa-dark pv-toast-in px-3.5 py-1.5 text-xs font-medium border ${
               t.tone === "success"
                 ? "bg-emerald-950/92 border-emerald-500/40 text-emerald-200"
                 : t.tone === "warn"

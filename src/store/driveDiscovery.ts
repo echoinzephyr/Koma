@@ -2,8 +2,12 @@ import type { DriveInfo, StartupBehavior } from "../types/media";
 
 type ProbeEvent = { epoch: number; drive?: DriveInfo };
 
+function isCameraCard(drive: DriveInfo): boolean {
+  return Boolean(drive.cameraBrand || drive.isSonyCard);
+}
+
 function rank(drive: DriveInfo): number {
-  return drive.isSonyCard
+  return isCameraCard(drive)
     ? 0
     : drive.isRemovable || drive.hasDcim || drive.canEject
       ? 1
@@ -52,7 +56,7 @@ export class DriveDiscovery {
       !this.candidate &&
       !drive.probing &&
       !drive.probeTimedOut &&
-      (drive.isSonyCard || (drive.isRemovable && drive.hasDcim))
+      (isCameraCard(drive) || (drive.isRemovable && drive.hasDcim))
     ) {
       this.candidate = drive.mountPath;
     }

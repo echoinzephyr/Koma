@@ -47,6 +47,28 @@ export async function acceptance(root) {
   for (const a of assets) out.formats[a.kind] = (out.formats[a.kind] || 0) + 1;
   const noMatch = await preview();
   check(!noMatch.meta.camera && noMatch.meta.layout.camera === null, "unconfirmed camera shown");
+  const sony = opened.cameras.filter((c) => c.brand === "SONY" && !c.isCustom);
+  check(sony.length === 20, "Sony catalog incomplete");
+  out.sonyFinishes = 0;
+  for (const camera of sony) {
+    for (const color of camera.colorways) {
+      const { meta, w, h } = await packet("studio_camera_thumbnail", {
+        cameraId: camera.id, colorwayId: color.id,
+      });
+      const photo = camera.id === "sony-a6700" || camera.id === "sony-fx30" ||
+        (camera.id === "sony-a6000" && color.id === "black");
+      check(w === 248 && h === 164 && meta.kind === (photo ? "photo" : "detailed"),
+        "wrong thumbnail " + camera.id + " " + color.id);
+      out.sonyFinishes++;
+    }
+  }
+  for (const colorwayId of ["black", "silver-black", "black"]) {
+    await edit({ op: "patch", fields: { manualCamera: true, cameraId: "sony-a6000", colorwayId } });
+    const { meta } = await preview();
+    check(meta.bundled === (colorwayId === "black"), "stale camera finish");
+    check(colorwayId === "black" ? meta.credit?.license === "CC BY-SA 3.0" : !meta.credit,
+      "stale photo credit");
+  }
   await edit({
     op: "patch",
     fields: {
@@ -119,6 +141,25 @@ export async function acceptance(root) {
       calibrated.meta.quad[1][1] === calibrated.meta.quad[0][1],
     "calibrator",
   );
+  const variant = { cameraId: "sony-a6000", colorwayId: "black" };
+  const existing = sony.find((camera) => camera.id === variant.cameraId);
+  check(existing && !existing.customImagePath, "test requires a clean synthetic camera library");
+  await invoke("studio_attach_camera_photo", {
+    input: {
+      cameraId: variant.cameraId,
+      sourcePath: root + "/mixed/anon00.JPG",
+      autoRemoveBg: false,
+      screenQuad: calibrated.meta.quad,
+    },
+  });
+  try {
+    const override = await packet("studio_camera_thumbnail", variant);
+    check(override.meta.kind === "custom", "user photo did not take priority");
+  } finally {
+    await invoke("studio_clear_camera_photo", { cameraId: variant.cameraId });
+  }
+  const restored = await packet("studio_camera_thumbnail", variant);
+  check(restored.meta.kind === "photo", "failed to restore bundled body");
   await edit({ op: "select", id: id("preview") });
   const raw = await preview();
   check(raw.meta.warnings.length > 0, "RAW not labeled");
@@ -360,6 +401,26 @@ export async function userInterface(call, pause, capture) {
   await mouse("mouseReleased", sx + 80, sy);
   await waitFor("!" + image + ".dataset.adapter");
   await waitFor("Number(" + slider + ".value)>1");
+  const byText = (label) =>
+    '[...document.querySelectorAll("button")].find(b=>b.textContent.trim()===' + JSON.stringify(label) + ')';
+  await click(byText("机身"));
+  await click(byText("SONY"));
+  const filter = 'document.querySelector("select[aria-label=筛选机身系列]")';
+  await waitFor(filter + "!=null");
+  await evaluate(`(()=>{const s=${filter};s.value="Alpha 6000";s.dispatchEvent(new Event("change",{bubbles:true}))})()`);
+  const rear = 'document.querySelector(\'img[alt="SONY α6000 背面"]\')';
+  await waitFor(rear + "?.naturalWidth===248");
+  await click(rear);
+  await waitFor('document.body.innerText.includes("内置实机图来源")');
+  await click('[...document.querySelectorAll("summary")].find(s=>s.textContent.includes("内置实机图来源"))');
+  await waitFor('document.body.innerText.includes("Jürgen Matern")');
+  await pause(150);
+  await capture("studio-sony-photo");
+  await click(byText("银色"));
+  await waitFor('!document.body.innerText.includes("内置实机图来源")');
+  await waitFor(rear + '?.closest("[role=button]")?.innerText.includes("精细插画")');
+  await pause(150);
+  await capture("studio-sony-silver");
   await click(button("退出创意工坊"));
   await waitFor("!" + image);
   await click(button("为选中照片添加"));

@@ -1,6 +1,6 @@
+import { PickMark } from "./Archive";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Check,
   ChevronLeft,
   ChevronRight,
   ClipboardCopy,
@@ -12,11 +12,16 @@ import {
   Frame,
   GripVertical,
   Loader2,
+  Maximize,
+  Pause,
+  Play,
   RotateCcw,
   RotateCw,
   Sparkles,
   Star,
   Sun,
+  Volume2,
+  VolumeX,
   X,
   ZoomIn,
   ZoomOut,
@@ -32,6 +37,213 @@ import {
 } from "../types/media";
 import { Filmstrip } from "./Filmstrip";
 import { NativePhoto, type HistogramData } from "./NativePhoto";
+
+function formatVideoTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const total = Math.floor(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+const LoupeVideo: React.FC<{
+  src: string;
+  poster: string;
+  fallbackDuration?: number | null;
+}> = ({ src, poster, fallbackDuration }) => {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(fallbackDuration ?? 0);
+  const [rate, setRate] = useState(1);
+  const [seeking, setSeeking] = useState(false);
+
+  useEffect(() => {
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(fallbackDuration ?? 0);
+    setRate(1);
+  }, [src, fallbackDuration]);
+
+  const togglePlay = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused || v.ended) {
+      void v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+  };
+
+  const toggleMute = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.muted = !v.muted;
+    setMuted(v.muted);
+  };
+
+  const cycleRate = () => {
+    const v = videoRef.current;
+    const next = rate === 1 ? 0.5 : rate === 0.5 ? 2 : 1;
+    setRate(next);
+    if (v) v.playbackRate = next;
+  };
+
+  const toggleFullscreen = () => {
+    const el = wrapRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    } else {
+      void el.requestFullscreen().catch(() => {});
+    }
+  };
+
+  const seekByClientX = (clientX: number) => {
+    const v = videoRef.current;
+    const tr = trackRef.current;
+    if (!v || !tr) return;
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : duration;
+    if (!dur) return;
+    const rect = tr.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    v.currentTime = ratio * dur;
+    setCurrentTime(ratio * dur);
+  };
+
+  const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
+  return (
+    <div
+      ref={wrapRef}
+      className="oa-dark group/vid relative w-full h-full flex items-center justify-center bg-black overflow-hidden"
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <video
+        ref={videoRef}
+        src={src}
+        poster={poster}
+        playsInline
+        onClick={togglePlay}
+        onDoubleClick={toggleFullscreen}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDuration(d);
+        }}
+        onTimeUpdate={(e) => {
+          if (!seeking) setCurrentTime(e.currentTarget.currentTime);
+        }}
+        className="max-w-full max-h-full object-contain bg-black cursor-pointer block"
+      />
+
+      {/* Crisp 0px center play emblem when paused */}
+      {!playing && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            togglePlay();
+          }}
+          aria-label="播放视频"
+          className="absolute inset-0 m-auto w-12 h-12 flex items-center justify-center bg-black/65 hover:bg-[var(--pv-accent)] text-[#f6f6ef] hover:text-[var(--pv-accent-fg)] border border-white/25 transition-colors cursor-pointer"
+        >
+          <Play className="w-5 h-5 fill-current translate-x-[1px]" />
+        </button>
+      )}
+
+      {/* Razor-sharp 0px Optical Archive transport bar (auto-recedes during playback) */}
+      <div
+        className={`absolute inset-x-0 bottom-0 z-20 px-3 py-2 bg-[#111214]/90 border-t border-white/15 flex items-center gap-3 text-[11px] font-mono text-[#eae9e2] transition-opacity duration-150 ${
+          playing ? "opacity-0 group-hover/vid:opacity-100" : "opacity-100"
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={togglePlay}
+          title={playing ? "暂停" : "播放"}
+          className="w-6 h-6 flex items-center justify-center text-[#eae9e2] hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+        >
+          {playing ? (
+            <Pause className="w-3.5 h-3.5 fill-current" />
+          ) : (
+            <Play className="w-3.5 h-3.5 fill-current translate-x-[0.5px]" />
+          )}
+        </button>
+
+        <span className="tabular-nums text-[11px] text-[#d6d8cf] shrink-0">
+          {formatVideoTime(currentTime)} / {formatVideoTime(duration)}
+        </span>
+
+        {/* 0px Scrubber track */}
+        <div
+          ref={trackRef}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            setSeeking(true);
+            e.currentTarget.setPointerCapture(e.pointerId);
+            seekByClientX(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            if (!seeking) return;
+            seekByClientX(e.clientX);
+          }}
+          onPointerUp={() => setSeeking(false)}
+          className="flex-1 h-5 flex items-center cursor-pointer relative"
+        >
+          <div className="w-full h-[2px] bg-white/20 relative">
+            <div
+              className="h-full"
+              style={{ width: `${pct}%`, background: "var(--pv-accent)" }}
+            />
+            <span
+              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[3px] h-3"
+              style={{ left: `${pct}%`, background: "var(--pv-accent)" }}
+            />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={cycleRate}
+          title="切换播放倍速"
+          className="px-1.5 h-6 text-[10.5px] tabular-nums text-[#d6d8cf] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+        >
+          {rate}×
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleMute}
+          title={muted ? "取消静音" : "静音"}
+          className="w-6 h-6 flex items-center justify-center text-[#d6d8cf] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+        >
+          {muted ? (
+            <VolumeX className="w-3.5 h-3.5" />
+          ) : (
+            <Volume2 className="w-3.5 h-3.5" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title="全屏播放"
+          className="w-6 h-6 flex items-center justify-center text-[#d6d8cf] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+        >
+          <Maximize className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+};
 
 interface LoupeViewProps {
   cropMode: boolean;
@@ -457,7 +669,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             setZoom(preferredZoomScale);
           }
         }}
-        className={`relative flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center px-12 py-3 ${
+        className={`oa-dark oa-viewer relative flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center px-12 py-3 ${
           (pixelView || zoom > 1.02) && !cropMode ? "cursor-grab active:cursor-grabbing" : ""
         }`}
       >
@@ -470,18 +682,18 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             zoom > 1.05)) && (
           <div className="absolute top-3 right-4 z-20 flex items-center gap-2 pointer-events-none">
             {store.showBeforeAfter && (
-              <span className="pv-popover-in px-2.5 py-1 rounded-full bg-amber-500 text-[var(--pv-accent-fg)] text-[11px] font-bold shadow">
+              <span className="pv-popover-in px-2.5 py-1 bg-amber-500 text-[var(--pv-accent-fg)] text-[11px] font-bold shadow">
                 原图对比 (Before)
               </span>
             )}
             {loadingNextPreview && (
-              <span className="pv-popover-in flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/65 border border-white/[0.12] text-zinc-300 text-[11px] backdrop-blur-md">
+              <span className="pv-popover-in flex items-center gap-1.5 px-2.5 py-1 bg-black/65 border border-white/[0.12] text-zinc-300 text-[11px] ">
                 <Loader2 className="w-3 h-3 animate-spin text-amber-400" />
                 正在加载预览...
               </span>
             )}
             {decodingFull && renderAsset.kind === "rawOnly" && (
-              <span className="pv-popover-in flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/35 text-sky-200 text-[11px] backdrop-blur-md">
+              <span className="pv-popover-in flex items-center gap-1.5 px-2.5 py-1 bg-sky-500/20 border border-sky-400/35 text-sky-200 text-[11px] ">
                 <Loader2 className="w-3 h-3 animate-spin" />
                 正在全尺寸真解码 ARW...
               </span>
@@ -489,7 +701,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             {!decodingFull &&
               fullLoadedId === renderAsset.id &&
               zoom > 1.05 && (
-                <span className="pv-popover-in px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-[11px] backdrop-blur-md">
+                <span className="pv-popover-in px-2.5 py-1 bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-[11px] ">
                   已加载全尺寸
                 </span>
               )}
@@ -500,14 +712,14 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
         {store.stageStamp && (
           <div
             key={store.stageStamp.id}
-            className={`pv-stage-stamp pointer-events-none absolute bottom-5 left-1/2 z-30 px-3.5 py-1.5 rounded-full text-xs font-semibold border backdrop-blur-xl shadow-2xl ${
+            className={`pv-stage-stamp pointer-events-none absolute bottom-5 left-1/2 z-30 px-3.5 py-1.5 text-xs font-semibold border ${
               store.stageStamp.tone === "picked"
                 ? "bg-emerald-500/20 border-emerald-400/45 text-emerald-200"
                 : store.stageStamp.tone === "rejected"
                   ? "bg-rose-500/22 border-rose-400/45 text-rose-200"
                   : store.stageStamp.tone === "rating"
                     ? "bg-amber-500/20 border-amber-400/45 text-amber-200 tracking-wider"
-                    : "bg-[#171a24]/90 border-white/[0.15] text-zinc-200"
+                    : "bg-[var(--pv-panel)] border-white/[0.15] text-zinc-200"
             }`}
           >
             {store.stageStamp.text}
@@ -522,10 +734,10 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             e.currentTarget.blur();
             store.navigate(-1);
           }}
-          className={`absolute left-2.5 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full border backdrop-blur-md transition-all duration-150 active:scale-90 ${
+          className={`absolute left-2.5 top-1/2 -translate-y-1/2 z-20 p-2 border transition-all duration-150 active:scale-90 ${
             isFirst
               ? "bg-white/[0.02] border-white/[0.04] text-zinc-700 cursor-default"
-              : "bg-black/35 hover:bg-white/[0.14] border-white/[0.07] hover:border-white/[0.18] text-zinc-300 hover:text-white hover:scale-105 shadow-lg"
+              : "bg-black/35 hover:bg-white/[0.14] border-white/[0.07] hover:border-white/[0.18] text-zinc-300 hover:text-white hover:scale-105 "
           }`}
           title={isFirst ? "已是第一张" : "上一张 (←)"}
         >
@@ -538,10 +750,10 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             e.currentTarget.blur();
             store.navigate(1);
           }}
-          className={`absolute right-2.5 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full border backdrop-blur-md transition-all duration-150 active:scale-90 ${
+          className={`absolute right-2.5 top-1/2 -translate-y-1/2 z-20 p-2 border transition-all duration-150 active:scale-90 ${
             isLast
               ? "bg-white/[0.02] border-white/[0.04] text-zinc-700 cursor-default"
-              : "bg-black/35 hover:bg-white/[0.14] border-white/[0.07] hover:border-white/[0.18] text-zinc-300 hover:text-white hover:scale-105 shadow-lg"
+              : "bg-black/35 hover:bg-white/[0.14] border-white/[0.07] hover:border-white/[0.18] text-zinc-300 hover:text-white hover:scale-105 "
           }`}
           title={isLast ? "已是最后一张" : "下一张 (→)"}
         >
@@ -558,13 +770,11 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             className={`w-full h-full flex items-center justify-center ${stageAnimClass}`}
           >
             {renderAsset.kind === "video" ? (
-              <video
+              <LoupeVideo
                 key={renderAsset.id}
                 src={mediaUrl("video", renderAsset.id)}
                 poster={mediaUrl("preview", renderAsset.id)}
-                controls
-                playsInline
-                className="max-w-full max-h-full rounded-lg shadow-2xl bg-black"
+                fallbackDuration={renderAsset.exif.durationSecs}
               />
             ) : !inspect ? (
               /* Fast native hardware-accelerated <img> path for instant PPT-speed arrow-key flipping! */
@@ -622,7 +832,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
       </div>
 
       {/* Dedicated slim Loupe control bar BELOW the photo (zero photo overlap!) */}
-      <div className="h-10 shrink-0 px-3.5 bg-[var(--pv-topbar)] border-t border-white/[0.07] flex items-center justify-between gap-3 text-xs whitespace-nowrap">
+      <div className="oa-controls h-10 shrink-0 px-3.5 bg-[var(--pv-topbar)] border-t border-white/[0.07] flex items-center justify-between gap-3 text-xs whitespace-nowrap">
         {/* Left: File & EXIF summary */}
         <div className="flex items-center gap-2 min-w-0">
           <span
@@ -662,13 +872,13 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               );
             }}
             title="标为入选 (P)"
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition active:scale-95 ${
+            className={`flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium transition active:scale-95 ${
               asset.flag === "picked"
                 ? "bg-emerald-500 text-zinc-950"
                 : "text-zinc-300 hover:bg-white/[0.07]"
             }`}
           >
-            <Check className="w-3.5 h-3.5" />
+            <PickMark/>
             入选
           </button>
           <button
@@ -681,7 +891,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               );
             }}
             title="标为淘汰 (X)"
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition active:scale-95 ${
+            className={`flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium transition active:scale-95 ${
               asset.flag === "rejected"
                 ? "bg-rose-500 text-white"
                 : "text-zinc-300 hover:bg-white/[0.07]"
@@ -732,7 +942,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   setZoom(next);
                   if (next <= 1.02) setPan({ x: 0, y: 0 });
                 }}
-                className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+                className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
                 title="缩小"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
@@ -749,7 +959,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                     setZoom(preferredZoomScale);
                   }
                 }}
-                className="px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums text-zinc-200 hover:bg-white/[0.07] active:scale-95 transition"
+                className="px-2 py-0.5 text-[11px] font-medium tabular-nums text-zinc-200 hover:bg-white/[0.07] active:scale-95 transition"
                 title={`切换 ${Math.round(preferredZoomScale * 100)}% 查对焦 (Z)`}
               >
                 {pixelView ? "100%" : zoom <= 1.02 ? "适应" : `${Math.round(zoom * 100)}%`}
@@ -761,7 +971,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   setPixelView(false);
                   setZoom(Math.min(5, zoom * 1.3));
                 }}
-                className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+                className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
                 title="放大"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
@@ -785,7 +995,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   e.currentTarget.blur();
                   void store.rotateActive(-90);
                 }}
-                className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+                className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
                 title="逆时针旋转 90° ([)"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -796,7 +1006,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   e.currentTarget.blur();
                   void store.rotateActive(90);
                 }}
-                className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+                className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
                 title="顺时针旋转 90° (])"
               >
                 <RotateCw className="w-3.5 h-3.5" />
@@ -815,7 +1025,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                       }
                     : undefined
                 }
-                className={`p-1 rounded-full active:scale-90 transition ${
+                className={`p-1 active:scale-90 transition ${
                   store.focusPeaking
                     ? ""
                     : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
@@ -830,7 +1040,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   e.currentTarget.blur();
                   store.toggleShowClipping();
                 }}
-                className={`p-1 rounded-full active:scale-90 transition ${
+                className={`p-1 active:scale-90 transition ${
                   store.showClipping
                     ? "bg-rose-500/20 text-rose-300"
                     : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
@@ -845,7 +1055,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   onMouseDown={() => store.setShowBeforeAfter(true)}
                   onMouseUp={() => store.setShowBeforeAfter(false)}
                   onMouseLeave={() => store.setShowBeforeAfter(false)}
-                  className="p-1 rounded-full text-sky-300 hover:bg-sky-500/20 active:scale-90 transition"
+                  className="p-1 text-sky-300 hover:bg-sky-500/20 active:scale-90 transition"
                   title="按住对比原图 (\)"
                 >
                   <Eye className="w-3.5 h-3.5" />
@@ -857,7 +1067,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
 
         {/* Right: EXIF Frame / Copy / Drag-Out / External / Filmstrip toggle */}
         <div className="flex items-center gap-1 shrink-0">
-          {asset.kind !== "video" && (
+          {asset.kind !=="video" && (
             <>
               <button
                 type="button"
@@ -865,7 +1075,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   e.currentTarget.blur();
                   store.openCreativeStudio(asset.id);
                 }}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
+                className="flex items-center gap-1 px-2.5 py-1 bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
                 title="在创意工坊中自动匹配相机机身排版"
               >
                 <Sparkles className="w-3 h-3 text-amber-400" />
@@ -877,7 +1087,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   e.currentTarget.blur();
                   store.openExifFrame([asset.id]);
                 }}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
+                className="flex items-center gap-1 px-2.5 py-1 bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
                 title="打开 EXIF 参数相框并保存或复制发微信"
               >
                 <Frame className="w-3 h-3 text-amber-400" />
@@ -891,7 +1101,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               e.currentTarget.blur();
               void store.copySelectionToOsClipboard(undefined, [asset.id]);
             }}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-medium transition active:scale-95"
+            className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-medium transition active:scale-95"
             title="复制文件到系统剪贴板，去微信/QQ/文件夹直接 Ctrl+V (Ctrl+C)"
           >
             <ClipboardCopy className="w-3 h-3" />
@@ -902,7 +1112,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               e.stopPropagation();
               void store.dragSelectionOut([asset.id]);
             }}
-            className="flex items-center gap-0.5 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-[11px] cursor-grab active:cursor-grabbing transition"
+            className="flex items-center gap-0.5 px-2.5 py-1 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-[11px] cursor-grab active:cursor-grabbing transition"
             title="按住拖出窗口，直接扔进微信/QQ/桌面/文件夹"
           >
             <GripVertical className="w-3 h-3 text-amber-400" />
@@ -915,7 +1125,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               e.currentTarget.blur();
               void store.openSelectionInExternalEditor([asset.id]);
             }}
-            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+            className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
             title="用外部修图软件打开原片"
           >
             <ExternalLink className="w-3.5 h-3.5" />
@@ -935,7 +1145,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   .catch((err) => store.pushToast(String(err), "error"));
               }
             }}
-            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
+            className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
             title="在资源管理器中定位"
           >
             <FolderSearch className="w-3.5 h-3.5" />
@@ -946,7 +1156,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               e.currentTarget.blur();
               store.setFilmstripOpen(!store.filmstripOpen);
             }}
-            className={`p-1.5 rounded-full transition active:scale-90 ${
+            className={`p-1.5 transition active:scale-90 ${
               store.filmstripOpen
                 ? "text-amber-300 bg-amber-500/12"
                 : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"

@@ -52,14 +52,14 @@ export const ShortcutsModal: React.FC = () => {
   return (
     <div
       onClick={() => store.setShortcutsModalOpen(false)}
-      className="pv-backdrop-in fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+      className="pv-backdrop-in fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="摄影师键盘流快捷键速查"
         onClick={(e) => e.stopPropagation()}
-        className="pv-modal-in w-full max-w-xl rounded-2xl bg-[#14161e] border border-white/[0.11] shadow-2xl overflow-hidden"
+        className="oa-keys pv-modal-in w-full max-w-xl bg-[var(--pv-panel)] border border-white/[0.11] overflow-hidden"
       >
         <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -70,7 +70,7 @@ export const ShortcutsModal: React.FC = () => {
           </div>
           <button
             onClick={() => store.setShortcutsModalOpen(false)}
-            className="p-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
+            className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -86,14 +86,14 @@ export const ShortcutsModal: React.FC = () => {
                 {group.items.map((item) => (
                   <div
                     key={item.desc}
-                    className="flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-white/[0.025] border border-white/[0.04]"
+                    className="flex items-center justify-between py-1.5 px-2.5 bg-white/[0.025] border border-white/[0.04]"
                   >
                     <span className="text-xs text-zinc-300">{item.desc}</span>
                     <div className="flex items-center gap-1">
                       {item.keys.map((k) => (
                         <kbd
                           key={k}
-                          className="px-2 py-0.5 rounded bg-[#0c0e13] border border-white/15 text-[11px] font-mono text-zinc-200 shadow-sm"
+                          className="px-2 py-0.5 rounded bg-[var(--pv-input)] border border-white/15 text-[11px] font-mono text-zinc-200 "
                         >
                           {k}
                         </kbd>

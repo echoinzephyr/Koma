@@ -74,7 +74,7 @@ pub fn save_exif_frame_to_disk(
         .map(PathBuf::from)
         .or_else(|| canonical.ancestors().last().map(Path::to_path_buf))
         .unwrap_or_else(|| canonical.clone());
-    if crate::drives::probe_sony_card_structure(&mount).0 {
+    if crate::drives::probe_camera_card_structure(&mount).is_camera_card() {
         return Err("为保护原始底片，不能将相框图片保存到相机存储卡，请选择本地磁盘目录".into());
     }
     crate::storage_device::check_directory_writable(&canonical)

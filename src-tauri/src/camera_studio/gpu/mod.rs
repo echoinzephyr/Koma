@@ -281,58 +281,66 @@ mod tests {
         println!("blur {max} {avg}");
         assert!(avg < 1. && max <= 2);
         let asset = source_asset(Some(Path::new("gpu-fixture.jpg")), None);
-        let model = built_in_camera_models()
-            .into_iter()
-            .find(|c| c.id == "sony-a6700")
-            .unwrap();
-        let body = Body::bundled(&model.id).unwrap();
-        for preset in presets() {
-            let d = Document {
-                template_id: preset.id,
-                photo_flip_h: true,
-                photo_zoom: 1.2,
-                photo_offset_x: 0.3,
-                ..Default::default()
-            };
-            let scene = Scene {
-                source: &photo,
-                document: &d,
-                asset: &asset,
-                camera: Some(&model),
-                body: Some(&body),
-                palette: &[],
-            };
-            let (cpu, plan) = scene.render(1200, true).unwrap();
-            let live = Live::prepare(&scene, 1200).unwrap();
-            let snapshot = live.snapshot(&d).unwrap();
-            let (max, avg) = diff(&snapshot, &cpu);
-            println!("{:?} preview {max} {avg}", d.template_id);
-            assert!(avg < 1.0);
-            let labels = super::super::labels::Labels::new(&asset, &d, Some(&model));
-            let mut export = base(&scene, &plan, labels.light).unwrap();
-            scene
-                .finish(&mut export, &plan, scene.body, &labels)
-                .unwrap();
-            let reference = scene.render(1200, false).unwrap().0;
-            let (max, avg) = diff(&export, &reference);
-            if max > 3 {
-                let (x, y, c) = export
-                    .enumerate_pixels()
-                    .find(|(x, y, c)| {
-                        c.0.iter()
-                            .zip(reference.get_pixel(*x, *y).0)
-                            .any(|(a, b)| a.abs_diff(b) == max)
-                    })
+        let models = built_in_camera_models();
+        for id in [
+            "sony-a6700",
+            "sony-a6000",
+            "sony-fx30",
+            "sony-a7m5",
+            "sony-zv-e10m2",
+        ] {
+            let model = models.iter().find(|c| c.id == id).unwrap();
+            let body = Body::bundled(&model.id, &model.colorways[0].id);
+            for preset in presets() {
+                let d = Document {
+                    camera_id: id.into(),
+                    colorway_id: model.colorways[0].id.clone(),
+                    template_id: preset.id,
+                    photo_flip_h: true,
+                    photo_zoom: 1.2,
+                    photo_offset_x: 0.3,
+                    ..Default::default()
+                };
+                let scene = Scene {
+                    source: &photo,
+                    document: &d,
+                    asset: &asset,
+                    camera: Some(model),
+                    body: body.as_deref(),
+                    palette: &[],
+                };
+                let (cpu, plan) = scene.render(1200, true).unwrap();
+                let live = Live::prepare(&scene, 1200).unwrap();
+                let snapshot = live.snapshot(&d).unwrap();
+                let (max, avg) = diff(&snapshot, &cpu);
+                println!("{id} {:?} preview {max} {avg}", d.template_id);
+                assert!(avg < 1.0);
+                let labels = super::super::labels::Labels::new(&asset, &d, Some(model));
+                let mut export = base(&scene, &plan, labels.light).unwrap();
+                scene
+                    .finish(&mut export, &plan, scene.body, &labels)
                     .unwrap();
-                println!(
-                    "diff at {x} {y} gpu {:?} cpu {:?} area {:?}",
-                    c,
-                    reference.get_pixel(x, y),
-                    plan.photo
-                );
+                let reference = scene.render(1200, false).unwrap().0;
+                let (max, avg) = diff(&export, &reference);
+                if max > 3 {
+                    let (x, y, c) = export
+                        .enumerate_pixels()
+                        .find(|(x, y, c)| {
+                            c.0.iter()
+                                .zip(reference.get_pixel(*x, *y).0)
+                                .any(|(a, b)| a.abs_diff(b) == max)
+                        })
+                        .unwrap();
+                    println!(
+                        "diff at {x} {y} gpu {:?} cpu {:?} area {:?}",
+                        c,
+                        reference.get_pixel(x, y),
+                        plan.photo
+                    );
+                }
+                println!("export {max} {avg}");
+                assert!(avg < 0.1 && max <= 3);
             }
-            println!("export {max} {avg}");
-            assert!(avg < 0.1 && max <= 3);
         }
     }
 }

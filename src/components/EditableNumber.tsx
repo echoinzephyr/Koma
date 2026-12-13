@@ -141,7 +141,7 @@ export const EditableNumber: React.FC<EditableNumberProps> = ({
           }
           commit(draft);
         }}
-        className={`px-1 py-0 rounded bg-[#0b0d12] border border-amber-400/70 text-amber-200 font-semibold tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-amber-400/40 ${inputClassName}`}
+        className={`px-1 py-0 rounded bg-[var(--pv-input)] border border-amber-400/70 text-amber-200 font-semibold tabular-nums text-right focus:outline-none focus:ring-1 focus:ring-amber-400/40 ${inputClassName}`}
       />
     );
   }

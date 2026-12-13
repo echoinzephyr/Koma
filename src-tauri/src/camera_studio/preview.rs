@@ -29,12 +29,27 @@ impl Camera {
         matched: &CameraMatchResult,
         doc: &Document,
     ) -> Self {
-        let mut spec = if doc.manual_camera {
+        let spec = if doc.manual_camera {
             models.iter().find(|c| c.id == doc.camera_id).cloned()
         } else {
             (matched.confidence == "exact").then(|| matched.matched.clone())
         };
-        let body = spec.as_ref().and_then(|c| Body::load(root, db, c));
+        Self::load(root, db, spec, doc)
+    }
+    pub fn load(
+        root: &Path,
+        db: &Database,
+        mut spec: Option<CameraModelSpec>,
+        doc: &Document,
+    ) -> Self {
+        let body = spec.as_ref().and_then(|c| {
+            let finish = c
+                .colorways
+                .iter()
+                .find(|cw| doc.manual_camera && cw.id == doc.colorway_id)
+                .or_else(|| c.colorways.first())?;
+            Body::load(root, db, c, &finish.id)
+        });
         let fallback = spec.as_ref().map_or(doc.manual_camera, |c| {
             c.custom_image_path.is_some() && body.as_ref().is_none_or(|b| b.bundled)
         });
@@ -239,7 +254,7 @@ impl Input {
         } else {
             String::new()
         };
-        let key = format!("{}:{id}", d.manual_camera);
+        let key = format!("{}:{id}:{}", d.manual_camera, d.colorway_id);
         if cache.camera.as_ref().is_none_or(|(k, _)| k != &key) {
             let cam = Camera::resolve(&self.root, &self.db, &self.models, &work.matched, d);
             cache.camera = Some((key, cam));
@@ -315,6 +330,8 @@ impl Input {
         "matchResult": work.matched,
         "camera": camera.spec,
         "photographic": camera.body.is_some(),
+        "credit": camera.body.as_ref().filter(|b| b.bundled)
+            .and_then(|_| super::assets::credit(id.as_str(), &d.colorway_id)),
         "bundled": camera.body.as_ref().is_some_and(|b|b.bundled),
             "warnings": warnings,
         "exportDims": d.dimensions(work.original,self.export_edge),

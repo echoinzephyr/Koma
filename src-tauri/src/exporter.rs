@@ -63,8 +63,8 @@ where
         .canonicalize()
         .map_err(err)?;
     let volume = ancestor.ancestors().last().ok_or("无效目标卷")?;
-    if crate::drives::probe_sony_card_structure(volume).0 {
-        return Err("索尼存储卡不能作为导出目的地".into());
+    if crate::drives::probe_camera_card_structure(volume).is_camera_card() {
+        return Err("相机存储卡不能作为导出目的地".into());
     }
     fs::create_dir_all(&target_root)
         .map_err(|e| format!("无法创建导出目录 {}: {e}", target_root.display()))?;

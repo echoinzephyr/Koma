@@ -1,6 +1,7 @@
+import { FrameCorners, PickMark } from "./Archive";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Check, ChevronLeft, ChevronRight, Crosshair, Film, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Crosshair, Film, X } from "lucide-react";
 import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
 import { mediaUrl } from "../types/media";
 
@@ -256,7 +257,7 @@ export const Filmstrip: React.FC = () => {
         transition:
           "height 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms cubic-bezier(0.22, 1, 0.36, 1)",
       }}
-      className={`shrink-0 bg-[var(--pv-panel)] overflow-hidden ${
+      className={`oa-dark oa-film shrink-0 overflow-hidden ${
         isOpen ? "border-t border-white/[0.08]" : "border-t border-transparent pointer-events-none"
       }`}
     >
@@ -270,7 +271,7 @@ export const Filmstrip: React.FC = () => {
             pageScroll(-1);
           }}
           title="向左快速滚动胶片带"
-          className={`w-7 h-full shrink-0 rounded-lg flex items-center justify-center transition-all active:scale-90 ${
+          className={`w-7 h-full shrink-0 flex items-center justify-center transition-all active:scale-90 ${
             scrollState.canLeft
               ? "bg-white/[0.04] hover:bg-white/[0.11] text-zinc-300 hover:text-white"
               : "bg-white/[0.015] text-zinc-700 cursor-default"
@@ -304,7 +305,7 @@ export const Filmstrip: React.FC = () => {
                 locateActiveInStrip();
               }}
               title="胶片带快速回到当前正在查看的照片"
-              className="pv-dock-in absolute right-2 top-1/2 -translate-y-1/2 z-30 flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#171a24]/95 hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.14] hover:border-amber-400 shadow-xl backdrop-blur-xl text-[11px] font-medium transition active:scale-95"
+              className="pv-dock-in absolute right-2 top-1/2 -translate-y-1/2 z-30 flex items-center gap-1 px-2.5 py-1 bg-[var(--pv-panel)] hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.14] hover:border-amber-400 text-[11px] font-medium transition active:scale-95"
             >
               <Crosshair className="w-3 h-3" />
               回到当前
@@ -351,9 +352,9 @@ export const Filmstrip: React.FC = () => {
                       height: "100%",
                       transform: `translate3d(${item.start}px, 0, 0)`,
                     }}
-                    className={`group rounded-lg overflow-hidden bg-[#0a0b0e] border relative transition-all duration-150 ${
+                    className={`oa-frame group overflow-hidden bg-[#0a0b0e] border relative transition-all duration-150 ${
                       isActive
-                        ? "border-amber-400 ring-2 ring-amber-400/35 z-10 shadow-lg shadow-black/60 opacity-100"
+                        ? "border-amber-400 z-10 opacity-100"
                         : inCompare
                           ? "border-sky-400/80 opacity-95"
                           : "border-white/[0.08] opacity-72 hover:opacity-100 hover:border-white/30"
@@ -365,16 +366,14 @@ export const Filmstrip: React.FC = () => {
                       loading="lazy"
                       draggable={false}
                       className={`w-full h-full object-cover transition-transform duration-200 ${
-                        isActive ? "scale-[1.04]" : "group-hover:scale-[1.04]"
+                        isActive ? "opacity-100" : "group-hover:opacity-100"
                       } ${asset.flag === "rejected" ? "opacity-35 grayscale" : ""}`}
                     />
                     {asset.kind === "video" && (
                       <Film className="w-3 h-3 text-rose-300 absolute bottom-4 left-1 drop-shadow" />
                     )}
                     {asset.flag === "picked" && (
-                      <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded bg-emerald-500 text-zinc-950 flex items-center justify-center shadow">
-                        <Check className="w-2.5 h-2.5 stroke-[3]" />
-                      </span>
+                      <PickMark className="absolute top-1 right-1"/>
                     )}
                     {asset.flag === "rejected" && (
                       <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded bg-rose-500 text-white flex items-center justify-center shadow">
@@ -391,7 +390,7 @@ export const Filmstrip: React.FC = () => {
                       {asset.stem}
                     </div>
                     {isActive && (
-                      <div className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-amber-400" />
+                      <FrameCorners/>
                     )}
                   </button>
                 );
@@ -409,7 +408,7 @@ export const Filmstrip: React.FC = () => {
             pageScroll(1);
           }}
           title="向右快速滚动胶片带"
-          className={`w-7 h-full shrink-0 rounded-lg flex items-center justify-center transition-all active:scale-90 ${
+          className={`w-7 h-full shrink-0 flex items-center justify-center transition-all active:scale-90 ${
             scrollState.canRight
               ? "bg-white/[0.04] hover:bg-white/[0.11] text-zinc-300 hover:text-white"
               : "bg-white/[0.015] text-zinc-700 cursor-default"

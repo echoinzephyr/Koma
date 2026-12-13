@@ -476,6 +476,41 @@ impl Database {
         Ok(count > 0)
     }
 
+    // The snapshot doubles as a one-time marker. Only the desktop app migrates.
+    pub fn migrate_archive_colors(&self) -> Result<(), String> {
+        let mut db = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let get = |key: &str| tx.query_row(
+            "SELECT value FROM kv_settings WHERE key=?1", [key], |r| r.get::<_, String>(0)
+        ).optional().map_err(|e| e.to_string());
+        if get("archive.colors.v1")?.is_some() { return Ok(()); }
+        let mut snapshot = serde_json::Value::Null;
+        if let Some(raw) = get("app_settings")? {
+            let mut settings: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+            if !settings.is_object() { return Err("Invalid preferences".into()); }
+            snapshot = serde_json::json!({
+                "surfaceTone":settings["surfaceTone"].as_str().unwrap_or("graphite"),
+                "accentTheme":settings["accentTheme"].as_str().unwrap_or("amber"),
+                "customAccentColor":settings["customAccentColor"].as_str().unwrap_or("#38BDF8")
+            });
+            settings["surfaceTone"] = "paper".into();
+            settings["accentTheme"] = "signal".into();
+            tx.execute("UPDATE kv_settings SET value=?1 WHERE key='app_settings'", [settings.to_string()])
+                .map_err(|e| e.to_string())?;
+        }
+        tx.execute("INSERT INTO kv_settings(key,value) VALUES ('archive.colors.v1',?1)", [snapshot.to_string()])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn previous_colors(&self) -> Result<serde_json::Value, String> {
+        let db = self.conn.lock().map_err(|e| e.to_string())?;
+        let s: String = db.query_row("SELECT value FROM kv_settings WHERE key='archive.colors.v1'", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        serde_json::from_str(&s).map_err(|e| e.to_string())
+    }
+
     pub fn get_settings(&self) -> Result<AppSettings, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let res: Result<String, _> = conn.query_row(

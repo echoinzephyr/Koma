@@ -1,6 +1,6 @@
+import { FrameCorners, PickMark } from "./Archive";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Check,
   Focus,
   Link2,
   Link2Off,
@@ -115,7 +115,7 @@ export const CompareView: React.FC = () => {
         <div className="text-sm text-zinc-300">请在网格中至少选择 2 张照片进行并排对比</div>
         <button
           onClick={() => store.setViewMode("grid")}
-          className="mt-3 px-3.5 py-1.5 rounded-lg bg-amber-500 text-[var(--pv-accent-fg)] text-xs font-semibold"
+          className="mt-3 px-3.5 py-1.5 bg-amber-500 text-[var(--pv-accent-fg)] text-xs font-semibold"
         >
           返回网格
         </button>
@@ -124,12 +124,12 @@ export const CompareView: React.FC = () => {
   }
 
   const gridClass =
-    compareAssets.length <= 2 ? "grid-cols-2" : "grid-cols-2 grid-rows-2";
+    compareAssets.length <= 2 ? "grid-cols-2" : compareAssets.length===3?"grid-cols-3":"grid-cols-2 grid-rows-2";
 
   return (
     <div className="flex-1 h-full flex flex-col overflow-hidden darkroom-canvas">
       {/* Compare control bar */}
-      <div className="h-10 shrink-0 px-4 bg-[#111319] border-b border-white/[0.06] flex items-center justify-between text-xs">
+      <div className="oa-controls h-10 shrink-0 px-4 bg-[var(--pv-topbar)] border-b border-white/[0.06] flex items-center justify-between text-xs">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-zinc-200">
             连拍并排对比 ({compareAssets.length} 张)
@@ -152,7 +152,7 @@ export const CompareView: React.FC = () => {
                   }
                 : undefined
             }
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs transition ${
+            className={`flex items-center gap-1 px-2.5 py-1 border text-xs transition ${
               store.focusPeaking
                 ? "font-medium"
                 : "bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
@@ -165,7 +165,7 @@ export const CompareView: React.FC = () => {
           <button
             onClick={() => store.toggleShowClipping()}
             title="过曝/死黑斑马纹提示 (H)"
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs transition ${
+            className={`flex items-center gap-1 px-2.5 py-1 border text-xs transition ${
               store.showClipping
                 ? "bg-rose-500/20 border-rose-500/45 text-rose-300 font-medium"
                 : "bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
@@ -177,7 +177,7 @@ export const CompareView: React.FC = () => {
 
           <button
             onClick={() => store.toggleCompareSync()}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition ${
+            className={`flex items-center gap-1.5 px-2.5 py-1 border text-xs transition ${
               store.compareSyncLocked
                 ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
                 : "bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
@@ -188,7 +188,7 @@ export const CompareView: React.FC = () => {
             ) : (
               <Link2Off className="w-3.5 h-3.5" />
             )}
-            {store.compareSyncLocked ? "联动缩放已锁定" : "独立缩放"}
+            {store.compareSyncLocked ?"联动缩放已锁定" : "独立缩放"}
           </button>
 
           <button
@@ -204,7 +204,7 @@ export const CompareView: React.FC = () => {
           >
             1:1
           </button>
-          <div className="flex items-center gap-1 bg-black/40 rounded-lg px-1.5 py-0.5 border border-white/[0.08]">
+          <div className="flex items-center gap-1 bg-black/40 px-1.5 py-0.5 border border-white/[0.08]">
             <button
               onClick={() => applyZoom(compareAssets[0].id, sharedZoom / 1.3)}
               className="p-1 text-zinc-300 hover:text-white"
@@ -236,7 +236,7 @@ export const CompareView: React.FC = () => {
       </div>
 
       {/* Panes grid */}
-      <div className={`flex-1 grid ${gridClass} gap-1.5 p-2 overflow-hidden`}>
+      <div className={`oa-dark oa-compare flex-1 grid ${gridClass} gap-1.5 p-2 overflow-hidden`}>
         {compareAssets.map((asset, index) => {
           const tf = getTransform(asset.id);
           const badge = kindBadge(asset.kind);
@@ -247,7 +247,7 @@ export const CompareView: React.FC = () => {
             <div
               key={asset.id}
               onClick={() => store.selectAsset(asset.id, "single")}
-              className={`relative rounded-xl overflow-hidden bg-[#090a0d] border flex flex-col ${
+              className={`relative overflow-hidden bg-[#090a0d] border flex flex-col ${
                 isActive
                   ? "border-amber-400/70"
                   : asset.flag === "picked"
@@ -255,6 +255,7 @@ export const CompareView: React.FC = () => {
                     : "border-white/[0.08]"
               }`}
             >
+              {isActive && <FrameCorners/>}
               {/* Pane header */}
               <div className="h-9 shrink-0 px-3 bg-[#14161e] border-b border-white/[0.06] flex items-center justify-between gap-2 text-xs z-10">
                 <div className="flex items-center gap-2 min-w-0">
@@ -264,7 +265,7 @@ export const CompareView: React.FC = () => {
                     {badge.label}
                   </span>
                   <span className="font-medium text-zinc-100 truncate">
-                    {asset.stem}
+                    {asset.flag==="picked" && <PickMark/>}{asset.stem}
                   </span>
                   <span className="text-[10px] text-zinc-400 tabular-nums truncate hidden xl:inline">
                     {[
@@ -314,7 +315,7 @@ export const CompareView: React.FC = () => {
                     }`}
                     title="入选"
                   >
-                    <Check className="w-3 h-3" />
+                    <PickMark/>
                   </button>
                   <button
                     onClick={(e) => {
@@ -361,7 +362,7 @@ export const CompareView: React.FC = () => {
                       alt={asset.stem}
                       draggable={false}
                       className="w-full h-full object-contain"
-                      src={mediaUrl(useFull ? "full" : "preview", asset.id)}
+                      src={mediaUrl(useFull ?"full" : "preview", asset.id)}
                       onError={(e) => {
                         const preview = mediaUrl("preview", asset.id);
                         if (useFull && e.currentTarget.src !== preview) e.currentTarget.src = preview;

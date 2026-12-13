@@ -263,6 +263,10 @@ pub struct ScanStats {
 pub struct ScanResult {
     pub root_path: String,
     pub is_sony_card: bool,
+    #[serde(default)]
+    pub camera_brand: Option<String>,
+    #[serde(default)]
+    pub camera_badge: Option<String>,
     pub assets: Vec<MediaAsset>,
     pub date_buckets: Vec<DateBucket>,
     pub stats: ScanStats,
@@ -282,6 +286,12 @@ pub struct DriveInfo {
     pub drive_type: String,
     pub is_removable: bool,
     pub is_sony_card: bool,
+    #[serde(default)]
+    pub camera_brand: Option<String>,
+    #[serde(default)]
+    pub camera_badge: Option<String>,
+    #[serde(default)]
+    pub card_badge_label: Option<String>,
     pub has_dcim: bool,
     pub has_sony_video: bool,
     pub total_bytes: u64,
@@ -408,14 +418,15 @@ pub struct AppSettings {
     pub show_format_badge: bool,
     pub default_grid_cols: u8,           // 3..=9
     pub default_sort_mode: String,       // "timeDesc" | "timeAsc" | "nameDesc" | "nameAsc" | "ratingDesc" | "sizeDesc" | "sizeAsc"
-    pub accent_theme: String,            // "amber" | "lime" | "sony" | "cyan" | "cobalt" | "rose" | "violet" | "silver" | "system" | "custom"
+    pub accent_theme: String,            // "signal" | "amber" | "lime" | "sony" | "cyan" | "cobalt" | "rose" | "violet" | "silver" | "system" | "custom"
     pub custom_accent_color: String,     // "#RRGGBB"
-    pub surface_tone: String,            // "graphite" | "studio" | "midnight" | "oled" | "light"
+    pub surface_tone: String,            // "paper" | "graphite" | "studio" | "midnight" | "oled" | "light"
     pub ui_language: String,             // "zh-CN" | "en"
     pub ui_font: String,                 // "noto" | "harmony" | "wenkai" | "system"
     pub ui_zoom: f64,                    // 0.9 | 1.0 | 1.1 | 1.15 | 1.25
     pub enable_animations: bool,
     pub startup_behavior: String,        // "welcome" | "lastFolder" | "autoSonyCard"
+    pub welcome_cover_side: String,      // "right" | "left"
 
     // 2. Culling & Controls
     pub auto_advance_on_flag: bool,
@@ -471,14 +482,15 @@ impl Default for AppSettings {
             show_format_badge: true,
             default_grid_cols: 5,
             default_sort_mode: "timeDesc".to_string(),
-            accent_theme: "amber".to_string(),
+            accent_theme: "signal".to_string(),
             custom_accent_color: "#38BDF8".to_string(),
-            surface_tone: "graphite".to_string(),
+            surface_tone: "paper".to_string(),
             ui_language: "zh-CN".to_string(),
             ui_font: "noto".to_string(),
             ui_zoom: 1.0,
             enable_animations: true,
             startup_behavior: "welcome".to_string(),
+            welcome_cover_side: "right".to_string(),
 
             auto_advance_on_flag: true,
             auto_advance_on_rate: false,
@@ -533,6 +545,8 @@ pub struct StorageVolumeProfile {
     pub read_concurrency: usize,
     pub export_streams: usize,
     pub is_sony_card: bool,
+    #[serde(default)]
+    pub camera_brand: Option<String>,
     pub total_bytes: u64,
     pub free_bytes: u64,
 }

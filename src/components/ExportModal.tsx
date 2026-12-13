@@ -194,20 +194,20 @@ export const ExportModal: React.FC = () => {
       : 0;
 
   return (
-    <div className="pv-backdrop-in fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="pv-modal-in w-full max-w-2xl rounded-2xl bg-[#14161e] border border-white/[0.11] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="pv-backdrop-in fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+      <div className="oa-export pv-modal-in w-full max-w-2xl bg-[var(--pv-panel)] border border-white/[0.11] overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Download className="w-4 h-4 text-amber-400" />
             <h2 className="text-sm font-semibold text-zinc-100">
-              智能批量导出（索尼 ARW / JPG / HIF / 视频）
+              智能批量导出（RAW / JPG / HIF / 视频）
             </h2>
           </div>
           {!running && (
             <button
               onClick={() => store.setExportModalOpen(false)}
-              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
+              className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -223,7 +223,7 @@ export const ExportModal: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
-                { id: "picked" as const, label: "已入选 (P)", count: pickedAssets.length },
+                { id:"picked" as const, label: "已入选 (P)", count: pickedAssets.length },
                 { id: "selected" as const, label: "当前选中", count: selectedAssets.length },
                 { id: "rated3" as const, label: "≥ 3 星好评", count: rated3Assets.length },
                 { id: "filtered" as const, label: "当前视图全部", count: filtered.length },
@@ -232,10 +232,10 @@ export const ExportModal: React.FC = () => {
                   key={opt.id}
                   disabled={running}
                   onClick={() => setScope(opt.id)}
-                  className={`p-2.5 rounded-xl border text-left transition ${
+                  className={`p-2.5 border text-left transition ${
                     scope === opt.id
                       ? "bg-amber-500/15 border-amber-400/60 text-zinc-100"
-                      : "bg-[#1a1d27] border-white/[0.06] text-zinc-400 hover:border-white/15"
+                      : "bg-[var(--pv-panel)] border-white/[0.06] text-zinc-400 hover:border-white/15"
                   }`}
                 >
                   <div className="font-medium">{opt.label}</div>
@@ -258,13 +258,13 @@ export const ExportModal: React.FC = () => {
                 value={targetDir}
                 disabled={running}
                 onChange={(e) => setTargetDir(e.target.value)}
-                placeholder="例如 D:\Photos\2026-SonyExport"
-                className="flex-1 px-3 py-2 rounded-lg bg-[#0d0f14] border border-white/[0.09] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
+                placeholder="例如 D:\Photos\2026-CameraExport"
+                className="flex-1 px-3 py-2 bg-[var(--pv-input)] border border-white/[0.09] text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
               />
               <button
                 onClick={() => void pickTarget()}
                 disabled={running}
-                className="px-3.5 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-zinc-100 font-medium flex items-center gap-1.5 transition"
+                className="px-3.5 py-2 bg-white/[0.07] hover:bg-white/[0.12] text-zinc-100 font-medium flex items-center gap-1.5 transition"
               >
                 <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
                 浏览
@@ -282,26 +282,26 @@ export const ExportModal: React.FC = () => {
                 {
                   id: "rawAndJpg" as const,
                   title: "RAW + JPG 原片全导",
-                  desc: "同时保留 ARW 与机内 JPG/HIF",
+                  desc: "同时保留 RAW 与机内 JPG/HIF",
                 },
                 {
                   id: "rawOnly" as const,
-                  title: "仅导出 RAW (.ARW)",
+                  title: "仅导出 RAW 原片",
                   desc: "干净纯粹，直接导入 Lightroom 精修",
                 },
                 {
                   id: "jpgOnly" as const,
                   title: "仅导出机内 JPG / HIF",
-                  desc: "体积小速度最快（纯 ARW 自动转 JPG）",
+                  desc: "体积小速度最快（纯 RAW 自动转 JPG）",
                 },
                 {
                   id: "adjustedJpg" as const,
                   title: "直出调整后 JPG",
-                  desc: "应用旋转/裁剪/曝光色温，纯 ARW 全尺寸真解码",
+                  desc: "应用旋转/裁剪/曝光色温，纯 RAW 全尺寸解码",
                 },
                 {
                   id: "rawAndAdjustedJpg" as const,
-                  title: "ARW 原片 + 直出调整 JPG",
+                  title: "RAW 原片 + 直出调整 JPG",
                   desc: "留底原片 + 调色成品一步搞定",
                 },
               ].map((m) => (
@@ -309,10 +309,10 @@ export const ExportModal: React.FC = () => {
                   key={m.id}
                   disabled={running}
                   onClick={() => setMode(m.id)}
-                  className={`p-2.5 rounded-xl border text-left transition ${
+                  className={`p-2.5 border text-left transition ${
                     mode === m.id
                       ? "bg-amber-500/14 border-amber-400/60"
-                      : "bg-[#1a1d27] border-white/[0.06] hover:border-white/15"
+                      : "bg-[var(--pv-panel)] border-white/[0.06] hover:border-white/15"
                   }`}
                 >
                   <div className="font-semibold text-zinc-100">{m.title}</div>
@@ -324,7 +324,7 @@ export const ExportModal: React.FC = () => {
 
           {/* Adjusted JPEG parameters */}
           {(mode === "adjustedJpg" || mode === "rawAndAdjustedJpg") && (
-            <div className="p-3 rounded-xl bg-sky-500/[0.07] border border-sky-500/20 grid grid-cols-2 gap-3">
+            <div className="p-3 bg-sky-500/[0.07] border border-sky-500/20 grid grid-cols-2 gap-3">
               <div>
                 <div className="flex items-center justify-between text-[11px] mb-1">
                   <span className="text-sky-200">直出 JPEG 画质</span>
@@ -417,7 +417,7 @@ export const ExportModal: React.FC = () => {
                 disabled={running}
                 onChange={(e) => setFilenamePrefix(e.target.value)}
                 placeholder="如 Kyoto_"
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0d0f14] border border-white/[0.09] text-zinc-200 placeholder:text-zinc-600"
+                className="w-full px-2.5 py-1.5 bg-[var(--pv-input)] border border-white/[0.09] text-zinc-200 placeholder:text-zinc-600"
               />
             </div>
           </div>
@@ -462,7 +462,7 @@ export const ExportModal: React.FC = () => {
                 onChange={(e) => setIncludeSidecarXml(e.target.checked)}
                 className="accent-amber-500"
               />
-              保留索尼视频伴随 XML 元数据
+              保留视频伴随 XML 元数据
             </label>
             <label className="flex items-center gap-2 text-zinc-300 cursor-pointer col-span-2">
               <input
@@ -491,7 +491,7 @@ export const ExportModal: React.FC = () => {
 
           {/* Progress bar */}
           {progress && running && (
-            <div className="p-3.5 rounded-xl bg-[#0e1015] border border-amber-500/30 space-y-2">
+            <div className="p-3.5 bg-[var(--pv-input)] border border-amber-500/30 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="flex items-center gap-1.5 text-amber-300 font-medium">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -501,7 +501,7 @@ export const ExportModal: React.FC = () => {
                   {progress.completed} / {progress.total} ({pct}%)
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
+              <div className="h-2 bg-white/[0.08] overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-150"
                   style={{ width: `${pct}%` }}
@@ -519,7 +519,7 @@ export const ExportModal: React.FC = () => {
           {/* Completion Summary */}
           {summary && (
             <div
-              className={`p-4 rounded-xl border space-y-2 ${
+              className={`p-4 border space-y-2 ${
                 summary.failedAssets > 0
                   ? "bg-amber-500/10 border-amber-500/30"
                   : "bg-emerald-500/10 border-emerald-500/30"
@@ -553,7 +553,7 @@ export const ExportModal: React.FC = () => {
                             store.setExportModalOpen(false);
                             void store.ejectDrive(srcDrive.mountPath);
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs text-amber-200 font-medium flex items-center gap-1 transition"
+                          className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs text-amber-200 font-medium flex items-center gap-1 transition"
                           title={`安全弹出源设备 ${srcDrive.label} (${srcDrive.letter})`}
                         >
                           <EjectIcon className="w-3 h-3" />
@@ -563,7 +563,7 @@ export const ExportModal: React.FC = () => {
                     })()}
                   <button
                     onClick={() => void api.revealInExplorer(summary.targetDir)}
-                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-zinc-100 font-medium"
+                    className="px-2.5 py-1 bg-white/10 hover:bg-white/15 text-xs text-zinc-100 font-medium"
                   >
                     打开导出目录
                   </button>
@@ -584,16 +584,16 @@ export const ExportModal: React.FC = () => {
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-white/[0.07] bg-[#111319] flex items-center justify-between">
+        <div className="px-5 py-3.5 border-t border-white/[0.07] bg-[var(--pv-panel)] flex items-center justify-between">
           <div className="text-xs text-zinc-400 tabular-nums">
-            预计导出 <b className="text-zinc-200">{activeList.length}</b> 张 · 约{" "}
+            预计导出 <b className="text-zinc-200">{activeList.length}</b> 张 · 约{""}
             <b className="text-amber-300">{formatBytes(estimatedBytes)}</b>
           </div>
           <div className="flex items-center gap-2">
             {running ? (
               <button
                 onClick={() => void api.cancelBatchExport()}
-                className="px-4 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold"
+                className="px-4 py-1.5 bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold"
               >
                 中止导出
               </button>
@@ -601,14 +601,14 @@ export const ExportModal: React.FC = () => {
               <>
                 <button
                   onClick={() => store.setExportModalOpen(false)}
-                  className="px-3.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 text-xs"
+                  className="px-3.5 py-1.5 bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300 text-xs"
                 >
                   关闭
                 </button>
                 <button
                   onClick={() => void handleStartExport()}
                   disabled={activeList.length === 0}
-                  className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[var(--pv-accent-fg)] text-xs font-bold flex items-center gap-1.5 shadow shadow-amber-500/20 transition"
+                  className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[var(--pv-accent-fg)] text-xs font-bold flex items-center gap-1.5 shadow shadow-amber-500/20 transition"
                 >
                   <Download className="w-3.5 h-3.5" />
                   开始导出

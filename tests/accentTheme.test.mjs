@@ -17,8 +17,8 @@ test("normalizeHexColor handles 3-digit, 6-digit, bare, and invalid inputs", () 
   assert.equal(normalizeHexColor("#12345"), null);
 });
 
-test("all 8 curated presets pick high-contrast foreground colors", () => {
-  const expectedLight = new Set(["amber", "lime", "cyan", "violet", "silver"]);
+test("all curated presets pick high-contrast foreground colors", () => {
+  const expectedLight = new Set(["signal", "amber", "lime", "nikon", "cyan", "violet", "silver"]);
   for (const preset of ACCENT_PRESETS) {
     const palette = buildAccentPalette(preset.hex);
     const expectDarkText = expectedLight.has(preset.id);

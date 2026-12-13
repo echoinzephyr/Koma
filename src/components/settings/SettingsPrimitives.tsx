@@ -104,8 +104,8 @@ export const SEARCH_INDEX: {
   {
     tab: "appearance",
     title: "动态强调色 / 自定义 HEX / 跟随 Windows",
-    desc: "8 款暗房预设、取色器与系统主题色联动",
-    keywords: "强调色 配色 颜色 主题色 琥珀 青柠 索尼 银盐 hex windows accent",
+    desc: "10 款暗房与相机品牌预设、取色器与系统主题色联动",
+    keywords: "强调色 配色 颜色 主题色 琥珀 青柠 索尼 尼康 银盐 hex windows accent nikon",
     icon: Palette,
   },
   {
@@ -126,7 +126,7 @@ export const SEARCH_INDEX: {
     tab: "appearance",
     title: "界面过渡动效与启动行为",
     desc: "切换动效与插卡自动打开策略",
-    keywords: "动效 动画 启动 欢迎页 索尼卡",
+    keywords: "动效 动画 启动 欢迎页 索尼卡 尼康卡 相机卡 存储卡",
     icon: Zap,
   },
   {
@@ -215,6 +215,13 @@ export const SEARCH_INDEX: {
   },
   {
     tab: "about",
+    title: "品牌与机型配置（data/profiles/*.toml）",
+    desc: "免编译加载自定义相机品牌、存储卡识别规则、RAW 扩展名与创意工坊机型",
+    keywords: "品牌 机型 尼康 索尼 佳能 富士 toml profile profiles 配置 模板 热重载 nikon sony",
+    icon: Layers,
+  },
+  {
+    tab: "about",
     title: "导出 / 导入设置 JSON 备份",
     desc: "换机迁移或恢复全部偏好设置",
     keywords: "导出 导入 备份 迁移 json 配置",
@@ -238,14 +245,14 @@ export const ToggleSwitch: React.FC<{
     role="switch"
     aria-checked={checked}
     onClick={() => onChange(!checked)}
-    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+    className={`relative inline-flex h-5 w-9 shrink-0 items-center border transition-colors ${
       checked
         ? "bg-amber-500 border-amber-400"
         : "bg-white/[0.08] border-white/[0.12] hover:bg-white/[0.12]"
     }`}
   >
     <span
-      className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform shadow ${
+      className={`inline-block h-3.5 w-3.5 transform transition-transform shadow ${
         checked
           ? "translate-x-4 bg-[var(--pv-accent-fg)]"
           : "translate-x-0.5 bg-zinc-300"
@@ -272,7 +279,7 @@ export const SettingsSection: React.FC<{
   children,
 }) => (
   <section
-    className={`rounded-2xl border overflow-hidden shadow-[0_2px_14px_rgba(0,0,0,0.2)] ${
+    className={`oa-section border-t overflow-hidden ${
       accent === "warn"
         ? "bg-amber-500/[0.045] border-amber-500/30"
         : "bg-white/[0.032] border-white/[0.085]"
@@ -287,7 +294,7 @@ export const SettingsSection: React.FC<{
     >
       <div className="flex items-center gap-2.5 min-w-0">
         <span
-          className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
+          className={`w-7 h-7 border flex items-center justify-center shrink-0 ${
             accent === "warn"
               ? "bg-amber-500/18 border-amber-400/35 text-amber-300"
               : "bg-amber-500/12 border-amber-400/22 text-amber-300"
@@ -321,7 +328,7 @@ export const SettingRow: React.FC<{
   <div className="group flex items-center justify-between gap-4 py-3 border-b border-white/[0.055] last:border-b-0">
     <div className="flex items-start gap-3 min-w-0">
       {Icon && (
-        <span className="mt-0.5 w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] text-zinc-400 group-hover:text-amber-300 group-hover:border-amber-400/25 flex items-center justify-center shrink-0 transition">
+        <span className="mt-0.5 w-7 h-7 bg-white/[0.04] border border-white/[0.07] text-zinc-400 group-hover:text-amber-300 group-hover:border-amber-400/25 flex items-center justify-center shrink-0 transition">
           <Icon className="w-3.5 h-3.5" />
         </span>
       )}
@@ -352,7 +359,7 @@ export function SegmentGroup<T extends string | number>({
   compact?: boolean;
 }) {
   return (
-    <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0b0d12] border border-white/[0.08]">
+    <div className="inline-flex items-center p-0.5 bg-[var(--pv-input)] border border-white/[0.08]">
       {options.map((opt) => {
         const active = opt.value === value;
         return (
@@ -360,9 +367,9 @@ export function SegmentGroup<T extends string | number>({
             key={String(opt.value)}
             type="button"
             onClick={() => onChange(opt.value)}
-            className={`${compact ? "px-2 py-0.5 text-[10.5px]" : "px-2.5 py-1 text-[11px]"} rounded-md font-medium transition whitespace-nowrap ${
+            className={`${compact ? "px-2 py-0.5 text-[10.5px]" : "px-2.5 py-1 text-[11px]"} font-medium transition whitespace-nowrap ${
               active
-                ? "bg-amber-500 text-[var(--pv-accent-fg)] shadow-sm font-semibold"
+                ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold"
                 : "text-zinc-400 hover:text-zinc-100"
             }`}
           >

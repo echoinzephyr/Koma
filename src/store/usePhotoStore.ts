@@ -112,6 +112,8 @@ interface PhotoStoreState {
   scanning: boolean;
   rootPath: string | null;
   isSonyCard: boolean;
+  cameraBrand: string | null;
+  cameraBadge: string | null;
   ffmpegAvailable: boolean;
   assets: MediaAsset[];
   dateBuckets: DateBucket[];
@@ -305,6 +307,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   scanning: false,
   rootPath: null,
   isSonyCard: false,
+  cameraBrand: null,
+  cameraBadge: null,
   ffmpegAvailable: true,
   assets: [],
   dateBuckets: [],
@@ -569,6 +573,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         scanning: false,
         rootPath: res.rootPath,
         isSonyCard: res.isSonyCard,
+        cameraBrand: res.cameraBrand ?? null,
+        cameraBadge: res.cameraBadge ?? null,
         ffmpegAvailable: res.ffmpegAvailable,
         assets: res.assets,
         dateBuckets: res.dateBuckets,
@@ -588,6 +594,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           scanStats: res.stats,
           ffmpegAvailable: res.ffmpegAvailable,
           isSonyCard: res.isSonyCard,
+          cameraBrand: res.cameraBrand ?? null,
+          cameraBadge: res.cameraBadge ?? null,
           settings,
         });
       } else
@@ -595,6 +603,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           scanning: false,
           rootPath: res.rootPath,
           isSonyCard: res.isSonyCard,
+          cameraBrand: res.cameraBrand ?? null,
+          cameraBadge: res.cameraBadge ?? null,
           ffmpegAvailable: res.ffmpegAvailable,
           assets: res.assets,
           dateBuckets: res.dateBuckets,
@@ -635,7 +645,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         })().catch((e) => console.warn("读取视频参数失败", e));
       }
       get().pushToast(
-        `已加载 ${res.stats.totalGroups} 张（含 ${res.stats.pairedCount} 张 ARW+JPG 合并）· ${res.stats.scanMs}ms`,
+        `已加载 ${res.stats.totalGroups} 张（含 ${res.stats.pairedCount} 张 RAW+JPG 合并），耗时 ${res.stats.scanMs}ms`,
         "success",
       );
       if (sortedTop.length > 0) {
@@ -658,6 +668,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       scanning: false,
       rootPath: null,
       isSonyCard: false,
+      cameraBrand: null,
+      cameraBadge: null,
       assets: [],
       dateBuckets: [],
       scanStats: null,
@@ -681,7 +693,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   },
 
   browseAndOpenFolder: async () => {
-    const dir = await api.pickFolderDialog("选择索尼存储卡或照片文件夹");
+    const dir = await api.pickFolderDialog("选择相机存储卡或照片文件夹");
     if (dir) {
       await get().openFolder(dir);
     }
@@ -1300,7 +1312,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
             ? [state.activeAssetId]
             : [];
     if (ids.length === 0) return;
-    if (state.isSonyCard) {
+    if (state.isSonyCard || state.cameraBrand) {
       get().pushToast(translate(lang, "toast.trashBlockedCard"), "warn");
       return;
     }
@@ -1357,7 +1369,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
             ? [state.activeAssetId]
             : [];
     if (ids.length === 0) return;
-    if (state.isSonyCard) {
+    if (state.isSonyCard || state.cameraBrand) {
       get().pushToast(translate(lang, "toast.trashBlockedCard"), "warn");
       return;
     }

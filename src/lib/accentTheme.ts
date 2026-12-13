@@ -8,9 +8,11 @@ export interface AccentPreset {
 }
 
 export const ACCENT_PRESETS: readonly AccentPreset[] = [
+  { id: "signal", name: "信号绿", sub: "光学档案", hex: "#B8D936" },
   { id: "amber", name: "琥珀橙", sub: "经典暗房暖金", hex: "#F59E0B" },
   { id: "lime", name: "青柠绿", sub: "Koma 标志荧光", hex: "#D5ED65" },
   { id: "sony", name: "索尼橙", sub: "Alpha 卡口橙红", hex: "#FF5A26" },
+  { id: "nikon", name: "尼康黄", sub: "经典尼康黄标", hex: "#F5D83C" },
   { id: "cyan", name: "冰川青", sub: "监视器冷青", hex: "#38BDF8" },
   { id: "cobalt", name: "胶片蓝", sub: "暗房钴蓝", hex: "#3B82F6" },
   { id: "rose", name: "徕卡红", sub: "经典红标洋红", hex: "#F43F5E" },
@@ -256,6 +258,7 @@ export function applyAccentPaletteToDocument(
   if (typeof document !== "undefined") {
     const root = document.documentElement;
     root.dataset.accent = theme;
+    root.style.setProperty("--pv-accent", theme === "signal" ? baseHex : palette.scale500);
     root.style.setProperty("--color-amber-200", palette.scale200);
     root.style.setProperty("--color-amber-300", palette.scale300);
     root.style.setProperty("--color-amber-400", palette.scale400);

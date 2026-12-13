@@ -152,7 +152,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
   };
 
   return (
-    <div className="w-[316px] rounded-2xl bg-[#161923]/98 border border-white/[0.12] shadow-2xl shadow-black/70 backdrop-blur-xl p-3 space-y-2.5 text-xs">
+    <div className="w-[316px] bg-[var(--pv-panel)] border border-white/[0.12] shadow-black/70 p-3 space-y-2.5 text-xs">
       {/* Top quick actions: All dates + Context Whole Month / Whole Year filter */}
       <div className="flex items-center justify-between gap-1.5">
         <button
@@ -161,7 +161,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
             onSelect(null);
             onClose();
           }}
-          className={`flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-between transition ${
+          className={`flex-1 px-2.5 py-1.5 text-[11px] font-medium flex items-center justify-between transition ${
             selectedDate === null
               ? "bg-amber-500/18 text-amber-300 border border-amber-500/35"
               : "bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 border border-transparent"
@@ -178,7 +178,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
               onSelect(isWholeMonthSelected ? null : curMonthKey);
               onClose();
             }}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 transition whitespace-nowrap ${
+            className={`px-2.5 py-1.5 text-[11px] font-medium flex items-center gap-1.5 transition whitespace-nowrap ${
               isWholeMonthSelected
                 ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold"
                 : "bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300"
@@ -197,7 +197,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
               onSelect(isWholeYearSelected ? null : curYearKey);
               onClose();
             }}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 transition whitespace-nowrap ${
+            className={`px-2.5 py-1.5 text-[11px] font-medium flex items-center gap-1.5 transition whitespace-nowrap ${
               isWholeYearSelected
                 ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold"
                 : "bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300"
@@ -213,12 +213,12 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
       {/* Navigation Header — clickable Year & Month selectors */}
       <div className="flex items-center justify-between px-0.5 pt-0.5">
         <div className="flex items-center gap-0.5">
-          {mode === "day" && (
+          {mode ==="day" && (
             <button
               type="button"
               onClick={() => shiftYear(-1)}
               title="上一年"
-              className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-100 hover:bg-white/[0.08] active:scale-90 transition"
+              className="p-1.5 text-zinc-500 hover:text-zinc-100 hover:bg-white/[0.08] active:scale-90 transition"
             >
               <ChevronsLeft className="w-3.5 h-3.5" />
             </button>
@@ -231,7 +231,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
               else setYearPageStart((y) => y - 12);
             }}
             title={mode === "day" ? "上一个月" : mode === "month" ? "上一年" : "前 12 年"}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] active:scale-90 transition"
+            className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] active:scale-90 transition"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -239,7 +239,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
 
         {/* Interactive center breadcrumb: Year + Month */}
         <div className="flex items-center gap-1">
-          {mode === "year" ? (
+          {mode ==="year" ? (
             <span className="px-2 py-1 text-xs font-semibold text-zinc-100 tabular-nums">
               {yearPageStart} – {yearPageStart + 11}
             </span>
@@ -249,17 +249,17 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                 type="button"
                 onClick={openYearMode}
                 title="点击快速选择年份"
-                className="px-2 py-1 rounded-lg hover:bg-white/[0.09] text-xs font-semibold text-zinc-100 tabular-nums flex items-center gap-0.5 transition"
+                className="px-2 py-1 hover:bg-white/[0.09] text-xs font-semibold text-zinc-100 tabular-nums flex items-center gap-0.5 transition"
               >
                 {viewYm.year} 年
                 <ChevronDown className="w-3 h-3 text-zinc-400" />
               </button>
-              {mode === "day" && (
+              {mode ==="day" && (
                 <button
                   type="button"
                   onClick={() => setMode("month")}
                   title="点击快速选择月份"
-                  className="px-2 py-1 rounded-lg hover:bg-white/[0.09] text-xs font-semibold text-amber-300 tabular-nums flex items-center gap-0.5 transition"
+                  className="px-2 py-1 hover:bg-white/[0.09] text-xs font-semibold text-amber-300 tabular-nums flex items-center gap-0.5 transition"
                 >
                   {viewYm.month} 月
                   <ChevronDown className="w-3 h-3 text-amber-400/80" />
@@ -278,16 +278,16 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
               else setYearPageStart((y) => y + 12);
             }}
             title={mode === "day" ? "下一个月" : mode === "month" ? "下一年" : "后 12 年"}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] active:scale-90 transition"
+            className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] active:scale-90 transition"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
-          {mode === "day" && (
+          {mode ==="day" && (
             <button
               type="button"
               onClick={() => shiftYear(1)}
               title="下一年"
-              className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-100 hover:bg-white/[0.08] active:scale-90 transition"
+              className="p-1.5 text-zinc-500 hover:text-zinc-100 hover:bg-white/[0.08] active:scale-90 transition"
             >
               <ChevronsRight className="w-3.5 h-3.5" />
             </button>
@@ -311,7 +311,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                       setViewYm((prev) => ({ ...prev, year: y }));
                       setMode("month");
                     }}
-                    className={`px-2 py-0.5 rounded-full text-[10px] tabular-nums transition shrink-0 ${
+                    className={`px-2 py-0.5 text-[10px] tabular-nums transition shrink-0 ${
                       y === viewYm.year
                         ? "bg-amber-500/20 text-amber-300 font-semibold"
                         : "bg-white/[0.04] text-zinc-300 hover:bg-white/[0.09]"
@@ -341,9 +341,9 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                       setViewYm((prev) => ({ ...prev, year: y }));
                       setMode("month");
                     }}
-                    className={`w-full h-14 rounded-xl flex flex-col items-center justify-center transition-all ${
+                    className={`w-full h-14 flex flex-col items-center justify-center transition-all ${
                       isSelectedYear
-                        ? "bg-amber-500 text-[var(--pv-accent-fg)] font-bold shadow-md shadow-amber-500/25"
+                        ? "bg-amber-500 text-[var(--pv-accent-fg)] font-bold shadow-amber-500/25"
                         : hasPhotos
                           ? isCurrent
                             ? "bg-amber-500/14 text-amber-200 border border-amber-400/45 font-semibold"
@@ -371,7 +371,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                         onClose();
                       }}
                       title={`直接筛选 ${y} 全年 ${cnt} 张`}
-                      className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-black/65 hover:bg-amber-500 text-[9px] text-zinc-200 hover:text-[var(--pv-accent-fg)] font-medium opacity-0 group-hover:opacity-100 transition"
+                      className="absolute top-1 right-1 px-1.5 py-0.5 bg-black/65 hover:bg-amber-500 text-[9px] text-zinc-200 hover:text-[var(--pv-accent-fg)] font-medium opacity-0 group-hover:opacity-100 transition"
                     >
                       全年
                     </button>
@@ -401,9 +401,9 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                     setViewYm({ year: viewYm.year, month: m });
                     setMode("day");
                   }}
-                  className={`w-full h-14 rounded-xl flex flex-col items-center justify-center transition-all ${
+                  className={`w-full h-14 flex flex-col items-center justify-center transition-all ${
                     isSelectedMonth
-                      ? "bg-amber-500 text-[var(--pv-accent-fg)] font-bold shadow-md shadow-amber-500/25"
+                      ? "bg-amber-500 text-[var(--pv-accent-fg)] font-bold shadow-amber-500/25"
                       : hasPhotos
                         ? isViewingMonth
                           ? "bg-amber-500/14 text-amber-200 border border-amber-400/45 font-semibold"
@@ -431,7 +431,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                       onClose();
                     }}
                     title={`直接筛选 ${viewYm.year} 年 ${m} 月全部 ${cnt} 张`}
-                    className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-black/65 hover:bg-amber-500 text-[9px] text-zinc-200 hover:text-[var(--pv-accent-fg)] font-medium opacity-0 group-hover:opacity-100 transition"
+                    className="absolute top-1 right-1 px-1.5 py-0.5 bg-black/65 hover:bg-amber-500 text-[9px] text-zinc-200 hover:text-[var(--pv-accent-fg)] font-medium opacity-0 group-hover:opacity-100 transition"
                   >
                     整月
                   </button>
@@ -457,7 +457,7 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                     key={ym}
                     type="button"
                     onClick={() => setViewYm({ year: p.year, month: p.month! })}
-                    className={`px-2 py-0.5 rounded-full text-[10px] tabular-nums transition shrink-0 ${
+                    className={`px-2 py-0.5 text-[10px] tabular-nums transition shrink-0 ${
                       isViewing
                         ? "bg-white/[0.13] text-zinc-100 font-semibold"
                         : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.07]"
@@ -501,9 +501,9 @@ export const DateCalendarPopover: React.FC<DateCalendarPopoverProps> = ({
                     onClose();
                   }}
                   title={hasPhotos ? `${cell.key} · ${cell.count} 张` : `${cell.key} · 无拍摄`}
-                  className={`h-10 rounded-xl flex flex-col items-center justify-center leading-none transition-all ${
+                  className={`h-10 flex flex-col items-center justify-center leading-none transition-all ${
                     isSelected
-                      ? "bg-amber-500 text-[var(--pv-accent-fg)] font-bold shadow-md shadow-amber-500/25 scale-[1.03]"
+                      ? "bg-amber-500 text-[var(--pv-accent-fg)] font-bold shadow-amber-500/25 scale-[1.03]"
                       : inSelectedPeriod
                         ? "bg-amber-500/20 text-amber-200 border border-amber-400/40 font-semibold"
                         : hasPhotos

@@ -19,7 +19,24 @@ export interface AssetFilterCriteria {
   sortMode: SortMode;
 }
 
+// Several panels need the same ordering on every navigation event. Asset updates
+// replace the array, so each immutable snapshot only needs its last filter result.
+const cache = new WeakMap<MediaAsset[], { key: string; rows: MediaAsset[] }>();
+
 export function selectFilteredAssets(state: AssetFilterCriteria): MediaAsset[] {
+  const key = JSON.stringify([
+    state.formatFilter,
+    state.flagFilter,
+    state.colorLabelFilter,
+    state.minRating,
+    state.selectedDate,
+    state.lensFilter,
+    state.editedOnly,
+    state.searchQuery,
+    state.sortMode,
+  ]);
+  const hit = cache.get(state.assets);
+  if (hit?.key === key) return hit.rows;
   const q = state.searchQuery.trim().toLowerCase();
   const list = state.assets.filter((a) => {
     if (state.selectedDate && !a.dateGroup.startsWith(state.selectedDate)) {
@@ -101,5 +118,6 @@ export function selectFilteredAssets(state: AssetFilterCriteria): MediaAsset[] {
         return a.totalSizeBytes - b.totalSizeBytes;
     }
   });
+  cache.set(state.assets, { key, rows: sorted });
   return sorted;
 }

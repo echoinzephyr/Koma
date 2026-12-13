@@ -96,13 +96,13 @@ export function DarkSelect<T extends string | number>({
           if (!open) computePos();
           setOpen((v) => !v);
         }}
-        className={`inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0b0d12] border text-[11px] text-zinc-200 transition focus:outline-none disabled:opacity-45 ${
+        className={`inline-flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--pv-input)] border text-[11px] text-zinc-200 transition focus:outline-none disabled:opacity-45 ${
           open
-            ? "border-amber-500/60 bg-[#0f121a]"
-            : "border-white/[0.1] hover:border-white/[0.2] hover:bg-[#0e1118]"
+            ? "border-amber-500/60 bg-[var(--pv-input)]"
+            : "border-white/[0.1] hover:border-white/[0.2] hover:bg-[var(--pv-input)]"
         } ${className}`}
       >
-        <span className="truncate">{selected?.label ?? ""}</span>
+        <span className="truncate">{selected?.label ??""}</span>
         <ChevronDown
           className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-150 ${
             open ? "rotate-180 text-amber-400" : ""
@@ -125,7 +125,7 @@ export function DarkSelect<T extends string | number>({
             }}
             className="z-[80]"
           >
-            <div className="pv-popover-in max-h-72 overflow-y-auto py-1.5 px-1 rounded-xl bg-[#161923]/98 border border-white/[0.12] shadow-2xl shadow-black/70 backdrop-blur-xl">
+            <div className="pv-popover-in max-h-72 overflow-y-auto py-1.5 px-1 bg-[var(--pv-panel)] border border-white/[0.12] shadow-black/70 ">
               {options.map((opt) => {
                 const active = opt.value === value;
                 return (
@@ -136,7 +136,7 @@ export function DarkSelect<T extends string | number>({
                       onChange(opt.value);
                       setOpen(false);
                     }}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-[11px] flex items-center justify-between gap-3 transition ${
+                    className={`w-full px-2.5 py-1.5 text-left text-[11px] flex items-center justify-between gap-3 transition ${
                       active
                         ? "bg-amber-500/15 text-amber-300 font-medium"
                         : "text-zinc-200 hover:bg-white/[0.07]"

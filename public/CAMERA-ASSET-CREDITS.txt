@@ -1,4 +1,5 @@
 Koma bundled camera photos / Koma 内置相机照片
+Rear body calibration revision 2
 
 Sony α6700 (sony-a6700.png)
 Original photograph: Sony Alpha 6700 (DSC 7824).jpg by Tsungam, Wikimedia Commons
@@ -6,3 +7,22 @@ Source: https://commons.wikimedia.org/wiki/File:Sony_Alpha_6700_(DSC_7824).jpg
 License for the original and the adapted PNG: CC BY-SA 4.0
 https://creativecommons.org/licenses/by-sa/4.0/
 Changes: Background removed, image cropped and resized, and visible LCD area made transparent for photo compositing.
+SHA-256: 3bca5a456cb2c45667b963d7e766d7ab0240144a35aa6926c97e490d14373125
+
+Sony α6000 black (sony-a6000.jpg)
+Original photograph: Sony Alpha ILCE-6000 APS-C-frame camera rear.jpeg
+Jürgen Matern / Wikimedia Commons
+Source: https://commons.wikimedia.org/wiki/File:Sony_Alpha_ILCE-6000_APS-C-frame_camera_rear.jpeg
+License for the original and adapted back: CC BY-SA 3.0
+https://creativecommons.org/licenses/by-sa/3.0/
+Changes: Rear face isolated, straightened and scaled with a transparent LCD opening at render time.
+SHA-256: 731ba98d34a82dbaffab6da2d1d843de9c344b9491cf68359cdaa14343260d5a
+
+Sony FX30 cinema gray (sony-fx30.jpg)
+Original photograph: The rear side of the ILME-FX30.jpg
+Macflies / Wikimedia Commons
+Source: https://commons.wikimedia.org/wiki/File:The_rear_side_of_the_ILME-FX30.jpg
+License for the original and adapted back: CC BY-SA 4.0
+https://creativecommons.org/licenses/by-sa/4.0/
+Changes: Rear face isolated, straightened and scaled with a transparent LCD opening at render time.
+SHA-256: 8f64386039fdadc56e9d6fa33f91e50c24272d4c55fbb0722c5c47ff94fd7252

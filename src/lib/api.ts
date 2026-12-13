@@ -24,6 +24,7 @@ import type {
   McpStatusInfo,
   PickFlag,
   PreparedCameraPhotoMeta,
+  ProfilesSummary,
   RenameAssetsResult,
   ScanResult,
   StartupTarget,
@@ -257,6 +258,22 @@ export async function getStorageProfiles(
 
 export async function getMcpStatus(): Promise<McpStatusInfo> {
   return invoke<McpStatusInfo>("get_mcp_status");
+}
+
+export async function getCameraProfilesSummary(): Promise<ProfilesSummary> {
+  return invoke<ProfilesSummary>("get_camera_profiles_summary");
+}
+
+export async function reloadCameraProfiles(): Promise<ProfilesSummary> {
+  return invoke<ProfilesSummary>("reload_camera_profiles");
+}
+
+export async function openProfilesDir(): Promise<string> {
+  return invoke<string>("open_profiles_dir");
+}
+
+export async function exportSampleProfile(brandId: string): Promise<string> {
+  return invoke<string>("export_sample_profile", { brandId });
 }
 
 export async function computeAssetHashes(

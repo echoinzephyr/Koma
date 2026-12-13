@@ -311,8 +311,7 @@ pub fn list_drives_unix() -> Vec<DriveInfo> {
             if name.starts_with('.') || name == "Macintosh HD" {
                 continue;
             }
-            let (is_sony_card, has_dcim, has_sony_video) =
-                crate::drives::probe_sony_card_structure(&path);
+            let probe = crate::drives::probe_camera_card_structure(&path);
             let mount_path = path.to_string_lossy().to_string();
             drives.push(DriveInfo {
                 letter: name.clone(),
@@ -322,9 +321,12 @@ pub fn list_drives_unix() -> Vec<DriveInfo> {
                 probing: false,
                 probe_timed_out: false,
                 is_removable: true,
-                is_sony_card,
-                has_dcim,
-                has_sony_video,
+                is_sony_card: probe.is_sony_card(),
+                camera_brand: probe.brand_id.clone(),
+                camera_badge: probe.brand_badge.clone(),
+                card_badge_label: probe.card_badge_label(None),
+                has_dcim: probe.has_dcim,
+                has_sony_video: probe.has_sony_video,
                 total_bytes: 0,
                 free_bytes: 0,
                 hardware_kind: None,

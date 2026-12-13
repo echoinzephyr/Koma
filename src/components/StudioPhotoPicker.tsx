@@ -32,7 +32,7 @@ export function StudioPhotoPicker({
   }, []);
 
   return (
-    <div className="absolute left-0 top-full mt-2 w-80 rounded-2xl bg-[#161923] border border-white/[0.12] shadow-2xl p-2 z-50">
+    <div className="absolute left-0 top-full mt-2 w-80 bg-[var(--pv-panel)] border border-white/[0.12] p-2 z-50">
       <div className="flex items-center gap-2 mb-2 text-xs">
         <input
           type="search"
@@ -64,7 +64,7 @@ export function StudioPhotoPicker({
         </button>
       </div>
       {!filtered.length && <p className="p-3 text-center text-xs">没有匹配的照片</p>}
-      <div key={page + ":" + query} className="grid grid-cols-4 gap-1.5 max-h-72 overflow-y-auto">
+      <div key={page +":" + query} className="grid grid-cols-4 gap-1.5 max-h-72 overflow-y-auto">
         {filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((asset) => (
           <button
             key={asset.id}
@@ -72,7 +72,7 @@ export function StudioPhotoPicker({
             title={asset.stem}
             aria-current={asset.id === activeId}
             ref={asset.id === activeId && !query ? reveal : undefined}
-            className="aspect-square rounded-lg overflow-hidden border border-white/10 hover:border-white/40 aria-[current=true]:border-amber-400"
+            className="aspect-square overflow-hidden border border-white/10 hover:border-white/40 aria-[current=true]:border-amber-400"
             onClick={() => onSelect(asset.id)}
           >
             <img

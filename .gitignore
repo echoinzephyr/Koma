@@ -35,6 +35,8 @@ src-tauri/gen/
 *.[Hh][Ee][Ii][Cc]
 *.[Jj][Pp][Gg]
 *.[Jj][Pp][Ee][Gg]
+!src/assets/camera-bodies/sony-a6000.jpg
+!src/assets/camera-bodies/sony-fx30.jpg
 *.[Mm][Pp]4
 *.[Mm][Oo][Vv]
 

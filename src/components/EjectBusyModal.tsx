@@ -66,17 +66,17 @@ export const EjectBusyModal: React.FC = () => {
   };
 
   return (
-    <div className="pv-backdrop-in fixed inset-0 z-[70] bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="pv-backdrop-in fixed inset-0 z-[70] bg-black/75 flex items-center justify-center p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="eject-busy-title"
-        className="pv-modal-in w-full max-w-lg rounded-2xl bg-[var(--pv-panel)] border border-white/[0.1] shadow-2xl overflow-hidden flex flex-col"
+        className="pv-modal-in w-full max-w-lg bg-[var(--pv-panel)] border border-white/[0.1] overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div className="px-5 py-4 bg-[var(--pv-topbar)] border-b border-white/[0.07] flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-400 shrink-0 mt-0.5">
+            <div className="w-9 h-9 bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-400 shrink-0 mt-0.5">
               <AlertTriangle className="w-4.5 h-4.5" />
             </div>
             <div className="min-w-0">
@@ -94,7 +94,7 @@ export const EjectBusyModal: React.FC = () => {
           <button
             type="button"
             onClick={() => store.dismissEjectBusy()}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition shrink-0"
+            className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition shrink-0"
             title="关闭 (Esc)"
           >
             <X className="w-4 h-4" />
@@ -104,10 +104,10 @@ export const EjectBusyModal: React.FC = () => {
         {/* Body */}
         <div className="p-5 space-y-3.5 max-h-[58vh] overflow-y-auto text-xs">
           {result.ejectedLetters.length > 1 && (
-            <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] px-3 py-2 text-[11px] text-zinc-400">
+            <div className="bg-white/[0.03] border border-white/[0.07] px-3 py-2 text-[11px] text-zinc-400">
               同一物理设备关联分区：
               <span className="text-zinc-200 font-mono ml-1">
-                {result.ejectedLetters.join(" · ")}
+                {result.ejectedLetters.join(" ·")}
               </span>
             </div>
           )}
@@ -122,12 +122,12 @@ export const EjectBusyModal: React.FC = () => {
                 return (
                   <div
                     key={`${blocker.pid}-${blocker.processName}`}
-                    className="rounded-xl bg-white/[0.025] border border-white/[0.07] p-3 space-y-2"
+                    className="bg-white/[0.025] border border-white/[0.07] p-3 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <div
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                          className={`w-7 h-7 flex items-center justify-center shrink-0 border ${
                             blocker.isExplorer
                               ? "bg-amber-500/12 border-amber-400/30 text-amber-300"
                               : "bg-sky-500/12 border-sky-400/30 text-sky-300"
@@ -162,7 +162,7 @@ export const EjectBusyModal: React.FC = () => {
                           type="button"
                           disabled={closingExplorer || isRetrying}
                           onClick={() => void handleCloseExplorerAndRetry()}
-                          className="px-2.5 py-1 rounded-lg bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/40 text-amber-200 text-[11px] font-medium flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition"
+                          className="px-2.5 py-1 bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/40 text-amber-200 text-[11px] font-medium flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition"
                         >
                           {closingExplorer ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
@@ -181,7 +181,7 @@ export const EjectBusyModal: React.FC = () => {
                               blocker.processName,
                             )
                           }
-                          className="px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 text-[11px] font-medium flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition"
+                          className="px-2.5 py-1 bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 text-[11px] font-medium flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition"
                           title="发送正常关闭请求（WM_CLOSE），保留未保存提示，不强制结束进程"
                         >
                           {isClosing && (
@@ -197,7 +197,7 @@ export const EjectBusyModal: React.FC = () => {
                     </div>
 
                     {blocker.samplePaths.length > 0 && (
-                      <div className="rounded-lg bg-black/30 border border-white/[0.05] px-2.5 py-1.5 space-y-0.5">
+                      <div className="bg-black/30 border border-white/[0.05] px-2.5 py-1.5 space-y-0.5">
                         {blocker.samplePaths.map((p) => (
                           <div
                             key={p}
@@ -214,7 +214,7 @@ export const EjectBusyModal: React.FC = () => {
               })}
             </div>
           ) : (
-            <div className="rounded-xl bg-white/[0.025] border border-white/[0.07] p-3.5 flex items-start gap-2.5">
+            <div className="bg-white/[0.025] border border-white/[0.07] p-3.5 flex items-start gap-2.5">
               <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <div className="space-y-1 text-[11.5px] text-zinc-300 leading-relaxed">
                 <div className="font-medium text-zinc-100">
@@ -233,11 +233,11 @@ export const EjectBusyModal: React.FC = () => {
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 bg-[#111319] border-t border-white/[0.07] flex items-center justify-end gap-2">
+        <div className="px-5 py-3.5 bg-[var(--pv-panel)] border-t border-white/[0.07] flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={() => store.dismissEjectBusy()}
-            className="px-3.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-xs transition"
+            className="px-3.5 py-1.5 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-xs transition"
           >
             稍后再试
           </button>
@@ -246,7 +246,7 @@ export const EjectBusyModal: React.FC = () => {
               type="button"
               disabled={closingExplorer || isRetrying}
               onClick={() => void handleCloseExplorerAndRetry()}
-              className="px-3.5 py-1.5 rounded-lg bg-white/[0.09] hover:bg-white/[0.16] text-zinc-100 text-xs font-medium flex items-center gap-1.5 disabled:opacity-50 transition"
+              className="px-3.5 py-1.5 bg-white/[0.09] hover:bg-white/[0.16] text-zinc-100 text-xs font-medium flex items-center gap-1.5 disabled:opacity-50 transition"
             >
               {closingExplorer && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               关闭文件夹窗口并重试
@@ -256,7 +256,7 @@ export const EjectBusyModal: React.FC = () => {
             type="button"
             disabled={isRetrying || closingExplorer}
             onClick={() => void store.ejectDrive(result.mountPath, true)}
-            className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-[var(--pv-accent-fg)] text-xs font-semibold flex items-center gap-1.5 shadow shadow-amber-500/20 transition"
+            className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-[var(--pv-accent-fg)] text-xs font-semibold flex items-center gap-1.5 shadow shadow-amber-500/20 transition"
           >
             {isRetrying ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />

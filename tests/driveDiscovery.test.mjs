@@ -60,3 +60,37 @@ test("portable ejectable drives rank ahead of internal fixed disks without trigg
   });
   assert.equal(discovery.takeStartupPath("autoSonyCard"), undefined);
 });
+
+test("nikon camera cards rank first and trigger autoSonyCard startup behavior", () => {
+  const discovery = new DriveDiscovery();
+  const initial = discovery.start(1, [
+    drive("C", { probing: false, canEject: false }),
+    drive("F", { probing: false, isRemovable: true, canEject: true }),
+    drive("G", {
+      probing: false,
+      isSonyCard: false,
+      cameraBrand: "nikon",
+      cameraBadge: "NIKON",
+      cardBadgeLabel: "NIKON CFx",
+      isRemovable: true,
+      hasDcim: true,
+      canEject: true,
+    }),
+  ]);
+  assert.deepEqual(
+    initial.map((d) => d.letter),
+    ["G:", "F:", "C:"],
+  );
+  discovery.probe({
+    epoch: 1,
+    drive: drive("G", {
+      probing: false,
+      isSonyCard: false,
+      cameraBrand: "nikon",
+      cameraBadge: "NIKON",
+      isRemovable: true,
+      hasDcim: true,
+    }),
+  });
+  assert.equal(discovery.takeStartupPath("autoSonyCard"), "G:/");
+});

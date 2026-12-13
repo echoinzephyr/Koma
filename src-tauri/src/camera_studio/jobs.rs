@@ -98,7 +98,7 @@ impl Job {
                 }
                 let m = identify(&item.asset, &batch.models, &io);
                 let key = if item.doc.manual_camera {
-                    format!("manual:{}", item.doc.camera_id)
+                    format!("manual:{}:{}", item.doc.camera_id, item.doc.colorway_id)
                 } else {
                     format!("{}:{}", m.confidence, m.matched.id)
                 };
@@ -287,6 +287,13 @@ mod tests {
             epoch: 0,
             models: Arc::new(built_in_camera_models()),
         };
+        // The same model may use a bundled photograph or an illustration
+        // within one frozen batch. Check the second against a single-item export.
+        for (item, finish) in batch.items.iter_mut().zip(["black", "silver-black"]) {
+            item.doc.manual_camera = true;
+            item.doc.camera_id = "sony-a6000".into();
+            item.doc.colorway_id = finish.into();
+        }
         let job = Job::new(22);
         job.cancel.store(true, Ordering::Release);
         job.run(&batch);
@@ -309,12 +316,12 @@ mod tests {
                 .output_path;
             assert_eq!(image::image_dimensions(p).unwrap(), (360, 480));
         }
-        let first = fs::read(&status.results[0].saved.as_ref().unwrap().output_path).unwrap();
-        batch.items.truncate(1);
+        let second = fs::read(&status.results[1].saved.as_ref().unwrap().output_path).unwrap();
+        batch.items = batch.items.drain(1..2).collect();
         let again = Job::new(1);
         again.run(&batch);
         assert_eq!(
-            first,
+            second,
             fs::read(
                 &again.status.lock().unwrap().results[0]
                     .saved

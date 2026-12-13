@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::drives::probe_sony_card_structure;
+use crate::drives::probe_camera_card_structure;
 use crate::models::MediaAsset;
 use crate::platform::move_file_to_trash;
 
@@ -33,12 +33,12 @@ pub fn is_on_camera_card(path: &Path) -> bool {
     let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     for ancestor in canonical.ancestors() {
         if ancestor.parent().is_none() {
-            let (is_sony, has_dcim, _) = probe_sony_card_structure(ancestor);
-            if is_sony {
+            let probe = probe_camera_card_structure(ancestor);
+            if probe.is_camera_card() {
                 return true;
             }
             // Also block destructive mutations on removable DCIM cards
-            if has_dcim {
+            if probe.has_dcim {
                 let norm = crate::io_scheduler::normalize_mount_key(&ancestor.to_string_lossy());
                 let probe = crate::storage_device::probe_detail(&norm);
                 if probe.drive_type == "removable" {

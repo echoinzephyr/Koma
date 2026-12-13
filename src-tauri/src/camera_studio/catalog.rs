@@ -56,6 +56,18 @@ const SILVER: Colorway = Colorway {
     colors: ["#292A2B", "#C4C7C9", "#1F2021", "#DFE2E4"],
 };
 
+const WHITE: Colorway = Colorway {
+    id: "white",
+    name: "白色",
+    colors: ["#E2DFDA", "#F0EEEB", "#BDB9B6", "#46474A"],
+};
+
+const SONY_SILVER: Colorway = Colorway {
+    name: "银色",
+    colors: ["#ACADB0", "#CCCED1", "#222327", "#37383B"],
+    ..SILVER
+};
+
 const LUMIX_S9_COLORS: &[Colorway] = &[
     Colorway {
         name: "Jet Black",
@@ -169,7 +181,7 @@ const BRANDS: &[Brand] = &[
                 style: EVF,
                 colorways: &[BLACK],
                 aspect_ratio: 1.37,
-                screen: lcd(0.10, 0.31, 0.64, 0.87),
+                screen: lcd(0.087, 0.367, 0.640, 0.898),
             },
             Camera {
                 id: "sony-a7rm5",
@@ -180,7 +192,7 @@ const BRANDS: &[Brand] = &[
                 style: EVF,
                 colorways: &[BLACK],
                 aspect_ratio: 1.37,
-                screen: lcd(0.09, 0.30, 0.66, 0.88),
+                screen: lcd(0.074, 0.326, 0.650, 0.902),
             },
             Camera {
                 id: "sony-a7c2",
@@ -191,7 +203,7 @@ const BRANDS: &[Brand] = &[
                 style: RANGEFINDER,
                 colorways: &[BLACK, SILVER],
                 aspect_ratio: 1.75,
-                screen: lcd(0.09, 0.25, 0.65, 0.88),
+                screen: lcd(0.094, 0.293, 0.632, 0.918),
             },
             Camera {
                 id: "sony-a7cr",
@@ -202,7 +214,7 @@ const BRANDS: &[Brand] = &[
                 style: RANGEFINDER,
                 colorways: &[BLACK, SILVER],
                 aspect_ratio: 1.75,
-                screen: lcd(0.09, 0.25, 0.65, 0.88),
+                screen: lcd(0.094, 0.293, 0.632, 0.918),
             },
             Camera {
                 id: "sony-a1",
@@ -213,7 +225,7 @@ const BRANDS: &[Brand] = &[
                 style: EVF,
                 colorways: &[BLACK],
                 aspect_ratio: 1.34,
-                screen: lcd(0.10, 0.33, 0.64, 0.89),
+                screen: lcd(0.074, 0.361, 0.643, 0.902),
             },
             Camera {
                 id: "sony-a9m3",
@@ -224,7 +236,7 @@ const BRANDS: &[Brand] = &[
                 style: EVF,
                 colorways: &[BLACK],
                 aspect_ratio: 1.40,
-                screen: lcd(0.08, 0.31, 0.65, 0.88),
+                screen: lcd(0.092, 0.343, 0.637, 0.910),
             },
             Camera {
                 id: "sony-a6700",
@@ -244,9 +256,9 @@ const BRANDS: &[Brand] = &[
                 aliases: &["ZV-E1", "ZVE1"],
                 accent: "ZV",
                 style: COMPACT,
-                colorways: &[BLACK, SILVER],
+                colorways: &[BLACK, WHITE, SILVER],
                 aspect_ratio: 1.72,
-                screen: lcd(0.09, 0.23, 0.67, 0.89),
+                screen: lcd(0.102, 0.253, 0.667, 0.902),
             },
             Camera {
                 id: "sony-fx3",
@@ -257,7 +269,7 @@ const BRANDS: &[Brand] = &[
                 style: "cinema",
                 colorways: &[CINEMA_GRAY],
                 aspect_ratio: 1.63,
-                screen: lcd(0.09, 0.23, 0.64, 0.83),
+                screen: lcd(0.120, 0.287, 0.613, 0.918),
             },
             Camera {
                 id: "sony-a7m3",
@@ -268,7 +280,117 @@ const BRANDS: &[Brand] = &[
                 style: EVF,
                 colorways: &[BLACK],
                 aspect_ratio: 1.32,
-                screen: lcd(0.09, 0.33, 0.64, 0.89),
+                screen: lcd(0.069, 0.358, 0.641, 0.890),
+            },
+            Camera {
+                id: "sony-a7m5",
+                label: "α7 V",
+                series: "Alpha 7",
+                aliases: &["ILCE-7M5", "A7M5", "A7 V", "ALPHA 7 V"],
+                accent: "α",
+                style: EVF,
+                colorways: &[BLACK],
+                aspect_ratio: 1.37,
+                screen: lcd(0.080, 0.329, 0.645, 0.903),
+            },
+            Camera {
+                id: "sony-a7c",
+                label: "α7C",
+                series: "Alpha 7C",
+                aliases: &["ILCE-7C", "A7C", "ALPHA 7C"],
+                accent: "α",
+                style: RANGEFINDER,
+                colorways: &[BLACK, SILVER],
+                aspect_ratio: 1.75,
+                screen: lcd(0.098, 0.296, 0.628, 0.914),
+            },
+            Camera {
+                id: "sony-a7sm3",
+                label: "α7S III",
+                series: "Alpha 7S",
+                aliases: &["ILCE-7SM3", "A7SM3", "A7S III", "ALPHA 7S III"],
+                accent: "α",
+                style: EVF,
+                colorways: &[BLACK],
+                aspect_ratio: 1.34,
+                screen: lcd(0.087, 0.362, 0.644, 0.900),
+            },
+            Camera {
+                id: "sony-a6000",
+                label: "α6000",
+                series: "Alpha 6000",
+                aliases: &["ILCE-6000", "A6000", "ALPHA 6000"],
+                accent: "α",
+                style: RANGEFINDER,
+                colorways: &[BLACK, SONY_SILVER, WHITE],
+                aspect_ratio: 1.79,
+                screen: lcd(0.064, 0.369, 0.622, 0.93),
+            },
+            Camera {
+                id: "sony-a6100",
+                label: "α6100",
+                series: "Alpha 6000",
+                aliases: &["ILCE-6100", "A6100", "ALPHA 6100"],
+                accent: "α",
+                style: RANGEFINDER,
+                colorways: &[BLACK, SONY_SILVER, WHITE],
+                aspect_ratio: 1.8,
+                screen: lcd(0.062, 0.347, 0.631, 0.925),
+            },
+            Camera {
+                id: "sony-a6400",
+                label: "α6400",
+                series: "Alpha 6000",
+                aliases: &["ILCE-6400", "A6400", "ALPHA 6400"],
+                accent: "α",
+                style: RANGEFINDER,
+                colorways: &[BLACK, SONY_SILVER],
+                aspect_ratio: 1.78,
+                screen: lcd(0.065, 0.353, 0.626, 0.922),
+            },
+            Camera {
+                id: "sony-a6600",
+                label: "α6600",
+                series: "Alpha 6000",
+                aliases: &["ILCE-6600", "A6600", "ALPHA 6600"],
+                accent: "α",
+                style: RANGEFINDER,
+                colorways: &[BLACK],
+                aspect_ratio: 1.74,
+                screen: lcd(0.069, 0.361, 0.634, 0.916),
+            },
+            Camera {
+                id: "sony-zv-e10",
+                label: "ZV-E10",
+                series: "ZV",
+                aliases: &["ZV-E10", "ZVE10"],
+                accent: "ZV",
+                style: COMPACT,
+                colorways: &[BLACK, WHITE],
+                aspect_ratio: 1.8,
+                screen: lcd(0.116, 0.268, 0.692, 0.898),
+            },
+            Camera {
+                id: "sony-zv-e10m2",
+                label: "ZV-E10 II",
+                series: "ZV",
+                aliases: &["ZV-E10M2", "ZVE10II", "ZV-E10 II", "ZV-E10 Mark II"],
+                accent: "ZV",
+                style: COMPACT,
+                colorways: &[BLACK, WHITE],
+                aspect_ratio: 1.72,
+                screen: lcd(0.104, 0.255, 0.688, 0.911),
+            },
+            Camera {
+                id: "sony-fx30",
+                label: "FX30",
+                series: "Cinema Line",
+                aliases: &["ILME-FX30", "FX30"],
+                accent: "FX",
+                style: "cinema",
+                colorways: &[CINEMA_GRAY],
+                aspect_ratio: 1.66,
+                screen: lcd(0.124, 0.292, 0.612, 0.918),
             },
         ],
     },
@@ -637,7 +759,7 @@ const BRANDS: &[Brand] = &[
 ];
 
 pub(super) fn models() -> Vec<CameraModelSpec> {
-    BRANDS
+    let mut specs: Vec<CameraModelSpec> = BRANDS
         .iter()
         .flat_map(|brand| {
             brand.cameras.iter().map(|camera| CameraModelSpec {
@@ -660,7 +782,18 @@ pub(super) fn models() -> Vec<CameraModelSpec> {
                 is_custom: false,
             })
         })
-        .collect()
+        .collect();
+
+    // Merge built-in & external TOML camera profiles (same id overrides, new id appends)
+    for prof_cam in crate::profiles::camera_specs_from_profiles() {
+        if let Some(slot) = specs.iter_mut().find(|c| c.id == prof_cam.id) {
+            *slot = prof_cam;
+        } else {
+            specs.push(prof_cam);
+        }
+    }
+
+    specs
 }
 
 pub(super) fn custom_colorway() -> CameraColorway {

@@ -203,7 +203,7 @@ export const FilterStrip: React.FC = () => {
   }[] = [
     { id: "all", label: "全部" },
     ...(pairedCount > 0
-      ? [{ id: "paired" as const, label: "ARW+JPG", count: pairedCount }]
+      ? [{ id: "paired" as const, label: "RAW+JPG", count: pairedCount }]
       : []),
     { id: "raw", label: "RAW" },
     { id: "jpg", label: "JPG" },
@@ -262,15 +262,15 @@ export const FilterStrip: React.FC = () => {
   };
 
   return (
-    <div className="min-h-10 shrink-0 px-3.5 py-1.5 bg-[var(--pv-bg)] flex items-center justify-between gap-2 border-b border-white/[0.06]">
-      {/* Left: Modern pill chips with hidden scrollbar and fixed unclipped popovers */}
+    <div className="oa-filters min-h-10 shrink-0 px-3.5 py-1.5 bg-[var(--pv-bg)] flex items-center justify-between gap-2 border-b border-white/[0.06]">
+      {/* Left: Scrollable filters and fixed popovers */}
       <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-full shrink-0">
+        <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 shrink-0">
           {formatChips.map((c) => (
             <button
               key={c.id}
               onClick={() => store.setFormatFilter(c.id)}
-              className={`px-2 py-0.5 rounded-full text-[11px] transition flex items-center gap-1 whitespace-nowrap ${
+              className={`px-2 py-0.5 text-[11px] transition flex items-center gap-1 whitespace-nowrap ${
                 store.formatFilter === c.id
                   ? c.accent
                     ? "bg-amber-500/20 text-amber-300 border border-amber-400/40 font-semibold"
@@ -292,12 +292,12 @@ export const FilterStrip: React.FC = () => {
 
         <div className="h-3.5 w-px bg-white/[0.07] shrink-0" />
 
-        <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-full shrink-0">
+        <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 shrink-0">
           {flagChips.map((c) => (
             <button
               key={c.id}
               onClick={() => store.setFlagFilter(c.id)}
-              className={`px-2 py-0.5 rounded-full text-[11px] transition flex items-center gap-1 whitespace-nowrap ${
+              className={`px-2 py-0.5 text-[11px] transition flex items-center gap-1 whitespace-nowrap ${
                 store.flagFilter === c.id
                   ? "bg-white/[0.12] text-zinc-100 font-medium"
                   : "text-zinc-400 hover:text-zinc-200"
@@ -316,7 +316,7 @@ export const FilterStrip: React.FC = () => {
           ))}
         </div>
 
-        <div className="hidden md:flex items-center gap-0.5 bg-white/[0.03] px-2 py-1 rounded-full shrink-0">
+        <div className="hidden md:flex items-center gap-0.5 bg-white/[0.03] px-2 py-1 shrink-0">
           {[1, 2, 3, 4, 5].map((star) => (
             <button
               key={star}
@@ -341,7 +341,7 @@ export const FilterStrip: React.FC = () => {
           <button
             ref={dateBtnRef}
             onClick={toggleDateMenu}
-            className={`px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1.5 transition whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1 text-[11px] flex items-center gap-1.5 transition whitespace-nowrap shrink-0 ${
               store.selectedDate
                 ? "bg-amber-500/18 text-amber-300 font-medium"
                 : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
@@ -365,7 +365,7 @@ export const FilterStrip: React.FC = () => {
             onChange={(val) =>
               store.setLensFilter(val === "__all__" ? null : val)
             }
-            className={`!py-1 !rounded-full !border-transparent max-w-[160px] shrink-0 ${
+            className={`!py-1 !!border-transparent max-w-[160px] shrink-0 ${
               store.lensFilter
                 ? "!bg-amber-500/18 !text-amber-300 font-medium"
                 : "!bg-white/[0.03] !text-zinc-400 hover:!text-zinc-200"
@@ -384,7 +384,7 @@ export const FilterStrip: React.FC = () => {
           <button
             onClick={() => store.setEditedOnly(!store.editedOnly)}
             title="只看已做过调色或裁剪的照片"
-            className={`px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1 text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
               store.editedOnly
                 ? "bg-sky-500/20 text-sky-300 font-medium"
                 : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
@@ -408,7 +408,7 @@ export const FilterStrip: React.FC = () => {
               );
             }}
             title="把 1.5 秒内的连续快门折叠为一叠，只折叠不删除，点叠角标可展开或直接对比"
-            className={`px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1 text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
               store.burstStacking
                 ? "bg-amber-500/20 text-amber-300 font-medium border border-amber-500/35"
                 : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
@@ -431,20 +431,20 @@ export const FilterStrip: React.FC = () => {
             );
           }}
           title="开启后直接点击整张照片卡片即可累加/取消多选，无需瞄准复选框，也不怕误点清空"
-          className={`px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
+          className={`px-2.5 py-1 text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
             store.multiSelectMode
-              ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold shadow-sm"
+              ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold "
               : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
           }`}
         >
           <CheckSquare className="w-3 h-3" />
-          {store.multiSelectMode ? "多选中" : "多选"}
+          {store.multiSelectMode ?"多选中" :"多选"}
         </button>
 
         {hasFilter && (
           <button
             onClick={() => store.resetFilters()}
-            className="px-2 py-1 rounded-full text-[11px] text-amber-400 hover:bg-amber-500/10 flex items-center gap-1 transition whitespace-nowrap shrink-0"
+            className="px-2 py-1 text-[11px] text-amber-400 hover:bg-amber-500/10 flex items-center gap-1 transition whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3 h-3" />
             重置
@@ -455,7 +455,7 @@ export const FilterStrip: React.FC = () => {
       {/* Right: Transfer format + Sort Popover & 1-click Asc/Desc flip + Grid density */}
       <div className="flex items-center gap-1.5 shrink-0 text-[11px]">
         <div
-          className="hidden xl:flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-full border border-white/[0.05]"
+          className="hidden xl:flex items-center gap-0.5 bg-white/[0.03] p-0.5 border border-white/[0.05]"
           title="设置 Ctrl+C 复制与拖出到微信/文件夹时附带的文件格式"
         >
           <span className="text-[10px] text-zinc-500 pl-2 pr-1 whitespace-nowrap">
@@ -464,14 +464,14 @@ export const FilterStrip: React.FC = () => {
           {(
             [
               { id: "jpgPreferred", label: "JPG" },
-              { id: "rawAndJpg", label: "ARW+JPG" },
-              { id: "rawOnly", label: "仅ARW" },
+              { id: "rawAndJpg", label: "RAW+JPG" },
+              { id: "rawOnly", label: "仅RAW" },
             ] as const
           ).map((opt) => (
             <button
               key={opt.id}
               onClick={() => store.setTransferFormat(opt.id)}
-              className={`px-2 py-0.5 rounded-full text-[10px] transition whitespace-nowrap ${
+              className={`px-2 py-0.5 text-[10px] transition whitespace-nowrap ${
                 store.transferFormat === opt.id
                   ? "bg-amber-500/20 text-amber-300 font-medium"
                   : "text-zinc-400 hover:text-zinc-200"
@@ -489,7 +489,7 @@ export const FilterStrip: React.FC = () => {
             })
           }
           title="按 P/X 标记后自动跳到下一张"
-          className={`hidden 2xl:flex items-center gap-1 px-2.5 py-1 rounded-full transition whitespace-nowrap ${
+          className={`hidden 2xl:flex items-center gap-1 px-2.5 py-1 transition whitespace-nowrap ${
             store.settings.autoAdvanceOnFlag
               ? "bg-amber-500/12 text-amber-300"
               : "text-zinc-500 hover:text-zinc-300"
@@ -500,7 +500,7 @@ export const FilterStrip: React.FC = () => {
         </button>
 
         {/* Explicit Sort Popover + 1-click Asc/Desc Reverse Button */}
-        <div className="flex items-center bg-white/[0.03] rounded-full border border-white/[0.05] overflow-hidden">
+        <div className="flex items-center bg-white/[0.03] border border-white/[0.05] overflow-hidden">
           <button
             ref={sortBtnRef}
             onClick={toggleSortMenu}
@@ -539,7 +539,7 @@ export const FilterStrip: React.FC = () => {
               ? "当前：完整比例（不裁切竖图），点击切换为 3:2 铺满"
               : "当前：3:2 裁切铺满，点击切换为完整比例（竖图显示完整）"
           }
-          className={`px-2 py-1 rounded-full text-[11px] flex items-center gap-1 transition whitespace-nowrap ${
+          className={`px-2 py-1 text-[11px] flex items-center gap-1 transition whitespace-nowrap ${
             store.settings.thumbFit === "contain"
               ? "bg-amber-500/15 text-amber-300 font-medium"
               : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
@@ -559,13 +559,13 @@ export const FilterStrip: React.FC = () => {
         </button>
 
         <div
-          className="flex items-center gap-0.5 bg-white/[0.03] rounded-full px-1 py-0.5"
+          className="flex items-center gap-0.5 bg-white/[0.03] px-1 py-0.5"
           title="调整每行显示列数"
         >
           <button
             onClick={() => store.setGridCols(store.gridCols - 1)}
             disabled={store.gridCols <= 3}
-            className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+            className="p-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
           >
             <Minus className="w-3 h-3" />
           </button>
@@ -575,7 +575,7 @@ export const FilterStrip: React.FC = () => {
           <button
             onClick={() => store.setGridCols(store.gridCols + 1)}
             disabled={store.gridCols >= 9}
-            className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+            className="p-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
           >
             <Plus className="w-3 h-3" />
           </button>
@@ -607,7 +607,7 @@ export const FilterStrip: React.FC = () => {
         <div
           ref={sortPopRef}
           style={{ left: sortPos.left, top: sortPos.top }}
-          className="pv-popover-in fixed w-52 rounded-xl bg-[#161822]/98 border border-white/[0.11] shadow-2xl backdrop-blur-xl p-1.5 z-50"
+          className="pv-popover-in fixed w-52 bg-[var(--pv-panel)] border border-white/[0.11] p-1.5 z-50"
         >
           {SORT_OPTIONS.map((opt) => {
             const active = store.sortMode === opt.id;
@@ -618,7 +618,7 @@ export const FilterStrip: React.FC = () => {
                   store.setSortMode(opt.id);
                   setSortOpen(false);
                 }}
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition ${
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs transition ${
                   active
                     ? "bg-amber-500/18 text-amber-200 font-medium"
                     : "text-zinc-300 hover:bg-white/[0.06]"

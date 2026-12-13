@@ -28,4 +28,4 @@
 1. 每期执行前端类型检查、Node 测试、生产构建和相关 Rust 测试。覆盖匹配、草稿、缺失 EXIF、裁切边界、导出读回与相机卡保护。
 2. 使用模拟接口验证快速换图、失败重试、草稿、模板渲染。分别在 1200px 预览和 3200/4096px 输出验证样式、文字与裁切。
 3. Windows 实机验收使用临时输出目录及自有样片，分别检查 ARW、JPG、配对文件、HIF、无 EXIF、GPS、旋转和损坏图片。记录 WebView2、剪贴板、机械盘与高分屏结果。未实测项目单独列明。
-4. 对照 [PixFrame](https://apps.apple.com/cn/app/id6748721755) 的同框与拼贴、[映框](https://github.com/yuwenhan07/frame-studio) 的逐图参数、[Boarder Lab](https://github.com/tingzhouhuige/boarder-lab) 的直接编辑及 [FrameXT](https://framext.com/) 的模板分享，使用本项目自己的实现与授权素材。
+4. 对照 [PixFrame](https://apps.apple.com/cn/app/id6748721755) 的同框与拼贴、[映框](https://github.com/yuwenhan07/frame-studio) 的逐图参数、[Boarder Lab](https://github.com/tingzhouhuige/boarder-lab) 的直接编辑及 [Fra meXT](https://framext.com/) 的模板分享，使用本项目自己的实现与授权素材。

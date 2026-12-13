@@ -1,4 +1,5 @@
 //! Vector camera backs. All body details are rendered in camera-local coordinates.
+mod sony;
 use super::{
     document::Rect,
     layout::Align,
@@ -102,6 +103,9 @@ pub fn paint(out: &mut RgbImage, r: Rect, c: &CameraModelSpec, finish: &str) -> 
     let body = hex(&color.body_hex);
     let plate = hex(&color.top_plate_hex);
     let grip = hex(&color.grip_hex);
+    if c.brand == "SONY" && !c.is_custom && c.id != "sony-a6700" {
+        return sony::paint(out, r, c, body, plate, grip);
+    }
     let (w, h) = (r.w, r.h);
     let mut g = Chassis(Pixmap::new(w.ceil() as u32, h.ceil() as u32).ok_or("机身尺寸无效")?);
     let q = c.screen_quad;

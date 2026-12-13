@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use walkdir::WalkDir;
 
 use crate::db::Database;
-use crate::drives::probe_sony_card_structure;
+use crate::drives::probe_camera_card_structure;
 use crate::hif_video::ffmpeg_available;
 use crate::io_scheduler::{is_constrained, is_mechanical, scheduler, Priority, Request};
 use crate::models::{
@@ -49,32 +49,42 @@ pub fn scan_progressively(
     let foreground = Request::new(Priority::Visible, cancelled);
     let background = Request::new(Priority::Background, cancelled);
     let check = || foreground.check().map_err(|_| "已切换目录".to_string());
-    let (is_sony_card, has_dcim, has_sony_video) = {
+    let card_probe = {
         let _permit = foreground.acquire(&root).map_err(|_| "已切换目录")?;
         if !root.is_dir() {
             return Err(format!("目录不存在或无法访问: {root_str}"));
         }
-        probe_sony_card_structure(&root)
+        probe_camera_card_structure(&root)
     };
+    let is_camera_card = card_probe.is_camera_card();
+    let is_sony_card = card_probe.is_sony_card();
+    let has_dcim = card_probe.has_dcim;
     check()?;
-    if is_sony_card {
+    if is_camera_card {
         scheduler().mark_sony(&root);
     }
 
-    // If user selected a Sony SD card root, scan only DCIM and PRIVATE/M4ROOT/CLIP
-    // to skip System Volume Information and unrelated camera DB files.
+    // If user selected a camera card root (Sony, Nikon, or custom profile), scan only DCIM
+    // and profile-declared extra clip folders to skip System Volume Information and unrelated DB files.
     let mut scan_roots: Vec<PathBuf> = Vec::new();
-    if is_sony_card || (has_dcim && root.parent().is_none()) {
+    if is_camera_card || (has_dcim && root.parent().is_none()) {
         if has_dcim {
             scan_roots.push(root.join("DCIM"));
         }
-        if has_sony_video {
-            scan_roots.push(root.join("PRIVATE").join("M4ROOT").join("CLIP"));
+        for rel in &card_probe.extra_scan_dirs {
+            let dir = root.join(rel);
+            if dir.is_dir() {
+                scan_roots.push(dir);
+            }
         }
     }
     if scan_roots.is_empty() {
         scan_roots.push(root.clone());
     }
+
+    let profile_raw_exts = crate::profiles::extra_raw_exts();
+    let profile_video_exts = crate::profiles::extra_video_exts();
+    let xml_suffixes = crate::profiles::xml_sidecar_suffixes();
 
     let mut groups: HashMap<(String, String), RawGroupEntry> = HashMap::new();
     let mut xml_sidecars: HashMap<(String, String), PathBuf> = HashMap::new();
@@ -121,9 +131,10 @@ pub fn scan_progressively(
             let key_stem = stem.to_ascii_lowercase();
 
             if ext == "xml" {
-                // Sony XAVC sidecar: C0001M01.XML pairs with C0001.MP4
-                let normalized_stem = key_stem
-                    .strip_suffix("m01")
+                // Camera video XML sidecar (e.g. Sony XAVC C0001M01.XML -> C0001.MP4)
+                let normalized_stem = xml_suffixes
+                    .iter()
+                    .find_map(|sfx| key_stem.strip_suffix(sfx.as_str()))
                     .unwrap_or(&key_stem)
                     .to_string();
                 xml_sidecars.insert((key_folder, normalized_stem), path.to_path_buf());
@@ -144,7 +155,7 @@ pub fn scan_progressively(
                 continue;
             }
 
-            if !matches!(
+            let is_known_raw = matches!(
                 ext.as_str(),
                 "arw"
                     | "cr2"
@@ -158,24 +169,16 @@ pub fn scan_progressively(
                     | "pef"
                     | "srw"
                     | "3fr"
-                    | "jpg"
-                    | "jpeg"
-                    | "png"
-                    | "gif"
-                    | "avif"
-                    | "tif"
-                    | "tiff"
-                    | "webp"
-                    | "hif"
-                    | "heif"
-                    | "heic"
-                    | "mp4"
-                    | "mov"
-                    | "mkv"
-                    | "webm"
-                    | "mts"
-                    | "m2ts"
-            ) {
+            ) || profile_raw_exts.contains(&ext);
+            let is_known_video = matches!(
+                ext.as_str(),
+                "mp4" | "mov" | "mkv" | "webm" | "mts" | "m2ts" | "nev"
+            ) || profile_video_exts.contains(&ext);
+            let is_known_still = matches!(
+                ext.as_str(),
+                "jpg" | "jpeg" | "png" | "gif" | "avif" | "tif" | "tiff" | "webp" | "hif" | "heif" | "heic"
+            );
+            if !is_known_raw && !is_known_video && !is_known_still {
                 continue;
             }
 
@@ -212,33 +215,32 @@ pub fn scan_progressively(
                 group.mtime_secs = mtime_secs;
             }
 
-            match ext.as_str() {
-                "arw" | "cr2" | "cr3" | "nef" | "nrw" | "raf" | "orf" | "rw2" | "dng" | "pef"
-                | "srw" | "3fr" => {
-                    group.raw_path = Some(path.to_path_buf());
-                    group.raw_size = size;
-                }
-                "jpg" | "jpeg" => {
-                    group.jpg_path = Some(path.to_path_buf());
-                    group.jpg_size = size;
-                }
-                "png" | "gif" | "avif" | "tif" | "tiff" | "webp" => {
-                    if group.jpg_path.is_none() {
+            if is_known_raw {
+                group.raw_path = Some(path.to_path_buf());
+                group.raw_size = size;
+            } else if is_known_video {
+                group.video_path = Some(path.to_path_buf());
+                group.other_size += size;
+            } else {
+                match ext.as_str() {
+                    "jpg" | "jpeg" => {
                         group.jpg_path = Some(path.to_path_buf());
                         group.jpg_size = size;
-                    } else {
+                    }
+                    "png" | "gif" | "avif" | "tif" | "tiff" | "webp" => {
+                        if group.jpg_path.is_none() {
+                            group.jpg_path = Some(path.to_path_buf());
+                            group.jpg_size = size;
+                        } else {
+                            group.other_size += size;
+                        }
+                    }
+                    "hif" | "heif" | "heic" => {
+                        group.hif_path = Some(path.to_path_buf());
                         group.other_size += size;
                     }
+                    _ => {}
                 }
-                "hif" | "heif" | "heic" => {
-                    group.hif_path = Some(path.to_path_buf());
-                    group.other_size += size;
-                }
-                "mp4" | "mov" | "mkv" | "webm" | "mts" | "m2ts" => {
-                    group.video_path = Some(path.to_path_buf());
-                    group.other_size += size;
-                }
-                _ => {}
             }
         }
     }
@@ -343,6 +345,8 @@ pub fn scan_progressively(
     Ok(ScanResult {
         root_path: root.to_string_lossy().to_string(),
         is_sony_card,
+        camera_brand: card_probe.brand_id,
+        camera_badge: card_probe.brand_badge,
         assets,
         date_buckets,
         stats,
@@ -706,14 +710,27 @@ fn read_exif_fast(path: &Path, io: &Request<'_>) -> (ExifSummary, Option<NaiveDa
         }
     }
 
-    summary.width = exif
+    let is_raw_ext = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "arw" | "cr2" | "cr3" | "nef" | "nrw" | "raf" | "orf" | "rw2" | "dng" | "pef" | "srw" | "3fr"
+        )
+    });
+    let pixel_w = exif
         .get_field(Tag::PixelXDimension, In::PRIMARY)
-        .or_else(|| exif.get_field(Tag::ImageWidth, In::PRIMARY))
         .and_then(|f| f.value.get_uint(0));
-    summary.height = exif
+    let pixel_h = exif
         .get_field(Tag::PixelYDimension, In::PRIMARY)
-        .or_else(|| exif.get_field(Tag::ImageLength, In::PRIMARY))
         .and_then(|f| f.value.get_uint(0));
+    let ifd_w = exif
+        .get_field(Tag::ImageWidth, In::PRIMARY)
+        .and_then(|f| f.value.get_uint(0));
+    let ifd_h = exif
+        .get_field(Tag::ImageLength, In::PRIMARY)
+        .and_then(|f| f.value.get_uint(0));
+    // Nikon NEF IFD0 ImageWidth/Length often stores 160x120 thumbnail dimensions; skip tiny IFD0 dims on RAWs.
+    summary.width = pixel_w.or_else(|| ifd_w.filter(|&w| !is_raw_ext || w > 320));
+    summary.height = pixel_h.or_else(|| ifd_h.filter(|&h| !is_raw_ext || h > 320));
 
     let original = get_str(Tag::DateTimeOriginal);
     let has_original = original.is_some();
@@ -851,5 +868,33 @@ mod tests {
         .unwrap();
         let res2 = scan_directory(photos.to_str().unwrap(), &db).unwrap();
         assert_eq!(res2.assets[0].rating, 2);
+    }
+
+    #[test]
+    fn groups_nikon_nef_jpg_and_detects_nikon_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let dcim = dir.path().join("DCIM").join("100NCZ_8");
+        fs::create_dir_all(&dcim).unwrap();
+        fs::write(dir.path().join("NIKON001.DSC"), b"").unwrap();
+        fs::write(dcim.join("DSC_0001.NEF"), vec![0u8; 2048]).unwrap();
+        fs::write(dcim.join("DSC_0001.JPG"), vec![0u8; 512]).unwrap();
+        fs::write(dcim.join("DSC_0002.NEF"), vec![0u8; 4096]).unwrap();
+        fs::write(dcim.join("DSC_0003.NEV"), vec![0u8; 8192]).unwrap();
+
+        let db = Database::open(&dir.path().join("nikon.sqlite")).unwrap();
+        let res = scan_directory(dir.path().to_str().unwrap(), &db).unwrap();
+
+        assert!(!res.is_sony_card);
+        assert_eq!(res.camera_brand.as_deref(), Some("nikon"));
+        assert_eq!(res.camera_badge.as_deref(), Some("NIKON"));
+        assert_eq!(res.assets.len(), 3);
+        assert_eq!(res.stats.paired_count, 1);
+        assert_eq!(res.stats.raw_only_count, 1);
+        assert_eq!(res.stats.video_count, 1);
+
+        let paired = res.assets.iter().find(|a| a.stem == "DSC_0001").unwrap();
+        assert_eq!(paired.kind, AssetKind::PairedRawJpg);
+        assert!(paired.raw_path.as_deref().unwrap().ends_with("DSC_0001.NEF"));
+        assert!(paired.jpg_path.as_deref().unwrap().ends_with("DSC_0001.JPG"));
     }
 }

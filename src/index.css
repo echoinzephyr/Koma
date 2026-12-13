@@ -164,10 +164,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Slim darkroom scrollbars */
+/* Slim theme-aware scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -175,12 +175,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 9999px;
+  background: color-mix(in srgb, var(--pv-text) 20%, transparent);
+  border-radius: 0;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: color-mix(in srgb, var(--pv-text) 38%, transparent);
 }
 
 .no-scrollbar {
@@ -281,18 +281,18 @@ input[type="range"].pro-slider.tint-gradient {
 .pv-timeline-wrap:hover .pv-timeline-rail,
 .pv-timeline-wrap:focus-within .pv-timeline-rail,
 .pv-timeline-wrap[data-expanded="true"] .pv-timeline-rail {
-  background-color: rgba(20, 23, 33, 0.92);
-  border-color: rgba(255, 255, 255, 0.13);
+  background-color: color-mix(in srgb, var(--pv-panel) 95%, transparent);
+  border-color: var(--oa-rule, rgba(255, 255, 255, 0.13));
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   padding: 6px 5px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
 }
 
 .pv-timeline-wrap:hover .pv-timeline-active,
 .pv-timeline-wrap:focus-within .pv-timeline-active,
 .pv-timeline-wrap[data-expanded="true"] .pv-timeline-active {
-  background-color: color-mix(in srgb, var(--color-amber-500, #f59e0b) 18%, transparent);
+  background-color: color-mix(in srgb, var(--pv-accent, var(--color-amber-500, #f59e0b)) 26%, transparent);
 }
 
 /* ============================================================

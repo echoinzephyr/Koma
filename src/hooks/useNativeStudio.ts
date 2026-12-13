@@ -33,6 +33,7 @@ interface Frame {
   url: string;
   camera: CameraModelSpec | null;
   matchResult: CameraMatchResult;
+  credit: import("../lib/studioCameraBody").PhotoCredit | null;
   photographic: boolean;
   bundled: boolean;
   layout: { width: number; height: number; photo: { x: number; y: number; w: number; h: number } };

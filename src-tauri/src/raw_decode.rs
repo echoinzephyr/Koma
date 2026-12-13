@@ -3,13 +3,14 @@ use std::path::Path;
 use image::DynamicImage;
 use rawler::imgop::develop::RawDevelop;
 
-use crate::arw_fast::extract_arw_with_io;
+use crate::arw_fast::extract_raw_largest_preview_with_io;
 use crate::io_scheduler::{ExternalRead, Request};
 
-/// On-demand full-resolution Sony ARW decoder powered by pure-Rust `rawler`.
+/// On-demand full-resolution RAW decoder (Sony ARW, Nikon NEF/NRW, etc.) powered by pure-Rust `rawler`.
 /// Used when the user requests 100% focus inspection or full-res Adjusted JPG export
-/// for RAW-only ARW files. Automatically falls back to the embedded preview if an
-/// exotic/brand-new Sony compression mode is not yet supported by `rawler`.
+/// for RAW-only files. Automatically falls back to the largest embedded preview JPEG
+/// (e.g. 45MP/24MP embedded preview in Nikon Z8/Z9/Z6III/Zf HE/HE* NEF) if an exotic
+/// compression mode is not yet supported by `rawler`.
 pub fn decode_arw_full_resolution(
     path: &Path,
     exif_orientation: u16,
@@ -23,8 +24,8 @@ pub fn decode_arw_full_resolution(
     {
         Ok(img) => Ok((apply_orientation(img, exif_orientation), true)),
         Err(raw_err) => {
-            // Graceful fallback to embedded preview so the user never sees a broken image
-            let preview = extract_arw_with_io(path, io).map_err(|pe| {
+            // Graceful fallback to largest embedded preview so Nikon HE/HE* and exotic RAWs stay crisp
+            let preview = extract_raw_largest_preview_with_io(path, io).map_err(|pe| {
                 format!("RAW decode failed ({raw_err}); preview fallback failed ({pe})")
             })?;
             let img = image::load_from_memory(&preview.jpeg_bytes)

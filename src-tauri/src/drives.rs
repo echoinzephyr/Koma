@@ -125,30 +125,13 @@ fn emit_probe_results(
     }
 }
 
+pub fn probe_camera_card_structure(root: &Path) -> crate::profiles::CameraCardProbe {
+    crate::profiles::probe_camera_card(root)
+}
+
 pub fn probe_sony_card_structure(root: &Path) -> (bool, bool, bool) {
-    let dcim = root.join("DCIM");
-    let has_dcim = dcim.is_dir();
-    let has_sony_video = root.join("PRIVATE").join("M4ROOT").join("CLIP").is_dir();
-
-    let mut has_msdcf = false;
-    if has_dcim {
-        if let Ok(entries) = std::fs::read_dir(&dcim) {
-            for entry in entries.flatten() {
-                if let Some(name) = entry.file_name().to_str() {
-                    let upper = name.to_ascii_uppercase();
-                    if upper.ends_with("MSDCF") || upper.ends_with("SONY") {
-                        has_msdcf = true;
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    let has_sony_meta =
-        root.join("AVF_INFO").is_dir() || root.join("PRIVATE").join("SONY").is_dir();
-    let is_sony_card = has_msdcf || has_sony_video || has_sony_meta;
-    (is_sony_card, has_dcim, has_sony_video)
+    let probe = probe_camera_card_structure(root);
+    (probe.is_camera_card(), probe.has_dcim, probe.has_sony_video)
 }
 
 #[cfg(not(windows))]
@@ -183,6 +166,9 @@ fn list_drives_fast() -> Vec<DriveInfo> {
                 probe_timed_out: false,
                 is_removable: drive_type == "removable",
                 is_sony_card: false,
+                camera_brand: None,
+                camera_badge: None,
+                card_badge_label: None,
                 has_dcim: false,
                 has_sony_video: false,
                 total_bytes: 0,
@@ -247,10 +233,16 @@ fn probe_drive(mut drive: DriveInfo, paths: &AppPaths) -> DriveInfo {
             std::ptr::null_mut(),
         );
     }
-    (drive.is_sony_card, drive.has_dcim, drive.has_sony_video) = probe_sony_card_structure(root);
+    let card_probe = probe_camera_card_structure(root);
+    drive.is_sony_card = card_probe.is_sony_card();
+    drive.camera_brand = card_probe.brand_id.clone();
+    drive.camera_badge = card_probe.brand_badge.clone();
+    drive.has_dcim = card_probe.has_dcim;
+    drive.has_sony_video = card_probe.has_sony_video;
 
     let hw = storage_device::probe_detail(&drive.mount_path);
     drive.hardware_kind = Some(hw.hardware_kind);
+    drive.card_badge_label = card_probe.card_badge_label(Some(hw.hardware_kind));
     drive.bus_type = hw.bus_type;
     drive.physical_key = hw.physical_key;
     if !has_custom_label {
@@ -266,6 +258,6 @@ fn probe_drive(mut drive: DriveInfo, paths: &AppPaths) -> DriveInfo {
         crate::eject::evaluate_drive_ejectability(&drive, paths);
 
     drop(permit);
-    scheduler().set_constrained(root, drive.is_sony_card);
+    scheduler().set_constrained(root, card_probe.is_camera_card());
     drive
 }

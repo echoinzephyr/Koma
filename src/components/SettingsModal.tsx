@@ -1,3 +1,4 @@
+import { ArchiveSettings } from "./Archive";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -539,7 +540,7 @@ export const SettingsModal: React.FC = () => {
     {
       id: "share",
       label: "临时发图文件",
-      desc: "复制或拖出 ARW / 调色图时生成",
+      desc: "复制或拖出 RAW / 调色图时生成",
       bytes: stats?.shareBytes ?? 0,
       files: stats?.shareFiles ?? 0,
       dotClass: "bg-emerald-400",
@@ -550,14 +551,14 @@ export const SettingsModal: React.FC = () => {
   return (
     <div
       onClick={() => store.setSettingsModalOpen(false)}
-      className="pv-backdrop-in fixed inset-0 z-50 bg-black/72 backdrop-blur-sm flex items-center justify-center p-4"
+      className="pv-backdrop-in fixed inset-0 z-50 bg-black/72 flex items-center justify-center p-4"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="偏好设置"
         onClick={(e) => e.stopPropagation()}
-        className="pv-modal-in w-full max-w-4xl h-[660px] max-h-[90vh] rounded-2xl bg-[var(--pv-panel)] border border-white/[0.11] shadow-2xl overflow-hidden flex"
+        className="oa-preferences pv-modal-in w-full max-w-4xl h-[660px] max-h-[90vh] bg-[var(--pv-panel)] border border-white/[0.11] overflow-hidden flex"
       >
         {/* Left Navigation Column */}
         <aside className="w-56 shrink-0 bg-[var(--pv-topbar)] border-r border-white/[0.07] flex flex-col">
@@ -581,7 +582,7 @@ export const SettingsModal: React.FC = () => {
                   }
                 }}
                 placeholder="搜索设置、MCP、HDD..."
-                className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-[#0b0d12] border border-white/[0.09] text-[11.5px] text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500/50"
+                className="w-full pl-8 pr-7 py-1.5 bg-[var(--pv-input)] border border-white/[0.09] text-[11.5px] text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500/50"
               />
               {searchQuery && (
                 <button
@@ -597,8 +598,7 @@ export const SettingsModal: React.FC = () => {
           </div>
 
           <nav className="flex-1 p-2.5 space-y-1 overflow-y-auto">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
+            {NAV_ITEMS.map((item, i) => {
               const active = !searchQuery.trim() && activeTab === item.id;
               return (
                 <button
@@ -609,13 +609,13 @@ export const SettingsModal: React.FC = () => {
                     setActiveTab(item.id);
                     setConfirmReset(false);
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition text-left ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium transition text-left ${
                     active
-                      ? "bg-amber-500/15 text-amber-300 border border-amber-500/30 shadow-sm"
+                      ? "bg-amber-500/15 text-amber-300 border border-amber-500/30 "
                       : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] border border-transparent"
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="font-mono">{String(i+1).padStart(2,"0")}</span>
                   <span className="truncate">{item.label}</span>
                 </button>
               );
@@ -627,14 +627,14 @@ export const SettingsModal: React.FC = () => {
               type="button"
               onClick={() => void handleResetAll()}
               onMouseLeave={() => setConfirmReset(false)}
-              className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-medium border transition ${
+              className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] font-medium border transition ${
                 confirmReset
                   ? "bg-rose-500/20 text-rose-200 border-rose-500/40"
                   : "bg-white/[0.03] hover:bg-white/[0.07] text-zinc-400 hover:text-zinc-200 border-white/[0.06]"
               }`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              {confirmReset ? "再次点击确认重置" : "恢复默认设置"}
+              {confirmReset ?"再次点击确认重置" :"恢复默认设置"}
             </button>
           </div>
         </aside>
@@ -644,7 +644,7 @@ export const SettingsModal: React.FC = () => {
           {/* Panel Header with Matching Category Icon Badge */}
           <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between shrink-0 bg-[var(--pv-panel)]">
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-amber-500/12 border border-amber-500/25 text-amber-400 flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 bg-amber-500/12 border border-amber-500/25 text-amber-400 flex items-center justify-center shrink-0">
                 <ActiveNavIcon className="w-4 h-4" />
               </span>
               <div className="min-w-0">
@@ -663,7 +663,7 @@ export const SettingsModal: React.FC = () => {
             <button
               type="button"
               onClick={() => store.setSettingsModalOpen(false)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition shrink-0"
+              className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition shrink-0"
               title="关闭设置 (Esc)"
             >
               <X className="w-4 h-4" />
@@ -677,11 +677,11 @@ export const SettingsModal: React.FC = () => {
           >
             {searchQuery.trim() ? (
               searchResults.length === 0 ? (
-                <div className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-10 text-center text-zinc-400">
+                <div className="bg-white/[0.03] border border-white/[0.08] p-10 text-center text-zinc-400">
                   没有找到与「{searchQuery.trim()}」相关的设置项
                 </div>
               ) : (
-                <div className="rounded-2xl bg-white/[0.032] border border-white/[0.085] divide-y divide-white/[0.06] overflow-hidden">
+                <div className="bg-white/[0.032] border border-white/[0.085] divide-y divide-white/[0.06] overflow-hidden">
                   {searchResults.map((item) => {
                     const tabLabel = NAV_ITEMS.find((n) => n.id === item.tab)?.label;
                     const RowIcon = item.icon;
@@ -696,7 +696,7 @@ export const SettingsModal: React.FC = () => {
                         className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.045] transition"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <span className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] text-amber-300 flex items-center justify-center shrink-0">
+                          <span className="w-7 h-7 bg-white/[0.04] border border-white/[0.07] text-amber-300 flex items-center justify-center shrink-0">
                             <RowIcon className="w-3.5 h-3.5" />
                           </span>
                           <div className="min-w-0">
@@ -708,7 +708,7 @@ export const SettingsModal: React.FC = () => {
                             </div>
                           </div>
                         </div>
-                        <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10.5px] shrink-0">
+                        <span className="px-2 py-0.5 bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10.5px] shrink-0">
                           {tabLabel}
                         </span>
                       </button>
@@ -721,16 +721,18 @@ export const SettingsModal: React.FC = () => {
                 {/* TAB 1: 浏览与外观 */}
                 {activeTab === "appearance" && (
                   <>
+                    <ArchiveSettings/>
                     <SettingsSection
                       icon={Monitor}
                       title="显示与暗房底色"
                       subtitle="调整工作区底色深度、文字字体与全局缩放比例"
                       bodyClassName="p-4 space-y-3"
                     >
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                         {(
                           [
-                            { id: "graphite" as SurfaceTone, name: "石墨灰", sub: "默认深灰", swatch: "#14161C" },
+                            { id: "paper" as SurfaceTone, name: s.uiLanguage==="en"?"Paper":"相纸白", sub: "Optical Archive", swatch: "#EAE9E2" },
+                            { id: "graphite" as SurfaceTone, name: "石墨灰", sub: "暗房深灰", swatch: "#14161C" },
                             { id: "studio" as SurfaceTone, name: "中灰影棚", sub: "偏亮灰底", swatch: "#1E2128" },
                             { id: "midnight" as SurfaceTone, name: "午夜深蓝", sub: "冷调暗房", swatch: "#10141F" },
                             { id: "oled" as SurfaceTone, name: "纯黑", sub: "极暗背景", swatch: "#0B0C0F" },
@@ -743,14 +745,14 @@ export const SettingsModal: React.FC = () => {
                               key={tone.id}
                               type="button"
                               onClick={() => void store.updateSettings({ surfaceTone: tone.id })}
-                              className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition ${
+                              className={`flex items-center gap-2.5 p-2.5 border text-left transition ${
                                 active
                                   ? "bg-amber-500/12 border-amber-400/60"
-                                  : "bg-black/20 border-white/[0.08] hover:border-white/[0.2]"
+                                  : "bg-[var(--pv-input)] border-white/[0.08] hover:border-white/[0.2]"
                               }`}
                             >
                               <span
-                                className="w-6 h-6 rounded-lg shrink-0 border border-white/20 flex items-center justify-center shadow-inner"
+                                className="w-6 h-6 shrink-0 border border-white/20 flex items-center justify-center shadow-inner"
                                 style={{ backgroundColor: tone.swatch }}
                               >
                                 {active && <Check className="w-3.5 h-3.5 text-amber-400 stroke-[3]" />}
@@ -828,7 +830,7 @@ export const SettingsModal: React.FC = () => {
                       subtitle="暗房预设、自由取色与 Windows 系统主题色实时同步"
                       headerRight={
                         <div className="flex items-center gap-2">
-                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/35 border border-white/[0.08] text-[10.5px] font-mono text-zinc-300">
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-black/35 border border-white/[0.08] text-[10.5px] font-mono text-zinc-300">
                             <span
                               className="w-2.5 h-2.5 rounded-full border border-white/20"
                               style={{ backgroundColor: activeAccentHex }}
@@ -839,10 +841,10 @@ export const SettingsModal: React.FC = () => {
                             type="button"
                             onClick={() => void handleSelectSystemAccent()}
                             disabled={refreshingSystemAccent}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-medium transition ${
                               s.accentTheme === "system"
                                 ? "bg-amber-500/18 border-amber-400/60 text-amber-300"
-                                : "bg-[#0d0f14] border-white/[0.08] text-zinc-300 hover:border-white/[0.2]"
+                                : "bg-[var(--pv-input)] border-white/[0.08] text-zinc-300 hover:border-white/[0.2]"
                             }`}
                             title="同步 Windows 个性化主题强调色（切回窗口自动刷新）"
                           >
@@ -869,14 +871,14 @@ export const SettingsModal: React.FC = () => {
                               key={preset.id}
                               type="button"
                               onClick={() => void store.updateSettings({ accentTheme: preset.id })}
-                              className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition ${
+                              className={`flex items-center gap-2.5 p-2.5 border text-left transition ${
                                 active
                                   ? "bg-amber-500/12 border-amber-400/60"
-                                  : "bg-[#0d0f14] border-white/[0.07] hover:border-white/[0.18]"
+                                  : "bg-[var(--pv-input)] border-white/[0.07] hover:border-white/[0.18]"
                               }`}
                             >
                               <span
-                                className="w-6 h-6 rounded-full shrink-0 border border-black/30 shadow-inner flex items-center justify-center"
+                                className="w-6 h-6 shrink-0 border border-black/30 shadow-inner flex items-center justify-center"
                                 style={{ backgroundColor: preset.hex }}
                               >
                                 {active && (
@@ -900,15 +902,15 @@ export const SettingsModal: React.FC = () => {
                       </div>
 
                       <div
-                        className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border transition ${
+                        className={`flex items-center justify-between gap-3 p-2.5 border transition ${
                           s.accentTheme === "custom"
                             ? "bg-amber-500/10 border-amber-400/50"
-                            : "bg-[#0d0f14] border-white/[0.07]"
+                            : "bg-[var(--pv-input)] border-white/[0.07]"
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <label
-                            className="relative w-7 h-7 rounded-lg shrink-0 border border-white/20 overflow-hidden cursor-pointer shadow-inner flex items-center justify-center"
+                            className="relative w-7 h-7 shrink-0 border border-white/20 overflow-hidden cursor-pointer shadow-inner flex items-center justify-center"
                             style={{
                               backgroundColor: normalizeHexColor(hexDraft) ?? s.customAccentColor,
                             }}
@@ -964,7 +966,7 @@ export const SettingsModal: React.FC = () => {
                           }}
                           placeholder="#38BDF8"
                           maxLength={7}
-                          className={`w-24 px-2 py-1 rounded-lg bg-[#090b10] border font-mono text-[11px] uppercase text-center text-zinc-100 focus:outline-none shrink-0 ${
+                          className={`w-24 px-2 py-1 bg-[var(--pv-input)] border font-mono text-[11px] uppercase text-center text-zinc-100 focus:outline-none shrink-0 ${
                             hexInvalid
                               ? "border-rose-500/70 text-rose-300"
                               : "border-white/[0.12] focus:border-amber-400/70"
@@ -973,20 +975,20 @@ export const SettingsModal: React.FC = () => {
                         />
                       </div>
 
-                      <div className="rounded-xl bg-[#0b0d13] border border-white/[0.07] px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+                      <div className="bg-[var(--pv-input)] border border-white/[0.07] px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap">
                         <div className="flex items-center gap-2.5">
                           <BrandIcon variant="small" className="w-6 h-6" />
-                          <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-[var(--pv-accent-fg)] text-[11px] font-semibold shadow-sm">
+                          <span className="px-2.5 py-1 bg-amber-500 text-[var(--pv-accent-fg)] text-[11px] font-semibold">
                             保存并复制
                           </span>
-                          <span className="px-2 py-0.5 rounded-full bg-amber-500/18 border border-amber-400/40 text-amber-300 text-[10.5px] font-medium">
+                          <span className="px-2 py-0.5 bg-amber-500/18 border border-amber-400/40 text-amber-300 text-[10.5px] font-medium">
                             ✦ 合成预览
                           </span>
                         </div>
                         <div className="flex items-center gap-3">
                           <div className="w-16 flex items-center">
-                            <div className="w-full h-1 rounded-full bg-white/15 relative">
-                              <div className="w-3/5 h-full rounded-full bg-amber-500" />
+                            <div className="w-full h-1 bg-white/15 relative">
+                              <div className="w-3/5 h-full bg-amber-500" />
                               <span className="w-2.5 h-2.5 rounded-full bg-amber-400 border border-[#0b0d13] absolute top-1/2 left-[60%] -translate-x-1/2 -translate-y-1/2 shadow" />
                             </div>
                           </div>
@@ -1040,7 +1042,7 @@ export const SettingsModal: React.FC = () => {
                       <SettingRow
                         icon={Tag}
                         title="卡片左上角显示格式角标"
-                        desc="显示 ARW+JPG / ARW / JPG / VIDEO 合并格式标识"
+                        desc="显示 RAW+JPG / RAW / JPG / VIDEO 合并格式标识"
                       >
                         <ToggleSwitch
                           checked={s.showFormatBadge}
@@ -1132,7 +1134,7 @@ export const SettingsModal: React.FC = () => {
                       <SettingRow
                         icon={Power}
                         title="启动软件时的默认行为"
-                        desc="插卡即拍用户推荐开启“自动进索尼卡”"
+                        desc="插卡即拍用户推荐开启“自动进相机卡”（支持索尼、尼康及自定义品牌配置）"
                       >
                         <SegmentGroup<StartupBehavior>
                           value={s.startupBehavior}
@@ -1142,7 +1144,7 @@ export const SettingsModal: React.FC = () => {
                           options={[
                             { value: "welcome", label: "欢迎页" },
                             { value: "lastFolder", label: "上次目录" },
-                            { value: "autoSonyCard", label: "自动进索尼卡" },
+                            { value: "autoSonyCard", label: "自动进相机卡" },
                           ]}
                         />
                       </SettingRow>
@@ -1244,7 +1246,7 @@ export const SettingsModal: React.FC = () => {
                         title="峰值对焦轮廓颜色（A 键）"
                         desc="拍摄草地/树林时可切换为徕卡红或监视青，提高查对焦辨识度"
                       >
-                        <div className="inline-flex items-center gap-1.5 p-1 rounded-lg bg-[#0b0d12] border border-white/[0.08]">
+                        <div className="inline-flex items-center gap-1.5 p-1 bg-[var(--pv-input)] border border-white/[0.08]">
                           {FOCUS_PEAKING_OPTIONS.map((opt) => {
                             const active = s.focusPeakingColor === opt.id;
                             return (
@@ -1256,7 +1258,7 @@ export const SettingsModal: React.FC = () => {
                                     focusPeakingColor: opt.id as FocusPeakingColor,
                                   })
                                 }
-                                className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium transition ${
+                                className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium transition ${
                                   active
                                     ? "bg-white/[0.14] text-zinc-100"
                                     : "text-zinc-400 hover:text-zinc-200"
@@ -1503,7 +1505,7 @@ export const SettingsModal: React.FC = () => {
 
                       <div className="py-3 space-y-2">
                         <div className="flex items-start gap-3">
-                          <span className="mt-0.5 w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] text-zinc-400 flex items-center justify-center shrink-0">
+                          <span className="mt-0.5 w-7 h-7 bg-white/[0.04] border border-white/[0.07] text-zinc-400 flex items-center justify-center shrink-0">
                             <FolderOpen className="w-3.5 h-3.5" />
                           </span>
                           <div className="flex-1 min-w-0">
@@ -1526,12 +1528,12 @@ export const SettingsModal: React.FC = () => {
                                     ? `默认：${store.frameOutputDirResolved}`
                                     : "未设置（自动使用本地相框目录）"
                                 }
-                                className="flex-1 px-3 py-1.5 rounded-lg bg-[#0b0d12] border border-white/[0.1] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
+                                className="flex-1 px-3 py-1.5 bg-[var(--pv-input)] border border-white/[0.1] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
                               />
                               <button
                                 type="button"
                                 onClick={() => void pickFrameOutputDir()}
-                                className="px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 shrink-0 transition"
+                                className="px-3 py-1.5 bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 shrink-0 transition"
                               >
                                 <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
                                 浏览
@@ -1543,7 +1545,7 @@ export const SettingsModal: React.FC = () => {
                                     void store.updateSettings({ frameOutputDir: "" });
                                     void store.refreshFrameOutputDir();
                                   }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 transition"
+                                  className="px-2.5 py-1.5 bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 transition"
                                   title="恢复默认目录"
                                 >
                                   <X className="w-3.5 h-3.5" />
@@ -1569,7 +1571,7 @@ export const SettingsModal: React.FC = () => {
                     >
                       <div className="py-3 border-b border-white/[0.055]">
                         <div className="flex items-start gap-3">
-                          <span className="mt-0.5 w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] text-zinc-400 flex items-center justify-center shrink-0">
+                          <span className="mt-0.5 w-7 h-7 bg-white/[0.04] border border-white/[0.07] text-zinc-400 flex items-center justify-center shrink-0">
                             <FolderOpen className="w-3.5 h-3.5" />
                           </span>
                           <div className="flex-1 min-w-0">
@@ -1587,12 +1589,12 @@ export const SettingsModal: React.FC = () => {
                                   void store.updateSettings({ defaultExportDir: e.target.value })
                                 }
                                 placeholder="未设置（批量归档时手动选择）"
-                                className="flex-1 px-3 py-1.5 rounded-lg bg-[#0b0d12] border border-white/[0.1] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
+                                className="flex-1 px-3 py-1.5 bg-[var(--pv-input)] border border-white/[0.1] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
                               />
                               <button
                                 type="button"
                                 onClick={() => void pickExportDir()}
-                                className="px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 shrink-0 transition"
+                                className="px-3 py-1.5 bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 shrink-0 transition"
                               >
                                 <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
                                 浏览
@@ -1603,7 +1605,7 @@ export const SettingsModal: React.FC = () => {
                                   onClick={() =>
                                     void store.updateSettings({ defaultExportDir: "" })
                                   }
-                                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 transition"
+                                  className="px-2.5 py-1.5 bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 transition"
                                   title="清空默认目录"
                                 >
                                   <X className="w-3.5 h-3.5" />
@@ -1695,7 +1697,7 @@ export const SettingsModal: React.FC = () => {
                           type="button"
                           disabled={scanningEditors}
                           onClick={() => void handleScanEditors()}
-                          className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center gap-1.5 transition text-[11px] font-medium"
+                          className="px-2.5 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center gap-1.5 transition text-[11px] font-medium"
                         >
                           {scanningEditors ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1715,12 +1717,12 @@ export const SettingsModal: React.FC = () => {
                             void store.updateSettings({ externalEditorPath: e.target.value })
                           }
                           placeholder="例如 C:\Program Files\PhotoCraft\PhotoCraft.exe 或 Lightroom.exe"
-                          className="flex-1 px-3 py-1.5 rounded-lg bg-[#0b0d12] border border-white/[0.1] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
+                          className="flex-1 px-3 py-1.5 bg-[var(--pv-input)] border border-white/[0.1] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
                         />
                         <button
                           type="button"
                           onClick={() => void pickEditor()}
-                          className="px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition"
+                          className="px-3 py-1.5 bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition"
                         >
                           <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
                           选择
@@ -1729,7 +1731,7 @@ export const SettingsModal: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void store.updateSettings({ externalEditorPath: "" })}
-                            className="px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 transition"
+                            className="px-2.5 py-1.5 bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 transition"
                             title="清除路径"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -1751,10 +1753,10 @@ export const SettingsModal: React.FC = () => {
                                   store.pushToast(`已选择 ${ed.name}`, "success");
                                 }}
                                 title={ed.path}
-                                className={`px-2.5 py-1 rounded-full text-[11px] border flex items-center gap-1 transition ${
+                                className={`px-2.5 py-1 text-[11px] border flex items-center gap-1 transition ${
                                   selected
                                     ? "bg-amber-500 text-[var(--pv-accent-fg)] border-amber-400 font-semibold"
-                                    : "bg-[#0d0f14] text-zinc-300 border-white/[0.1] hover:border-amber-400/50"
+                                    : "bg-[var(--pv-input)] text-zinc-300 border-white/[0.1] hover:border-amber-400/50"
                                 }`}
                               >
                                 {selected && <Check className="w-3 h-3" />}
@@ -1794,7 +1796,7 @@ export const SettingsModal: React.FC = () => {
                           type="button"
                           disabled={probingFfmpeg}
                           onClick={() => void handleReprobeFfmpeg()}
-                          className="px-2.5 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition text-[11px]"
+                          className="px-2.5 py-1.5 bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition text-[11px]"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${probingFfmpeg ? "animate-spin" : ""}`} />
                           重新检测
@@ -1810,12 +1812,12 @@ export const SettingsModal: React.FC = () => {
                             void store.updateSettings({ ffmpegPath: e.target.value })
                           }
                           placeholder="留空自动使用系统 PATH 中的 ffmpeg.exe"
-                          className="flex-1 px-3 py-1.5 rounded-lg bg-[#0b0d12] border border-white/[0.1] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
+                          className="flex-1 px-3 py-1.5 bg-[var(--pv-input)] border border-white/[0.1] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
                         />
                         <button
                           type="button"
                           onClick={() => void pickFfmpeg()}
-                          className="px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition"
+                          className="px-3 py-1.5 bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition"
                         >
                           <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
                           选择
@@ -1824,7 +1826,7 @@ export const SettingsModal: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void store.updateSettings({ ffmpegPath: "" })}
-                            className="px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 transition"
+                            className="px-2.5 py-1.5 bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 transition"
                             title="恢复自动检测"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -1834,7 +1836,7 @@ export const SettingsModal: React.FC = () => {
 
                       {ffmpegStatus && (
                         <div
-                          className={`p-3 rounded-xl border flex items-start gap-2.5 ${
+                          className={`p-3 border flex items-start gap-2.5 ${
                             ffmpegStatus.available
                               ? "bg-emerald-500/[0.08] border-emerald-500/25"
                               : "bg-amber-500/[0.08] border-amber-500/30"
@@ -1877,7 +1879,7 @@ export const SettingsModal: React.FC = () => {
                       subtitle="让 Claude Desktop / Cursor / Antigravity / Codex 查阅图库、EXIF 与当前选区，并与 PhotoCraft MCP 无缝衔接精修"
                       headerRight={
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-medium ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 border text-[10.5px] font-medium ${
                             mcpStatus && !mcpStatus.binaryAvailable
                               ? "bg-amber-500/12 border-amber-500/35 text-amber-300"
                               : s.mcpGalleryEnabled
@@ -1917,7 +1919,7 @@ export const SettingsModal: React.FC = () => {
                       </SettingRow>
 
                       {/* Companion binary & security status strip */}
-                      <div className="rounded-xl bg-[#0b0d13] border border-white/[0.07] p-3 space-y-1.5">
+                      <div className="bg-[var(--pv-input)] border border-white/[0.07] p-3 space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                           <span className="text-zinc-400">伴生 MCP 服务程序</span>
                           <span
@@ -1932,12 +1934,12 @@ export const SettingsModal: React.FC = () => {
                               : "请将 koma-mcp.exe 放在 koma.exe 同级目录"}
                           </span>
                         </div>
-                        <div className="text-[10.5px] font-mono text-zinc-300 truncate bg-black/30 rounded-md px-2 py-1 border border-white/[0.05]">
+                        <div className="text-[10.5px] font-mono text-zinc-300 truncate bg-black/30 px-2 py-1 border border-white/[0.05]">
                           {mcpStatus?.binaryPath || "检测中..."}
                         </div>
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           {[
-                            "搜图与筛选",
+"搜图与筛选",
                             "读 EXIF 与调色",
                             "640px 预览图",
                             "读当前画廊选区",
@@ -1945,7 +1947,7 @@ export const SettingsModal: React.FC = () => {
                           ].map((cap) => (
                             <span
                               key={cap}
-                              className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.07] text-[10px] text-zinc-300"
+                              className="px-2 py-0.5 bg-white/[0.04] border border-white/[0.07] text-[10px] text-zinc-300"
                             >
                               {cap}
                             </span>
@@ -1973,7 +1975,7 @@ export const SettingsModal: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void handleCopyMcpConfig()}
-                            className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold text-[11px] flex items-center gap-1.5 transition"
+                            className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold text-[11px] flex items-center gap-1.5 transition"
                           >
                             {copiedMcpJson ? (
                               <Check className="w-3.5 h-3.5" />
@@ -1984,7 +1986,7 @@ export const SettingsModal: React.FC = () => {
                           </button>
                         </div>
 
-                        <pre className="p-3 rounded-xl bg-[#090b10] border border-white/[0.08] text-[10.5px] font-mono text-zinc-300 overflow-x-auto leading-relaxed select-all">
+                        <pre className="p-3 bg-[var(--pv-input)] border border-white/[0.08] text-[10.5px] font-mono text-zinc-300 overflow-x-auto leading-relaxed select-all">
                           {mcpSnippetJson}
                         </pre>
                         <p className="text-[10.5px] text-zinc-500 leading-relaxed">
@@ -2008,7 +2010,7 @@ export const SettingsModal: React.FC = () => {
                           type="button"
                           disabled={loadingStorageProfiles}
                           onClick={() => void handleRefreshStorageProfiles()}
-                          className="px-2.5 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition text-[11px]"
+                          className="px-2.5 py-1.5 bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition text-[11px]"
                         >
                           <RefreshCw
                             className={`w-3.5 h-3.5 ${loadingStorageProfiles ? "animate-spin" : ""}`}
@@ -2035,10 +2037,10 @@ export const SettingsModal: React.FC = () => {
                             return (
                               <div
                                 key={vol.mountPath}
-                                className="rounded-xl bg-[#0c0e14] border border-white/[0.075] px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap"
+                                className="bg-[var(--pv-input)] border border-white/[0.075] px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap"
                               >
                                 <div className="flex items-center gap-3 min-w-0">
-                                  <span className="w-9 h-9 rounded-xl bg-white/[0.045] border border-white/[0.09] flex flex-col items-center justify-center shrink-0">
+                                  <span className="w-9 h-9 bg-white/[0.045] border border-white/[0.09] flex flex-col items-center justify-center shrink-0">
                                     <span className="text-[11.5px] font-bold font-mono text-zinc-100 leading-none">
                                       {vol.letter}
                                     </span>
@@ -2053,18 +2055,20 @@ export const SettingsModal: React.FC = () => {
                                         {vol.label}
                                       </span>
                                       <span
-                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${kind.badgeClass}`}
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 border text-[10px] font-medium ${kind.badgeClass}`}
                                       >
                                         <KindIcon className="w-2.5 h-2.5" />
                                         {kind.label}
                                       </span>
-                                      {vol.isSonyCard && (
-                                        <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[10px] font-medium">
-                                          索尼卡保护
+                                      {(vol.cameraBrand || vol.isSonyCard) && (
+                                        <span className="px-1.5 py-0.5 bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[10px] font-medium">
+                                          {vol.cameraBrand
+                                            ? `${vol.cameraBrand.toUpperCase()} 卡保护`
+                                            : "相机卡保护"}
                                         </span>
                                       )}
                                       {vol.overrideMode !== "auto" && (
-                                        <span className="px-1.5 py-0.5 rounded-md bg-white/[0.08] text-zinc-200 text-[10px]">
+                                        <span className="px-1.5 py-0.5 bg-white/[0.08] text-zinc-200 text-[10px]">
                                           已手动覆写
                                         </span>
                                       )}
@@ -2077,7 +2081,7 @@ export const SettingsModal: React.FC = () => {
                                       )}
                                       {vol.totalBytes > 0 && (
                                         <span className="text-zinc-500">
-                                          {" "}
+                                          {""}
                                           · 可用 {formatBytes(vol.freeBytes)} /{" "}
                                           {formatBytes(vol.totalBytes)}
                                         </span>
@@ -2140,7 +2144,7 @@ export const SettingsModal: React.FC = () => {
                             </button>
                           )}
                         </div>
-                        <div className="text-[11px] text-zinc-300 break-all bg-black/25 border border-white/[0.06] rounded-lg px-2.5 py-1.5 font-mono">
+                        <div className="text-[11px] text-zinc-300 break-all bg-black/25 border border-white/[0.06] px-2.5 py-1.5 font-mono">
                           {stats?.dataRoot || "加载中..."}
                         </div>
                       </div>
@@ -2161,13 +2165,13 @@ export const SettingsModal: React.FC = () => {
                           )}
                         </div>
                         <div className="flex gap-2">
-                          <div className="flex-1 text-[11px] text-zinc-200 break-all bg-black/25 border border-white/[0.06] rounded-lg px-2.5 py-1.5 font-mono">
+                          <div className="flex-1 text-[11px] text-zinc-200 break-all bg-black/25 border border-white/[0.06] px-2.5 py-1.5 font-mono">
                             {stats?.cacheRoot || s.customCacheDir || "默认目录"}
                           </div>
                           <button
                             type="button"
                             onClick={() => void pickCustomCacheDir()}
-                            className="px-2.5 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1 shrink-0 transition"
+                            className="px-2.5 py-1.5 bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1 shrink-0 transition"
                           >
                             <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
                             更改
@@ -2179,7 +2183,7 @@ export const SettingsModal: React.FC = () => {
                                 void store.updateSettings({ customCacheDir: "" });
                                 store.pushToast("已恢复默认缓存目录", "success");
                               }}
-                              className="px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 shrink-0 transition"
+                              className="px-2.5 py-1.5 bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 shrink-0 transition"
                               title="恢复默认目录"
                             >
                               恢复默认
@@ -2207,7 +2211,7 @@ export const SettingsModal: React.FC = () => {
                           type="button"
                           disabled={busyCategory !== null || totalImgBytes === 0}
                           onClick={() => void handleClearCategory("all")}
-                          className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-rose-500/20 disabled:opacity-40 text-zinc-200 hover:text-rose-200 border border-white/[0.08] hover:border-rose-500/30 flex items-center gap-1.5 transition text-[11px]"
+                          className="px-2.5 py-1.5 bg-white/[0.06] hover:bg-rose-500/20 disabled:opacity-40 text-zinc-200 hover:text-rose-200 border border-white/[0.08] hover:border-rose-500/30 flex items-center gap-1.5 transition text-[11px]"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           全部清空
@@ -2215,7 +2219,7 @@ export const SettingsModal: React.FC = () => {
                       }
                       bodyClassName="p-4 space-y-3"
                     >
-                      <div className="h-2.5 rounded-full bg-white/[0.06] overflow-hidden flex">
+                      <div className="h-2.5 bg-white/[0.06] overflow-hidden flex">
                         {totalImgBytes > 0 ? (
                           cacheRows.map((row) => {
                             const pct = (row.bytes / totalImgBytes) * 100;
@@ -2258,7 +2262,7 @@ export const SettingsModal: React.FC = () => {
                                 type="button"
                                 disabled={busyCategory !== null || row.files === 0}
                                 onClick={() => void handleClearCategory(row.id)}
-                                className="px-2 py-1 rounded-md bg-white/[0.05] hover:bg-rose-500/20 hover:text-rose-200 disabled:opacity-35 text-zinc-300 text-[11px] transition"
+                                className="px-2 py-1 bg-white/[0.05] hover:bg-rose-500/20 hover:text-rose-200 disabled:opacity-35 text-zinc-300 text-[11px] transition"
                               >
                                 {busyCategory === row.id ? "清理中..." : "清空"}
                               </button>
@@ -2319,7 +2323,7 @@ export const SettingsModal: React.FC = () => {
                           type="button"
                           disabled={busyCategory !== null || s.cacheLimitMb === 0}
                           onClick={() => void handleEnforceLimit()}
-                          className="px-3 py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] disabled:opacity-40 text-zinc-200 flex items-center gap-1.5 transition"
+                          className="px-3 py-1.5 bg-white/[0.07] hover:bg-white/[0.12] disabled:opacity-40 text-zinc-200 flex items-center gap-1.5 transition"
                         >
                           <Scissors className="w-3.5 h-3.5 text-amber-400" />
                           立即裁剪
@@ -2335,7 +2339,7 @@ export const SettingsModal: React.FC = () => {
                           type="button"
                           disabled={s.recentFolders.length === 0}
                           onClick={() => void store.clearRecentFolders()}
-                          className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-40 text-zinc-200 flex items-center gap-1.5 transition"
+                          className="px-3 py-1.5 bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-40 text-zinc-200 flex items-center gap-1.5 transition"
                         >
                           <History className="w-3.5 h-3.5 text-zinc-400" />
                           清空历史
@@ -2350,7 +2354,7 @@ export const SettingsModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => void store.clearExportHistory()}
-                          className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition"
+                          className="px-3 py-1.5 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 flex items-center gap-1.5 transition"
                         >
                           <RotateCcw className="w-3.5 h-3.5 text-zinc-400" />
                           重置导出记录

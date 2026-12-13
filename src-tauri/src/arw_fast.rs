@@ -2,6 +2,14 @@ use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewPreference {
+    /// Prefer a fast monitor-sized JPEG (~1024-2560px) for grid thumbnails and quick loupe flips.
+    Monitor,
+    /// Prefer the highest-resolution embedded JPEG (e.g., 45MP/24MP full-res JPEG inside Nikon HE/HE* NEF).
+    Largest,
+}
+
 #[derive(Debug, Clone)]
 pub struct ExtractedPreview {
     pub jpeg_bytes: Vec<u8>,
@@ -198,16 +206,32 @@ pub fn extract_arw_with_io(
     path: &Path,
     io: &crate::io_scheduler::Request<'_>,
 ) -> Result<ExtractedPreview, String> {
+    extract_raw_preview_with_io(path, io, PreviewPreference::Monitor)
+}
+
+pub fn extract_raw_largest_preview_with_io(
+    path: &Path,
+    io: &crate::io_scheduler::Request<'_>,
+) -> Result<ExtractedPreview, String> {
+    extract_raw_preview_with_io(path, io, PreviewPreference::Largest)
+}
+
+pub fn extract_raw_preview_with_io(
+    path: &Path,
+    io: &crate::io_scheduler::Request<'_>,
+    pref: PreviewPreference,
+) -> Result<ExtractedPreview, String> {
     io.with_file(path, |file| {
-        Ok(extract_arw_from_reader(file, file.len()?, path))
+        Ok(extract_arw_from_reader(file, file.len()?, path, pref))
     })
-    .map_err(|e| format!("Failed to read ARW {}: {e}", path.display()))?
+    .map_err(|e| format!("Failed to read RAW {}: {e}", path.display()))?
 }
 
 fn extract_arw_from_reader(
     file: &mut (impl Read + Seek),
     file_len: u64,
     path: &Path,
+    pref: PreviewPreference,
 ) -> Result<ExtractedPreview, String> {
     if file_len < 16 {
         return Err("File too small to be a valid RAW file".into());
@@ -280,9 +304,14 @@ fn extract_arw_from_reader(
     let first_ifd = read_u32(&header[4..8], little_endian) as u64;
     let mut visited = HashSet::new();
     let mut queue = vec![first_ifd];
-    const MAX_PREVIEW_BYTES: u64 = 8 * 1024 * 1024;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+    let max_preview_bytes: u64 = crate::profiles::max_preview_bytes_for_ext(ext).max(24 * 1024 * 1024);
     let mut spans: Vec<JpegSpan> = Vec::new();
     let mut orientation: u16 = 1;
+    let mut exif_ifd_offset: Option<u64> = None;
 
     while let Some(ifd_offset) = queue.pop() {
         if ifd_offset == 0 || ifd_offset + 2 >= file_len || !visited.insert(ifd_offset) {
@@ -353,7 +382,14 @@ fn extract_arw_from_reader(
                 0x0202 if count == 1 => {
                     jpg_length = Some(read_tag_u32(field_type, val_bytes, little_endian) as u64);
                 }
-                // SubIFDs (0x014A) or ExifIFD (0x8769)
+                // ExifIFD (0x8769) — record so we can inspect Nikon MakerNote 0x0011 PreviewIFD
+                0x8769 if count == 1 && exif_ifd_offset.is_none() => {
+                    let off = read_tag_u32(field_type, val_bytes, little_endian) as u64;
+                    if off > 0 && off < file_len {
+                        exif_ifd_offset = Some(off);
+                    }
+                }
+                // SubIFDs (0x014A)
                 0x014A => {
                     if count == 1 {
                         queue.push(read_u32(val_bytes, little_endian) as u64);
@@ -379,10 +415,11 @@ fn extract_arw_from_reader(
         }
 
         if let (Some(offset), Some(length)) = (jpg_offset, jpg_length) {
-            if (16..=MAX_PREVIEW_BYTES).contains(&length) && offset + length <= file_len {
+            if (16..=max_preview_bytes).contains(&length) && offset + length <= file_len {
                 let span = JpegSpan { offset, length };
                 // Sony's IFD0 commonly points directly at the 1616×1080 monitor image.
-                if ifd_offset == first_ifd
+                if pref == PreviewPreference::Monitor
+                    && ifd_offset == first_ifd
                     && jpeg_display_edge(file, span).is_some_and(|n| (1024..=2560).contains(&n))
                 {
                     if let Ok(preview) = read_preview(file, span, orientation) {
@@ -395,7 +432,7 @@ fn extract_arw_from_reader(
 
         if matches!(compression, Some(6) | Some(7)) {
             if let (Some(offset), Some(length)) = (strip_offset, strip_bytes) {
-                if (16..=MAX_PREVIEW_BYTES).contains(&length) && offset + length <= file_len {
+                if (16..=max_preview_bytes).contains(&length) && offset + length <= file_len {
                     spans.push(JpegSpan { offset, length });
                 }
             }
@@ -411,22 +448,46 @@ fn extract_arw_from_reader(
         }
     }
 
+    // Inspect Nikon Type-3 MakerNote (0x927C) -> tag 0x0011 (PreviewIFD) if ExifIFD is present
+    if let Some(exif_off) = exif_ifd_offset {
+        collect_nikon_makernote_previews(
+            file,
+            file_len,
+            exif_off,
+            little_endian,
+            max_preview_bytes,
+            &mut spans,
+        );
+    }
+
     let mut previews = spans
         .into_iter()
         .filter_map(|span| jpeg_display_edge(file, span).map(|edge| (span, edge)))
         .collect::<Vec<_>>();
-    // Pick a monitor-sized JPEG first, then the largest small preview, then a
-    // full-resolution JPEG. RAW CFA strips never enter the candidate list.
-    previews.sort_by_key(|(span, edge)| {
-        let size_class = if (1024..=2560).contains(edge) {
-            0
-        } else if *edge < 1024 {
-            1
-        } else {
-            2
-        };
-        (size_class, edge.abs_diff(1616), span.length)
-    });
+    match pref {
+        PreviewPreference::Monitor => {
+            // Pick a monitor-sized JPEG first, then the largest small preview, then a
+            // full-resolution JPEG. RAW CFA strips never enter the candidate list.
+            previews.sort_by_key(|(span, edge)| {
+                let size_class = if (1024..=2560).contains(edge) {
+                    0
+                } else if *edge < 1024 {
+                    1
+                } else {
+                    2
+                };
+                (size_class, edge.abs_diff(1616), span.length)
+            });
+        }
+        PreviewPreference::Largest => {
+            // Full-resolution fallback (e.g. Nikon Z8/Z9/Z6III HE/HE*): pick the largest valid JPEG.
+            previews.sort_by(|(a_span, a_edge), (b_span, b_edge)| {
+                b_edge
+                    .cmp(a_edge)
+                    .then_with(|| b_span.length.cmp(&a_span.length))
+            });
+        }
+    }
     for (span, _) in previews {
         if let Ok(preview) = read_preview(file, span, orientation) {
             return Ok(preview);
@@ -437,6 +498,152 @@ fn extract_arw_from_reader(
         "No embedded JPEG preview found in {}",
         path.display()
     ))
+}
+
+/// Parses Nikon Type-3 MakerNote (`"Nikon\0\x02..."`) inside ExifIFD to extract
+/// the embedded `PreviewIFD` (tag `0x0011`), whose JPEG offset is relative to the
+/// MakerNote's own TIFF header at `makernote_offset + 10`.
+fn collect_nikon_makernote_previews(
+    file: &mut (impl Read + Seek),
+    file_len: u64,
+    exif_ifd_offset: u64,
+    little_endian: bool,
+    max_preview_bytes: u64,
+    spans: &mut Vec<JpegSpan>,
+) {
+    if exif_ifd_offset + 2 >= file_len || file.seek(SeekFrom::Start(exif_ifd_offset)).is_err() {
+        return;
+    }
+    let mut count_buf = [0u8; 2];
+    if file.read_exact(&mut count_buf).is_err() {
+        return;
+    }
+    let entry_count = read_u16(&count_buf, little_endian) as usize;
+    if entry_count == 0 || entry_count > 512 {
+        return;
+    }
+    let entries_len = entry_count * 12;
+    if exif_ifd_offset + 2 + entries_len as u64 > file_len {
+        return;
+    }
+    let mut entries = vec![0u8; entries_len];
+    if file.read_exact(&mut entries).is_err() {
+        return;
+    }
+
+    let mut makernote_offset: Option<u64> = None;
+    for i in 0..entry_count {
+        let e = &entries[i * 12..(i + 1) * 12];
+        if read_u16(&e[0..2], little_endian) == 0x927C {
+            let count = read_u32(&e[4..8], little_endian) as u64;
+            let off = read_u32(&e[8..12], little_endian) as u64;
+            if count >= 26 && off + 18 <= file_len {
+                makernote_offset = Some(off);
+            }
+            break;
+        }
+    }
+    let Some(mn_off) = makernote_offset else {
+        return;
+    };
+    if file.seek(SeekFrom::Start(mn_off)).is_err() {
+        return;
+    }
+    let mut mn_head = [0u8; 18];
+    if file.read_exact(&mut mn_head).is_err() {
+        return;
+    }
+    if &mn_head[0..6] != b"Nikon\0" {
+        return;
+    }
+    let base = mn_off + 10;
+    let mn_le = match &mn_head[10..12] {
+        b"II" => true,
+        b"MM" => false,
+        _ => return,
+    };
+    if read_u16(&mn_head[12..14], mn_le) != 42 {
+        return;
+    }
+    let mn_ifd_rel = read_u32(&mn_head[14..18], mn_le) as u64;
+    let Some(mn_ifd_abs) = base.checked_add(mn_ifd_rel) else {
+        return;
+    };
+    if mn_ifd_abs + 2 >= file_len || file.seek(SeekFrom::Start(mn_ifd_abs)).is_err() {
+        return;
+    }
+    let mut mn_cnt_buf = [0u8; 2];
+    if file.read_exact(&mut mn_cnt_buf).is_err() {
+        return;
+    }
+    let mn_count = read_u16(&mn_cnt_buf, mn_le) as usize;
+    if mn_count == 0 || mn_count > 512 || mn_ifd_abs + 2 + (mn_count as u64) * 12 > file_len {
+        return;
+    }
+    let mut mn_entries = vec![0u8; mn_count * 12];
+    if file.read_exact(&mut mn_entries).is_err() {
+        return;
+    }
+
+    let mut preview_ifd_rel: Option<u64> = None;
+    for i in 0..mn_count {
+        let e = &mn_entries[i * 12..(i + 1) * 12];
+        if read_u16(&e[0..2], mn_le) == 0x0011 {
+            let ftype = read_u16(&e[2..4], mn_le);
+            let off = read_tag_u32(ftype, &e[8..12], mn_le) as u64;
+            if off > 0 {
+                preview_ifd_rel = Some(off);
+            }
+            break;
+        }
+    }
+    let Some(pifd_rel) = preview_ifd_rel else {
+        return;
+    };
+    let Some(pifd_abs) = base.checked_add(pifd_rel) else {
+        return;
+    };
+    if pifd_abs + 2 >= file_len || file.seek(SeekFrom::Start(pifd_abs)).is_err() {
+        return;
+    }
+    let mut pcnt_buf = [0u8; 2];
+    if file.read_exact(&mut pcnt_buf).is_err() {
+        return;
+    }
+    let pcnt = read_u16(&pcnt_buf, mn_le) as usize;
+    if pcnt == 0 || pcnt > 128 || pifd_abs + 2 + (pcnt as u64) * 12 > file_len {
+        return;
+    }
+    let mut pentries = vec![0u8; pcnt * 12];
+    if file.read_exact(&mut pentries).is_err() {
+        return;
+    }
+    let mut jpg_rel: Option<u64> = None;
+    let mut jpg_len: Option<u64> = None;
+    for i in 0..pcnt {
+        let e = &pentries[i * 12..(i + 1) * 12];
+        let tag = read_u16(&e[0..2], mn_le);
+        let ftype = read_u16(&e[2..4], mn_le);
+        let cnt = read_u32(&e[4..8], mn_le);
+        if cnt != 1 {
+            continue;
+        }
+        match tag {
+            0x0201 => jpg_rel = Some(read_tag_u32(ftype, &e[8..12], mn_le) as u64),
+            0x0202 => jpg_len = Some(read_tag_u32(ftype, &e[8..12], mn_le) as u64),
+            _ => {}
+        }
+    }
+    if let (Some(rel), Some(len)) = (jpg_rel, jpg_len) {
+        if let Some(abs) = base.checked_add(rel) {
+            if (16..=max_preview_bytes).contains(&len) && abs + len <= file_len {
+                spans.push(JpegSpan {
+                    offset: abs,
+                    length: len,
+                });
+            }
+        }
+    }
 }
 
 /// Surgical seek-only Sony JPG embedded preview extractor.
@@ -797,5 +1004,134 @@ mod tests {
         assert_eq!(&extracted.jpeg_bytes[0..2], &[0xFF, 0xD8]);
 
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn extracts_nikon_makernote_preview_ifd_and_supports_largest_preference() {
+        // Synthetic Nikon NEF-style TIFF:
+        // - IFD0: ExifIFD (0x8769) + tiny 160x120 thumbnail + full 6048x4024 SubIFD preview
+        // - ExifIFD: Nikon Type-3 MakerNote (0x927C) -> tag 0x0011 (PreviewIFD) -> 1620x1080 JPEG
+        let mut data = Vec::<u8>::new();
+        data.extend_from_slice(b"II");
+        data.extend_from_slice(&42u16.to_le_bytes());
+        data.extend_from_slice(&8u32.to_le_bytes());
+
+        let exif_ifd_off = 128u32;
+        let sub_ifd_off = 192u32;
+        let mn_off = 256u32;
+        let mn_base = mn_off + 10; // 266
+        let mn_ifd_rel = 8u32; // abs 274
+        let pifd_rel = 40u32; // abs 306
+
+        let small_off = 512u32;
+        let small_len = 500u32;
+        let monitor_rel = 1000u32; // abs 1266
+        let monitor_len = 2000u32;
+        let full_off = 4096u32;
+        let full_len = 5000u32;
+
+        // IFD0 at 8: 4 entries
+        data.extend_from_slice(&4u16.to_le_bytes());
+        for (tag, ftype, count, val) in [
+            (0x014Au16, 4u16, 1u32, sub_ifd_off),
+            (0x0201, 4, 1, small_off),
+            (0x0202, 4, 1, small_len),
+            (0x8769, 4, 1, exif_ifd_off),
+        ] {
+            data.extend_from_slice(&tag.to_le_bytes());
+            data.extend_from_slice(&ftype.to_le_bytes());
+            data.extend_from_slice(&count.to_le_bytes());
+            data.extend_from_slice(&val.to_le_bytes());
+        }
+        data.extend_from_slice(&0u32.to_le_bytes());
+
+        // ExifIFD at 128: MakerNote (0x927C)
+        data.resize(exif_ifd_off as usize, 0);
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&0x927Cu16.to_le_bytes());
+        data.extend_from_slice(&7u16.to_le_bytes());
+        data.extend_from_slice(&4000u32.to_le_bytes());
+        data.extend_from_slice(&mn_off.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+
+        // SubIFD at 192: full-resolution 6048x4024 JPEG preview
+        data.resize(sub_ifd_off as usize, 0);
+        data.extend_from_slice(&2u16.to_le_bytes());
+        for (tag, val) in [(0x0201u16, full_off), (0x0202, full_len)] {
+            data.extend_from_slice(&tag.to_le_bytes());
+            data.extend_from_slice(&4u16.to_le_bytes());
+            data.extend_from_slice(&1u32.to_le_bytes());
+            data.extend_from_slice(&val.to_le_bytes());
+        }
+        data.extend_from_slice(&0u32.to_le_bytes());
+
+        // Nikon Type-3 MakerNote at 256
+        data.resize(mn_off as usize, 0);
+        data.extend_from_slice(b"Nikon\0\x02\x10\0\0");
+        data.extend_from_slice(b"II");
+        data.extend_from_slice(&42u16.to_le_bytes());
+        data.extend_from_slice(&mn_ifd_rel.to_le_bytes());
+
+        // MakerNote IFD at mn_base + 8: tag 0x0011 -> pifd_rel
+        data.resize((mn_base + mn_ifd_rel) as usize, 0);
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&0x0011u16.to_le_bytes());
+        data.extend_from_slice(&4u16.to_le_bytes());
+        data.extend_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&pifd_rel.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+
+        // PreviewIFD at mn_base + 40: 1620x1080 JPEG relative to mn_base
+        data.resize((mn_base + pifd_rel) as usize, 0);
+        data.extend_from_slice(&2u16.to_le_bytes());
+        for (tag, val) in [(0x0201u16, monitor_rel), (0x0202, monitor_len)] {
+            data.extend_from_slice(&tag.to_le_bytes());
+            data.extend_from_slice(&4u16.to_le_bytes());
+            data.extend_from_slice(&1u32.to_le_bytes());
+            data.extend_from_slice(&val.to_le_bytes());
+        }
+        data.extend_from_slice(&0u32.to_le_bytes());
+
+        data.resize((full_off + full_len) as usize, 0);
+        for (offset, width, height) in [
+            (small_off, 160u16, 120u16),
+            (mn_base + monitor_rel, 1620u16, 1080u16),
+            (full_off, 6048u16, 4024u16),
+        ] {
+            let start = offset as usize;
+            data[start..start + 8].copy_from_slice(&[
+                0xff,
+                0xd8,
+                0xff,
+                0xc0,
+                0,
+                11,
+                8,
+                height.to_be_bytes()[0],
+            ]);
+            data[start + 8] = height.to_be_bytes()[1];
+            data[start + 9..start + 11].copy_from_slice(&width.to_be_bytes());
+            data[start + 11] = 3;
+        }
+
+        let mut cursor = std::io::Cursor::new(&data);
+        let mon = extract_arw_from_reader(
+            &mut cursor,
+            data.len() as u64,
+            Path::new("DSC_0001.NEF"),
+            PreviewPreference::Monitor,
+        )
+        .unwrap();
+        assert_eq!(mon.jpeg_bytes.len(), monitor_len as usize);
+
+        cursor.set_position(0);
+        let full = extract_arw_from_reader(
+            &mut cursor,
+            data.len() as u64,
+            Path::new("DSC_0001.NEF"),
+            PreviewPreference::Largest,
+        )
+        .unwrap();
+        assert_eq!(full.jpeg_bytes.len(), full_len as usize);
     }
 }

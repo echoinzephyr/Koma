@@ -211,8 +211,8 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-60 bg-black/78 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-[#151822] border border-white/[0.12] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-60 bg-black/78 flex items-center justify-center p-4">
+      <div className="pv-modal-in w-full max-w-2xl bg-[var(--pv-panel)] border border-white/[0.12] overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -226,7 +226,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08]"
+            className="p-1 text-zinc-400 hover:text-white hover:bg-white/[0.08]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -239,7 +239,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
               type="button"
               disabled={preparing}
               onClick={() => void handlePickFile()}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#111216] font-semibold transition disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-[#111216] font-semibold transition disabled:opacity-50"
             >
               {preparing ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -249,7 +249,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
               选择机背产品图
             </button>
 
-            <label className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] cursor-pointer">
+            <label className="flex items-center gap-2 px-3 py-1.5 bg-white/[0.04] border border-white/[0.08] cursor-pointer">
               <input
                 type="checkbox"
                 checked={autoRemoveBg}
@@ -276,7 +276,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
           </p>
 
           {/* Interactive 4-Corner Visual Drag Calibrator */}
-          <div className="rounded-2xl border border-white/[0.1] bg-[#0b0d12] p-4 flex flex-col items-center justify-center min-h-[260px] relative">
+          <div className="border border-white/[0.1] oa-dark bg-[var(--pv-stage)] p-4 flex flex-col items-center justify-center min-h-[260px] relative">
             {preparing ? (
               <div className="flex flex-col items-center gap-2 text-zinc-400 py-14">
                 <Loader2 className="w-6 h-6 animate-spin text-amber-400" />
@@ -286,7 +286,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
               <div className="space-y-3 w-full flex flex-col items-center">
                 <div
                   ref={stageRef}
-                  className="relative inline-block select-none rounded-lg overflow-visible"
+                  className="relative inline-block select-none overflow-visible"
                   style={{
                     backgroundImage:
                       "linear-gradient(45deg, #1b1f2a 25%, transparent 25%), linear-gradient(-45deg, #1b1f2a 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1b1f2a 75%), linear-gradient(-45deg, transparent 75%, #1b1f2a 75%)",
@@ -298,7 +298,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                     alt="屏幕校准预览"
                     src={previewImg}
                     draggable={false}
-                    className="block max-w-full max-h-[300px] w-auto h-auto rounded-lg"
+                    className="block max-w-full max-h-[300px] w-auto h-auto"
                   />
 
                   {!valid && (
@@ -319,10 +319,10 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                         left: `${nx * 100}%`,
                         top: `${ny * 100}%`,
                       }}
-                      className={`absolute -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 flex items-center justify-center text-[9px] font-bold shadow-lg cursor-grab active:cursor-grabbing transition-transform ${
+                      className={`absolute -translate-x-1/2 -translate-y-1/2 w-5 h-5 border-2 flex items-center justify-center text-[9px] font-bold cursor-grab active:cursor-grabbing transition-transform ${
                         draggingCorner === idx
                           ? "bg-amber-400 border-white text-[#111216] scale-125"
-                          : "bg-[#151822]/90 border-amber-400 text-amber-300 hover:scale-115"
+                          : "bg-[var(--pv-panel)] border-amber-400 text-amber-300 hover:scale-115"
                       }`}
                     >
                       {idx + 1}
@@ -362,7 +362,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
               <button
                 type="button"
                 onClick={() => void handlePickFile()}
-                className="flex flex-col items-center gap-2.5 py-12 px-8 rounded-xl border border-dashed border-white/[0.15] hover:border-amber-400/50 text-zinc-400 hover:text-zinc-200 transition"
+                className="flex flex-col items-center gap-2.5 py-12 px-8 border border-dashed border-white/[0.15] hover:border-amber-400/50 text-zinc-400 hover:text-zinc-200 transition"
               >
                 <Upload className="w-7 h-7 text-amber-400/80" />
                 <span className="font-medium">点击选择机背产品图开始自动抠图与校准</span>
@@ -383,7 +383,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="例如 SIGMA fp L"
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-white/[0.05] border border-white/[0.1] text-zinc-100"
+                  className="w-full px-2.5 py-1.5 bg-white/[0.05] border border-white/[0.1] text-zinc-100"
                 />
               </label>
               <label className="space-y-1">
@@ -393,7 +393,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
                   placeholder="例如 SIGMA"
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-white/[0.05] border border-white/[0.1] text-zinc-100"
+                  className="w-full px-2.5 py-1.5 bg-white/[0.05] border border-white/[0.1] text-zinc-100"
                 />
               </label>
               <label className="col-span-2 space-y-1">
@@ -405,7 +405,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                   value={aliases}
                   onChange={(e) => setAliases(e.target.value)}
                   placeholder="例如 SIGMA fp L, FP L"
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-white/[0.05] border border-white/[0.1] text-zinc-100"
+                  className="w-full px-2.5 py-1.5 bg-white/[0.05] border border-white/[0.1] text-zinc-100"
                 />
               </label>
             </div>
@@ -417,7 +417,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-xs text-zinc-300"
+            className="px-4 py-1.5 bg-white/[0.06] hover:bg-white/[0.1] text-xs text-zinc-300"
           >
             取消
           </button>
@@ -425,7 +425,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
             type="button"
             disabled={saving || preparing || !previewImg || !valid}
             onClick={() => void handleSave()}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#111216] font-semibold text-xs disabled:opacity-50"
+            className="flex items-center gap-1.5 px-4 py-1.5 bg-amber-500 hover:bg-amber-400 text-[#111216] font-semibold text-xs disabled:opacity-50"
           >
             {saving ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />

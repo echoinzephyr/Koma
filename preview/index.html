@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Koma 拾帧 · 视觉概念预览</title>
+  <link rel="stylesheet" href="preview.css">
+  <script defer src="luminance.js"></script>
+  <script defer src="preview.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <!-- Koma's swallow from BrandIcon.tsx -->
+    <symbol id="bird" viewBox="44 52 42 27">
+      <path fill="currentColor" stroke="none" d="M 45.5 52.5 C 53.8 52.5, 61.2 55.2, 65.8 59.4 C 69 57.2, 73 55.2, 77.5 56.3 C 79.3 56.8, 81 58, 82.5 58.6 C 80 59.6, 78.5 60.9, 76.7 62.6 C 73.6 66.2, 71.2 71.8, 65.6 78 C 66.1 72.5, 65.3 68.8, 62.4 66.9 C 58 69.4, 52.2 72.8, 46 74.6 C 50.3 70.9, 54.2 67.7, 57.3 64.6 C 53 65.8, 49.1 66.6, 44.8 66.6 C 49.4 63.7, 54.1 61.2, 58.4 59.6 C 54.3 56.6, 50.1 54.4, 45.5 52.5 Z"/>
+    </symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+    <symbol id="focus" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6M7 9h10v6H7z"/></symbol>
+    <symbol id="home" viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v11h-7v-7h-4v7H3z"/></symbol>
+    <symbol id="full" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14m0 2v1.6"/></symbol>
+    <symbol id="left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M2 12h20m-7-7 7 7-7 7"/></symbol>
+    <symbol id="reject" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19L19 5"/></symbol>
+    <symbol id="stack" viewBox="0 0 24 24"><path d="M3 8h15v12H3zM6 5h15v12"/></symbol>
+  </svg>
+  <div id="app"></div>
+  <div id="notice" role="status"></div>
+  <dialog>
+    <form method="dialog"><button aria-label="关闭">×</button></form>
+    <small>KOMA　/　DESIGN PREVIEW</small>
+    <h2>试用拾帧</h2>
+    <p>用同一组湘南海岸的照片比较三套设计。切换时会保留当前帧、标记和曝光预览。</p>
+    <dl>
+      <dt>1　2　3　4</dt><dd>切换设计方案</dd>
+      <dt>←　→</dt><dd>上一帧 / 下一帧</dd>
+      <dt>G　空格</dt><dd>画廊 / 在画廊和检阅间切换</dd>
+      <dt>P　X　U</dt><dd>留片 / 弃片 / 清除标记</dd>
+      <dt>Esc</dt><dd>退出放大、返回画廊或欢迎页</dd>
+    </dl>
+    <p>在印样和光学终端中单击缩略图定位，再次单击进入检阅。档案室可直接点击照片检阅。单击大图放大或还原。光学终端的曝光尺可拖动，双击归零。</p>
+    <p>本地演示使用 12 张 AI 生成样片和模拟 EXIF。直方图取自样片亮度，曝光为屏幕近似预览。刷新后恢复初始状态，不读写相机或相册。</p>
+  </dialog>
+</body>
+</html>

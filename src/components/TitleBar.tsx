@@ -32,7 +32,7 @@ import {
   formatBytes,
   isPathOnMount,
 } from "../types/media";
-import { BrandIcon } from "./BrandIcon";
+import { KomaWordmark } from "./Archive";
 import { EjectIcon } from "./EjectIcon";
 
 export const TitleBar: React.FC = () => {
@@ -113,19 +113,21 @@ export const TitleBar: React.FC = () => {
       data-tauri-drag-region
       onDoubleClick={(e) => {
         if (
-          (e.target as HTMLElement).closest("button, input, [data-no-drag]")
+          (e.target as HTMLElement).closest(
+            "button, input, summary, details, [role='button'], [data-no-drag]",
+          )
         ) {
           return;
         }
         handleToggleMaximize();
       }}
-      className="h-11 shrink-0 bg-[var(--pv-topbar)] border-b border-white/[0.07] pl-3.5 pr-1 flex items-center justify-between gap-3 relative z-40"
+      className="oa-title h-11 shrink-0 bg-[var(--pv-topbar)] border-b border-white/[0.07] pl-3.5 pr-1 flex items-center justify-between gap-3 relative z-40"
     >
       {/* Left: Brand mark + Source Switcher Popover */}
       <div
+        data-tauri-drag-region
         className="flex items-center gap-2.5 min-w-0"
         ref={menuRef}
-        data-no-drag
       >
         {store.rootPath ? (
           <button
@@ -135,39 +137,33 @@ export const TitleBar: React.FC = () => {
               store.closeFolder();
             }}
             title="返回主页"
-            className="flex shrink-0 items-center gap-2 px-1.5 py-1 -ml-1.5 rounded-lg hover:bg-white/[0.06] text-zinc-100 transition active:scale-[0.98]"
+            className="flex shrink-0 items-center gap-2 px-1.5 py-1 -ml-1.5 hover:bg-white/[0.06] text-zinc-100 transition active:scale-[0.98]"
           >
-            <BrandIcon variant="small" className="w-6 h-6" />
-            <span className="hidden text-xs font-semibold whitespace-nowrap min-[1200px]:inline">
-              Koma 拾帧
-            </span>
+            <KomaWordmark/>
           </button>
         ) : (
-          <div className="flex shrink-0 items-center gap-2">
-            <BrandIcon variant="small" className="w-6 h-6" />
-            <span className="hidden text-xs font-semibold whitespace-nowrap min-[1200px]:inline">
-              Koma 拾帧
-            </span>
+          <div className="flex shrink-0 items-center gap-2 pointer-events-none">
+            <KomaWordmark/>
           </div>
         )}
 
-        <div className="relative flex items-center gap-1">
+        <div data-tauri-drag-region className="relative flex items-center gap-1">
           <button
             onClick={() => {
               setSourceMenuOpen((v) => !v);
               if (!sourceMenuOpen) void store.refreshDrives();
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs text-zinc-100 transition max-w-[240px]"
+            className="flex items-center gap-1.5 px-2.5 py-1 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs text-zinc-100 transition max-w-[240px]"
           >
-            {store.isSonyCard ? (
+            {store.isSonyCard || store.cameraBrand ? (
               <MemoryStick className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             ) : (
               <FolderOpen className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             )}
             <span className="font-medium truncate">{folderDisplay}</span>
-            {store.isSonyCard && (
+            {(store.cameraBadge || store.isSonyCard) && (
               <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 shrink-0">
-                SONY
+                {store.cameraBadge || "SONY"}
               </span>
             )}
             <ChevronDown
@@ -198,7 +194,7 @@ export const TitleBar: React.FC = () => {
                 }}
                 title={`安全弹出 ${activeDrive.label} (${activeDrive.letter})（会自动关闭当前浏览视图）`}
                 aria-label={`安全弹出 ${activeDrive.label} (${activeDrive.letter})`}
-                className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-amber-500/18 border border-white/[0.06] hover:border-amber-400/40 text-zinc-300 hover:text-amber-300 disabled:opacity-50 transition active:scale-95"
+                className="p-1.5 bg-white/[0.04] hover:bg-amber-500/18 border border-white/[0.06] hover:border-amber-400/40 text-zinc-300 hover:text-amber-300 disabled:opacity-50 transition active:scale-95"
               >
                 {ejecting ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
@@ -211,14 +207,14 @@ export const TitleBar: React.FC = () => {
 
           {/* Source Switcher Popover (replaces clunky permanent left sidebar) */}
           {sourceMenuOpen && (
-            <div className="pv-popover-in absolute left-0 top-full mt-2 w-80 rounded-2xl bg-[#15171f]/98 border border-white/[0.1] shadow-2xl backdrop-blur-xl p-3 space-y-3 z-50">
+            <div data-no-drag className="pv-popover-in absolute left-0 top-full mt-2 w-80 bg-[var(--pv-panel)] border border-white/[0.1] p-3 space-y-3 z-50">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-zinc-400">
                   存储卡、移动设备与本地磁盘
                 </span>
                 <button
                   onClick={() => void store.refreshDrives()}
-                  className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
+                  className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
                   title="刷新磁盘与存储卡"
                 >
                   <RefreshCw
@@ -260,8 +256,8 @@ export const TitleBar: React.FC = () => {
                           void store.openFolder(d.mountPath);
                         }
                       }}
-                      className={`w-full text-left px-3 py-2 rounded-xl border transition cursor-pointer ${
-                        d.isSonyCard
+                      className={`w-full text-left px-3 py-2 border transition cursor-pointer ${
+                        d.cameraBrand || d.isSonyCard
                           ? "bg-amber-500/[0.07] border-amber-500/25 hover:border-amber-400/60"
                           : "bg-white/[0.02] border-white/[0.05] hover:bg-white/[0.06]"
                       }`}
@@ -271,7 +267,7 @@ export const TitleBar: React.FC = () => {
                           {badge.isCard ? (
                             <MemoryStick
                               className={`w-3.5 h-3.5 shrink-0 ${
-                                d.isSonyCard ? "text-amber-400" : "text-sky-400"
+                                d.cameraBrand || d.isSonyCard ? "text-amber-400" : "text-sky-400"
                               }`}
                             />
                           ) : (
@@ -283,14 +279,14 @@ export const TitleBar: React.FC = () => {
                           )}
                           <span className="text-xs font-medium text-zinc-100 truncate">
                             {d.label} ({d.letter})
-                            {d.probing ? " · 检测中…" : d.probeTimedOut ? " · 检测超时" : ""}
+                            {d.probing ? " 检测中…" : d.probeTimedOut ? " 检测超时" : ""}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {(d.isSonyCard || d.canEject) && (
+                          {(d.cameraBrand || d.isSonyCard || d.canEject) && (
                             <span
-                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
-                                d.isSonyCard
+                              className={`text-[9px] font-bold px-1.5 py-0.5 ${
+                                d.cameraBrand || d.isSonyCard
                                   ? "bg-amber-500/20 text-amber-300"
                                   : "bg-sky-500/15 text-sky-300"
                               }`}
@@ -313,7 +309,7 @@ export const TitleBar: React.FC = () => {
                                   : (d.ejectBlockReason ?? "当前不可弹出")
                               }
                               aria-label={`安全弹出 ${d.label} (${d.letter})`}
-                              className={`p-1 rounded-md transition ${
+                              className={`p-1 transition ${
                                 d.canEject
                                   ? "text-zinc-400 hover:text-amber-300 hover:bg-amber-500/18"
                                   : "text-zinc-600 cursor-not-allowed"
@@ -328,10 +324,10 @@ export const TitleBar: React.FC = () => {
                           )}
                         </div>
                       </div>
-                      <div className="mt-1.5 h-1 rounded-full bg-white/[0.07] overflow-hidden">
+                      <div className="mt-1.5 h-1 bg-white/[0.07] overflow-hidden">
                         <div
-                          className={`h-full rounded-full ${
-                            d.isSonyCard
+                          className={`h-full ${
+                            d.cameraBrand || d.isSonyCard
                               ? "bg-amber-400"
                               : d.canEject
                                 ? "bg-sky-400"
@@ -344,7 +340,7 @@ export const TitleBar: React.FC = () => {
                         <span>可用 {formatBytes(d.freeBytes)}</span>
                         <span>
                           {d.hasDcim ? "DCIM" : ""}
-                          {d.hasSonyVideo ? " · 视频" : ""}
+                          {d.hasSonyVideo ? (d.hasDcim ? " / 视频" : "视频") : ""}
                         </span>
                       </div>
                     </div>
@@ -367,7 +363,7 @@ export const TitleBar: React.FC = () => {
                           void store.openFolder(folder);
                         }}
                         title={folder}
-                        className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] truncate transition"
+                        className="w-full text-left px-2.5 py-1.5 text-xs text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] truncate transition"
                       >
                         {folder}
                       </button>
@@ -382,7 +378,7 @@ export const TitleBar: React.FC = () => {
                     setSourceMenuOpen(false);
                     void store.browseAndOpenFolder();
                   }}
-                  className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold text-xs flex items-center justify-center gap-1.5 transition"
+                  className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold text-xs flex items-center justify-center gap-1.5 transition"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
                   浏览本地文件夹 (Ctrl+O)
@@ -393,24 +389,27 @@ export const TitleBar: React.FC = () => {
         </div>
 
         {store.scanStats && (
-          <span className="hidden md:inline text-[11px] text-zinc-500 tabular-nums truncate">
+          <span
+            data-tauri-drag-region
+            className="hidden md:inline text-[11px] text-zinc-500 tabular-nums truncate"
+          >
             {filtered.length} / {store.scanStats.totalGroups} 张
           </span>
         )}
       </div>
 
-      {/* Center: Clean Floating View Segmented Control */}
+      {/* Center: Workspace navigation */}
       {store.assets.length > 0 && (
         <div
-          data-no-drag
-          className="absolute left-1/2 -translate-x-1/2 flex items-center bg-white/[0.04] p-0.5 rounded-full border border-white/[0.06]"
+          data-tauri-drag-region
+          className="oa-nav"
         >
           <button
             onClick={() => store.setViewMode("grid")}
-            title="画廊网格 (G)"
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition ${
+            aria-current={store.viewMode==="grid"} title="画廊网格 (G)"
+            className={`flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium transition ${
               store.viewMode === "grid"
-                ? "bg-white/[0.12] text-zinc-100 shadow-sm"
+                ? "bg-white/[0.12] text-zinc-100 "
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -419,10 +418,10 @@ export const TitleBar: React.FC = () => {
           </button>
           <button
             onClick={() => store.setViewMode("loupe")}
-            title="大图查对焦 (Space)"
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition ${
+            aria-current={store.viewMode==="loupe"} title="大图查对焦 (Space)"
+            className={`flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium transition ${
               store.viewMode === "loupe"
-                ? "bg-white/[0.12] text-zinc-100 shadow-sm"
+                ? "bg-white/[0.12] text-zinc-100 "
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -431,10 +430,10 @@ export const TitleBar: React.FC = () => {
           </button>
           <button
             onClick={() => store.openCompareWithSelection()}
-            title="连拍并排对比 (C)"
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition ${
+            aria-current={store.viewMode==="compare"} title="连拍并排对比 (C)"
+            className={`flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium transition ${
               store.viewMode === "compare"
-                ? "bg-white/[0.12] text-zinc-100 shadow-sm"
+                ? "bg-white/[0.12] text-zinc-100 "
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
@@ -445,11 +444,11 @@ export const TitleBar: React.FC = () => {
       )}
 
       {/* Right: Actions + Native-style Frameless Window Controls */}
-      <div className="flex items-center gap-1 shrink-0" data-no-drag>
+      <div data-tauri-drag-region className="flex items-center gap-1 shrink-0">
         {store.assets.length > 0 && (
           <>
             {searchOpen || store.searchQuery ? (
-              <div className="flex items-center bg-white/[0.05] border border-white/[0.09] rounded-full px-2.5 py-0.5 w-40 transition-all">
+              <div data-no-drag className="flex items-center bg-white/[0.05] border border-white/[0.09] px-2.5 py-0.5 w-40 transition-all">
                 <Search className="w-3 h-3 text-zinc-500 shrink-0 mr-1.5" />
                 <input
                   ref={searchInputRef}
@@ -478,7 +477,7 @@ export const TitleBar: React.FC = () => {
               <button
                 onClick={() => setSearchOpen(true)}
                 title="搜索文件名、镜头或日期"
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
+                className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
               >
                 <Search className="w-3.5 h-3.5" />
               </button>
@@ -493,7 +492,7 @@ export const TitleBar: React.FC = () => {
                 }
               }}
               title="EXIF 参数与直方图 (I)"
-              className={`p-1.5 rounded-lg transition ${
+              className={`p-1.5 transition ${
                 store.rightPanelOpen && store.rightPanelTab === "exif"
                   ? "bg-white/[0.1] text-zinc-100"
                   : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
@@ -518,7 +517,7 @@ export const TitleBar: React.FC = () => {
                   ? "轻量调整面板 (E)"
                   : "请先选中一张照片再打开轻量调整 (E)"
               }
-              className={`p-1.5 rounded-lg transition ${
+              className={`p-1.5 transition ${
                 store.rightPanelOpen && store.rightPanelTab === "edit"
                   ? "bg-amber-500/20 text-amber-300"
                   : hasSelectedPhoto
@@ -532,7 +531,7 @@ export const TitleBar: React.FC = () => {
             <button
               onClick={() => store.openCreativeStudio()}
               title="创意工坊 智能相机排版"
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.06] hover:bg-amber-500/20 border border-white/[0.08] hover:border-amber-400/40 text-zinc-200 hover:text-amber-200 transition"
+              className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium bg-white/[0.06] hover:bg-amber-500/20 border border-white/[0.08] hover:border-amber-400/40 text-zinc-200 hover:text-amber-200 transition"
             >
               <Sparkles className="w-3 h-3 text-amber-400" />
               <span className="hidden lg:inline">创意工坊</span>
@@ -541,7 +540,7 @@ export const TitleBar: React.FC = () => {
             <button
               onClick={() => store.setExportModalOpen(true)}
               title="批量导出 (Ctrl+E)"
-              className="ml-1 flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] transition"
+              className="ml-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] transition"
             >
               <Download className="w-3 h-3" />
               导出
@@ -554,10 +553,19 @@ export const TitleBar: React.FC = () => {
           </>
         )}
 
+        <details data-no-drag className="oa-more" onBlur={e=>{
+          if(!e.currentTarget.contains(e.relatedTarget as Node|null)) e.currentTarget.open=false;
+        }} onKeyDown={e=>{if(e.key==="Escape")e.currentTarget.open=false;}}>
+          <summary>{store.settings.uiLanguage==="en"?"More":"更多"} ▾</summary>
+          <div onClick={e=>e.currentTarget.closest("details")?.removeAttribute("open")}>
+            <button onClick={()=>store.setShortcutsModalOpen(true)}>{store.settings.uiLanguage==="en"?"Shortcuts":"快捷键"}</button>
+            <button onClick={()=>store.setSettingsModalOpen(true)}>{store.settings.uiLanguage==="en"?"Settings":"设置"}</button>
+          </div>
+        </details>
         <button
           onClick={() => store.setShortcutsModalOpen(true)}
           title="快捷键速查 (?)"
-          className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
+          className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
         >
           <HelpCircle className="w-3.5 h-3.5" />
         </button>
@@ -565,32 +573,32 @@ export const TitleBar: React.FC = () => {
         <button
           onClick={() => store.setSettingsModalOpen(true)}
           title="设置与缓存"
-          className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
+          className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
         >
           <Settings className="w-3.5 h-3.5" />
         </button>
 
-        <div className="h-4 w-px bg-white/[0.08] mx-1.5" />
+        <div className="h-4 w-px bg-white/[0.08] mx-1.5 pointer-events-none" />
 
         {/* Frameless Windows controls */}
         <button
           onClick={handleMinimize}
           title="最小化"
-          className="w-9 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition"
+          className="w-9 h-8 flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition"
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={handleToggleMaximize}
           title={isMaximized ? "还原" : "最大化"}
-          className="w-9 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition"
+          className="w-9 h-8 flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition"
         >
           <Square className="w-3 h-3" />
         </button>
         <button
           onClick={handleClose}
           title="关闭"
-          className="w-9 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-white hover:bg-rose-600/90 transition"
+          className="w-9 h-8 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-rose-600/90 transition"
         >
           <X className="w-4 h-4" />
         </button>

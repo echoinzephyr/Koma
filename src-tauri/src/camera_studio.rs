@@ -557,8 +557,9 @@ fn prepare_studio_output_dir(output_dir: &Path) -> Result<PathBuf, String> {
 fn reject_camera_card(path: &Path) -> Result<(), String> {
     let mount = crate::storage_device::mount(path).map(PathBuf::from);
     let is_card = path.ancestors().chain(mount.as_deref()).any(|root| {
-        let (sony, dcim, _) = crate::drives::probe_sony_card_structure(root);
-        sony || dcim
+        let probe = crate::drives::probe_camera_card_structure(root);
+        probe.is_camera_card()
+            || probe.has_dcim
             || root
                 .file_name()
                 .is_some_and(|name| name.eq_ignore_ascii_case("DCIM"))

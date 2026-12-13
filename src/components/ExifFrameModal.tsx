@@ -310,12 +310,12 @@ export const ExifFrameModal: React.FC = () => {
   };
 
   return (
-    <div className="pv-backdrop-in fixed inset-0 z-50 bg-black/78 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="pv-modal-in w-full max-w-6xl h-[86vh] rounded-2xl bg-[var(--pv-panel)] border border-white/[0.1] shadow-2xl flex flex-col overflow-hidden">
+    <div className="pv-backdrop-in fixed inset-0 z-50 bg-black/78 flex items-center justify-center p-4">
+      <div className="oa-framing pv-modal-in w-full max-w-6xl h-[86vh] bg-[var(--pv-panel)] border border-white/[0.1] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="h-13 shrink-0 px-4 bg-[var(--pv-topbar)] border-b border-white/[0.07] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-400 shrink-0">
+            <div className="w-7 h-7 bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-400 shrink-0">
               <Frame className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -336,7 +336,7 @@ export const ExifFrameModal: React.FC = () => {
           <button
             type="button"
             onClick={() => store.closeExifFrame()}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition shrink-0"
+            className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition shrink-0"
             title="关闭 (Esc)"
           >
             <X className="w-4 h-4" />
@@ -346,12 +346,12 @@ export const ExifFrameModal: React.FC = () => {
         {/* Workspace */}
         <div className="flex-1 min-h-0 flex overflow-hidden">
           {/* Left: Live Canvas Stage + Optional Multi-Photo Strip */}
-          <div className="flex-1 min-w-0 flex flex-col bg-[var(--pv-stage)] overflow-hidden">
+          <div className="oa-dark flex-1 min-w-0 flex flex-col bg-[var(--pv-stage)] overflow-hidden">
             <div className="flex-1 min-h-0 relative flex items-center justify-center p-6 overflow-hidden darkroom-canvas">
               {!currentAsset ? (
                 <div className="text-xs text-zinc-500">未找到可用照片素材</div>
               ) : sourceError ? (
-                <div className="text-xs text-rose-300 bg-rose-950/60 border border-rose-500/30 rounded-xl px-4 py-3 max-w-md text-center">
+                <div className="text-xs text-rose-300 bg-rose-950/60 border border-rose-500/30 px-4 py-3 max-w-md text-center">
                   {sourceError}
                 </div>
               ) : loadingSource && !sourceImg ? (
@@ -385,7 +385,7 @@ export const ExifFrameModal: React.FC = () => {
                     captionDragRef.current = null;
                   }}
                   title="上下拖动可微调底部署名垂直位置"
-                  className="max-w-full max-h-full object-contain rounded-lg shadow-2xl cursor-ns-resize select-none"
+                  className="max-w-full max-h-full object-contain cursor-ns-resize select-none"
                 />
               )}
 
@@ -393,13 +393,13 @@ export const ExifFrameModal: React.FC = () => {
               {currentAsset && (
                 <div className="absolute top-3 left-3 flex items-center gap-1.5 pointer-events-none">
                   {frameOutput && (
-                    <span className="px-2.5 py-1 rounded-full bg-black/65 border border-white/[0.1] text-[10.5px] text-zinc-200 font-mono backdrop-blur-md">
+                    <span className="px-2.5 py-1 bg-black/65 border border-white/[0.1] text-[10.5px] text-zinc-200 font-mono ">
                       {frameOutput.totalW} × {frameOutput.totalH} px
                       {frame && !frame.full ? " · 嵌入预览" : ""}
                     </span>
                   )}
                   {showOriginal && (
-                    <span className="px-2.5 py-1 rounded-full bg-amber-500 text-[var(--pv-accent-fg)] text-[10.5px] font-bold">
+                    <span className="px-2.5 py-1 bg-amber-500 text-[var(--pv-accent-fg)] text-[10.5px] font-bold">
                       对比原图 (Before)
                     </span>
                   )}
@@ -413,7 +413,7 @@ export const ExifFrameModal: React.FC = () => {
                   onMouseDown={() => setShowOriginal(true)}
                   onMouseUp={() => setShowOriginal(false)}
                   onMouseLeave={() => setShowOriginal(false)}
-                  className="absolute bottom-3 right-3 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/65 hover:bg-black/85 border border-white/[0.12] text-[11px] text-zinc-200 backdrop-blur-md transition active:scale-95"
+                  className="absolute bottom-3 right-3 flex items-center gap-1.5 px-3 py-1.5 bg-black/65 hover:bg-black/85 border border-white/[0.12] text-[11px] text-zinc-200 transition active:scale-95"
                 >
                   <Eye className="w-3.5 h-3.5 text-amber-400" />
                   按住对比原图
@@ -423,7 +423,7 @@ export const ExifFrameModal: React.FC = () => {
 
             {/* Bottom Strip when multiple photos were selected */}
             {orderedAssets.length > 1 && (
-              <div className="h-[84px] shrink-0 px-3 bg-[#111319] border-t border-white/[0.06] flex items-center gap-2">
+              <div className="h-[84px] shrink-0 px-3 bg-[var(--pv-panel)] border-t border-white/[0.06] flex items-center gap-2">
                 <div className="text-[10.5px] text-zinc-400 tabular-nums shrink-0 pr-1">
                   切换照片 ({orderedAssets.length})
                 </div>
@@ -432,7 +432,7 @@ export const ExifFrameModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => stripRef.current?.scrollBy({ left: -320, behavior: "smooth" })}
-                    className="p-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 shrink-0 transition"
+                    className="p-1 bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 shrink-0 transition"
                     title="向左滚动"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
@@ -459,7 +459,7 @@ export const ExifFrameModal: React.FC = () => {
                         type="button"
                         onClick={() => setActiveId(a.id)}
                         title={`切换到 ${a.stem}`}
-                        className={`relative h-14 aspect-[3/2] rounded-lg overflow-hidden border shrink-0 transition ${
+                        className={`relative h-14 aspect-[3/2] overflow-hidden border shrink-0 transition ${
                           active
                             ? "border-amber-400 ring-1 ring-amber-400/40"
                             : "border-white/[0.1] hover:border-white/[0.3] opacity-75 hover:opacity-100"
@@ -481,7 +481,7 @@ export const ExifFrameModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => stripRef.current?.scrollBy({ left: 320, behavior: "smooth" })}
-                    className="p-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 shrink-0 transition"
+                    className="p-1 bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 shrink-0 transition"
                     title="向右滚动"
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -503,7 +503,7 @@ export const ExifFrameModal: React.FC = () => {
                       key={st.id}
                       type="button"
                       onClick={() => setFrameStyle(st.id)}
-                      className={`w-full text-left px-3 py-2 rounded-xl border transition ${
+                      className={`w-full text-left px-3 py-2 border transition ${
                         frameStyle === st.id
                           ? "bg-amber-500/12 border-amber-400/60"
                           : "bg-white/[0.025] border-white/[0.06] hover:border-white/[0.16]"
@@ -517,10 +517,10 @@ export const ExifFrameModal: React.FC = () => {
               </div>
 
               {/* Padding & Typography Fine-tuning */}
-              <div className="rounded-xl bg-white/[0.025] border border-white/[0.06] p-3 space-y-3">
+              <div className="bg-white/[0.025] border border-white/[0.06] p-3 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] text-zinc-300">边框留白</span>
-                  <div className="inline-flex bg-[#0b0d12] p-0.5 rounded-lg border border-white/[0.08]">
+                  <div className="inline-flex bg-[var(--pv-input)] p-0.5 border border-white/[0.08]">
                     {(
                       [
                         ["compact", "紧凑"],
@@ -532,7 +532,7 @@ export const ExifFrameModal: React.FC = () => {
                         key={val}
                         type="button"
                         onClick={() => setFramePadding(val)}
-                        className={`px-2 py-0.5 rounded-md text-[10.5px] transition ${
+                        className={`px-2 py-0.5 text-[10.5px] transition ${
                           framePadding === val
                             ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold"
                             : "text-zinc-400 hover:text-zinc-100"
@@ -597,7 +597,7 @@ export const ExifFrameModal: React.FC = () => {
                     onChange={(e) => setCaptionOffset(Number(e.target.value))}
                     className="pro-slider w-full"
                   />
-                  {frame?.warning}{" "}
+                  {frame?.warning}{""}
                   {frame?.textOverflow && (
                     <p className="text-[10.5px] text-amber-300">
                       文字超出当前版面，可调小字号或调整署名位置。
@@ -653,22 +653,22 @@ export const ExifFrameModal: React.FC = () => {
                     value={customCaption}
                     onChange={(e) => setCustomCaption(e.target.value)}
                     placeholder="留空则默认显示机身与镜头参数"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b0d12] border border-white/[0.1] text-zinc-100 placeholder:text-zinc-600 text-[11px] focus:outline-none focus:border-amber-500/50"
+                    className="w-full px-2.5 py-1.5 bg-[var(--pv-input)] border border-white/[0.1] text-zinc-100 placeholder:text-zinc-600 text-[11px] focus:outline-none focus:border-amber-500/50"
                   />
                 </div>
               </div>
 
               {/* Output Spec */}
-              <div className="rounded-xl bg-white/[0.025] border border-white/[0.06] p-3 space-y-2.5">
+              <div className="bg-white/[0.025] border border-white/[0.06] p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-zinc-400 shrink-0">输出格式</span>
-                  <div className="inline-flex bg-[#0b0d12] p-0.5 rounded-lg border border-white/[0.08]">
+                  <div className="inline-flex bg-[var(--pv-input)] p-0.5 border border-white/[0.08]">
                     {OUTPUT_FORMATS.map((fmt) => (
                       <button
                         key={fmt.id}
                         type="button"
                         onClick={() => setOutputFormat(fmt.id)}
-                        className={`px-2 py-0.5 rounded-md text-[10px] transition ${
+                        className={`px-2 py-0.5 text-[10px] transition ${
                           outputFormat === fmt.id
                             ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold"
                             : "text-zinc-500 hover:text-zinc-200"
@@ -682,7 +682,7 @@ export const ExifFrameModal: React.FC = () => {
 
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-zinc-400 shrink-0">输出尺寸</span>
-                  <div className="inline-flex bg-[#0b0d12] p-0.5 rounded-lg border border-white/[0.08]">
+                  <div className="inline-flex bg-[var(--pv-input)] p-0.5 border border-white/[0.08]">
                     {[
                       { v: null as number | null, l: "原尺寸" },
                       { v: 4000, l: "4000" },
@@ -695,7 +695,7 @@ export const ExifFrameModal: React.FC = () => {
                           setCustomEdgeMode(false);
                           setMaxLongEdge(opt.v);
                         }}
-                        className={`px-2 py-0.5 rounded-md text-[10px] transition ${
+                        className={`px-2 py-0.5 text-[10px] transition ${
                           !customEdgeMode && maxLongEdge === opt.v
                             ? "bg-white/[0.14] text-zinc-100 font-medium"
                             : "text-zinc-500 hover:text-zinc-200"
@@ -710,7 +710,7 @@ export const ExifFrameModal: React.FC = () => {
                         setCustomEdgeMode(true);
                         setMaxLongEdge(customEdgeValue);
                       }}
-                      className={`px-2 py-0.5 rounded-md text-[10px] transition ${
+                      className={`px-2 py-0.5 text-[10px] transition ${
                         customEdgeMode
                           ? "bg-white/[0.14] text-zinc-100 font-medium"
                           : "text-zinc-500 hover:text-zinc-200"
@@ -735,7 +735,7 @@ export const ExifFrameModal: React.FC = () => {
                         setCustomEdgeValue(next);
                         setMaxLongEdge(next);
                       }}
-                      className="text-[11px] text-amber-300 font-semibold border border-white/[0.1] bg-[#0b0d12] px-2 py-0.5"
+                      className="text-[11px] text-amber-300 font-semibold border border-white/[0.1] bg-[var(--pv-input)] px-2 py-0.5"
                       inputClassName="w-20 text-[11px] py-0.5"
                       title="点击输入自定义长边像素（640–12000）"
                       ariaLabel="自定义输出最大长边像素"
@@ -775,7 +775,7 @@ export const ExifFrameModal: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 text-[10.5px]">
                     <span className="text-zinc-400">编码规格</span>
                     <span className="text-emerald-300/90 font-medium">
-                      {outputFormat === "png" ? "无损 · 8-bit RGB" : "无损 WebP · 体积更小"}
+                      {outputFormat ==="png" ? "无损 · 8-bit RGB" : "无损 WebP · 体积更小"}
                     </span>
                   </div>
                 )}
@@ -783,10 +783,10 @@ export const ExifFrameModal: React.FC = () => {
 
               {/* Saved Result Card */}
               {lastSaved && (
-                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/35 p-3 space-y-2">
+                <div className="bg-emerald-500/10 border border-emerald-500/35 p-3 space-y-2">
                   <div className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5" />
-                    {lastSaved.copiedToClipboard ? "已保存并复制到剪贴板" : "相框图片已保存到本地"}
+                    {lastSaved.copiedToClipboard ?"已保存并复制到剪贴板" : "相框图片已保存到本地"}
                   </div>
                   <div
                     className="text-[10px] text-zinc-400 truncate font-mono"
@@ -798,7 +798,7 @@ export const ExifFrameModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void api.revealInExplorer(lastSaved.outputPath)}
-                      className="flex-1 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-[11px] flex items-center justify-center gap-1 transition"
+                      className="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-[11px] flex items-center justify-center gap-1 transition"
                     >
                       <FolderSearch className="w-3.5 h-3.5" />
                       在资源管理器中定位
@@ -808,7 +808,7 @@ export const ExifFrameModal: React.FC = () => {
                         type="button"
                         onClick={() => void retryCopy()}
                         title={lastSaved.clipboardError}
-                        className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px] transition"
+                        className="px-2.5 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px] transition"
                       >
                         重试复制
                       </button>
@@ -819,7 +819,7 @@ export const ExifFrameModal: React.FC = () => {
             </div>
 
             {/* Footer */}
-            <div className="p-3.5 bg-[#12141c] border-t border-white/[0.07] space-y-2.5">
+            <div className="p-3.5 bg-[var(--pv-panel)] border-t border-white/[0.07] space-y-2.5">
               {outputFormat === "jpg" && (
                 <label className="flex gap-2 items-center text-xs text-zinc-300 mb-2">
                   <input
@@ -834,7 +834,7 @@ export const ExifFrameModal: React.FC = () => {
                 type="button"
                 onClick={() => void pickOutputDir()}
                 title={`保存目录：${effectiveOutputDir}（点击更改）`}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] text-left transition"
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] text-left transition"
               >
                 <div className="flex items-center gap-1.5 min-w-0">
                   <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -857,7 +857,7 @@ export const ExifFrameModal: React.FC = () => {
                     showOriginal
                   }
                   onClick={() => void handleSave(false)}
-                  className="py-2 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] disabled:opacity-40 text-zinc-100 font-medium text-xs flex items-center justify-center gap-1.5 transition"
+                  className="py-2 px-3 bg-white/[0.07] hover:bg-white/[0.13] disabled:opacity-40 text-zinc-100 font-medium text-xs flex items-center justify-center gap-1.5 transition"
                 >
                   {saving ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -877,7 +877,7 @@ export const ExifFrameModal: React.FC = () => {
                     showOriginal
                   }
                   onClick={() => void handleSave(true)}
-                  className="py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[var(--pv-accent-fg)] font-semibold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-amber-500/20 transition"
+                  className="py-2 px-3 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[var(--pv-accent-fg)] font-semibold text-xs flex items-center justify-center gap-1.5 shadow-amber-500/20 transition"
                 >
                   {saving ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />

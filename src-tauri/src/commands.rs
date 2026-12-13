@@ -813,8 +813,13 @@ fn collect_storage_profiles(
 
         let (probe, effective_media, override_mode, read_concurrency, export_streams) =
             scheduler().inspect_mount(&mount_path, legacy_mechanical, overrides, refresh);
-        let is_sony_card = dtype == 2
-            && crate::drives::probe_sony_card_structure(Path::new(&mount_path)).0;
+        let card_probe = if dtype == 2 {
+            Some(crate::drives::probe_camera_card_structure(Path::new(&mount_path)))
+        } else {
+            None
+        };
+        let is_sony_card = card_probe.as_ref().is_some_and(|p| p.is_sony_card());
+        let camera_brand = card_probe.and_then(|p| p.brand_id);
 
         profiles.push(StorageVolumeProfile {
             letter,
@@ -829,6 +834,7 @@ fn collect_storage_profiles(
             read_concurrency,
             export_streams,
             is_sony_card,
+            camera_brand,
             total_bytes,
             free_bytes,
         });
@@ -857,6 +863,7 @@ fn collect_storage_profiles(
         read_concurrency,
         export_streams,
         is_sony_card: false,
+        camera_brand: None,
         total_bytes: 0,
         free_bytes: 0,
     }]
@@ -1486,6 +1493,37 @@ pub fn copy_file_path_to_clipboard(path: String) -> Result<(), String> {
         return Err(format!("找不到文件: {path}"));
     }
     copy_files_to_clipboard(&[target])
+}
+
+#[tauri::command]
+pub fn get_camera_profiles_summary() -> crate::profiles::ProfilesSummary {
+    crate::profiles::profiles_summary()
+}
+
+#[tauri::command]
+pub fn reload_camera_profiles(
+    state: State<'_, AppState>,
+) -> crate::profiles::ProfilesSummary {
+    crate::profiles::reload_profiles(&state.paths.profiles_dir())
+}
+
+#[tauri::command]
+pub fn open_profiles_dir(state: State<'_, AppState>) -> Result<String, String> {
+    let dir = state.paths.profiles_dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("无法创建配置目录 {}: {e}", dir.display()))?;
+    crate::platform::open_with_default_app(&dir)?;
+    Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn export_sample_profile(
+    brand_id: String,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let dst = crate::profiles::export_sample_profile(&state.paths.profiles_dir(), &brand_id)?;
+    let _ = crate::profiles::reload_profiles(&state.paths.profiles_dir());
+    Ok(dst.to_string_lossy().to_string())
 }
 
 #[cfg(test)]

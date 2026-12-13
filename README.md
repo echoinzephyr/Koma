@@ -19,6 +19,16 @@
 
 Coming back from a shoot with a card full of `ARW + JPG` files, Windows Photos is too slow and Lightroom catalog imports are too heavy when you just want to cull quickly, frame a few picks with EXIF borders to share, and send the keepers to PhotoCraft, Lightroom, darktable, or Capture One. **Koma** focuses on the fast culling and handoff stage between inserting your memory card and heavy retouching.
 
+## Optical Archive
+
+![Koma photo review with a dark viewing area, filmstrip and RGB histogram](docs/optical-archive.webp)
+
+The welcome page opens like a photo annual. Browse by date, use the frame number to find your place, and look for the swallow beside each pick. Review and comparison keep the photographs on a neutral dark background.
+
+New and upgraded profiles start with paper white and signal green. Under **Settings → Appearance → Optical Archive**, you can restore your previous colors after upgrading, choose one of four covers or import a local JPEG, PNG or WebP. Koma saves a separate cover copy in the profile, outside the settings backup.
+
+Open [the interactive demo](preview/index.html) locally, or run `node preview/pack.mjs` to create a self-contained `.cache/koma-preview/Koma.html`. Press **4** for Optical Archive and **1–3** for the earlier designs. The demo uses AI-generated images, simulated camera data and a mock export screen.
+
 ## Key Features
 
 ### 1. Instant Memory Card Detection and Fast Browsing

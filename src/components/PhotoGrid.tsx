@@ -1,3 +1,4 @@
+import { FrameCorners, PickMark } from "./Archive";
 import React, {
   useEffect,
   useLayoutEffect,
@@ -203,8 +204,8 @@ const SmartThumb: React.FC<{
           }}
           className={`w-full h-full ${
             fit === "contain"
-              ? "object-contain p-1 group-hover:scale-[1.015]"
-              : "object-cover group-hover:scale-[1.03]"
+              ? "object-contain"
+              : "object-cover"
           } transition-all duration-200 ${
             loaded ? "opacity-100" : "opacity-0"
           } ${dimmed ? "opacity-30 grayscale-[60%]" : ""}`}
@@ -216,21 +217,7 @@ const SmartThumb: React.FC<{
 
 export const PhotoGrid: React.FC = () => {
   const store = usePhotoStore();
-  const filtered = useMemo(
-    () => selectFilteredAssets(store),
-    [
-      store.assets,
-      store.selectedDate,
-      store.lensFilter,
-      store.editedOnly,
-      store.minRating,
-      store.formatFilter,
-      store.flagFilter,
-      store.colorLabelFilter,
-      store.searchQuery,
-      store.sortMode,
-    ],
-  );
+  const filtered = selectFilteredAssets(store);
   const parentRef = useRef<HTMLDivElement | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -262,6 +249,15 @@ export const PhotoGrid: React.FC = () => {
   }, [store.rootPath]);
 
   const cols = store.gridCols;
+  const grid = { x:16, y:14, gap:12, header:64, caption:store.settings.showCardExif?44:28 };
+  const [gridWidth,setGridWidth]=useState(0);
+  useLayoutEffect(()=>{
+    const el=parentRef.current;
+    if(!el) return;
+    const observer=new ResizeObserver(()=>setGridWidth(el.clientWidth));
+    observer.observe(el);
+    return ()=>observer.disconnect();
+  },[filtered.length>0]);
   const isTimeSort =
     store.sortMode === "timeDesc" || store.sortMode === "timeAsc";
 
@@ -411,7 +407,7 @@ export const PhotoGrid: React.FC = () => {
   }, [visibleAssets, cols, showDateGroups]);
 
   const showMonthScrubber = showDateGroups && monthAnchors.length >= 2;
-  const estPhotoRowHeight = Math.max(170, Math.round(1080 / cols) + 46);
+  const estPhotoRowHeight = Math.max(1, ((gridWidth || 1080)-2*grid.x-(cols-1)*grid.gap)/cols*2/3)+grid.caption+grid.gap;
 
   const layoutKey = [
     store.rootPath ?? "",
@@ -424,6 +420,8 @@ export const PhotoGrid: React.FC = () => {
     store.searchQuery,
     store.sortMode,
     cols,
+    grid.caption,
+    store.colorLabelFilter,
     showDateGroups ? "1" : "0",
     store.burstStacking ? "1" : "0",
   ].join("|");
@@ -440,8 +438,8 @@ export const PhotoGrid: React.FC = () => {
     [],
   );
   const initialScrollOffset = initialSaved?.scrollTop ?? 0;
-  const cachedPhotoRowH = initialSaved?.photoRowH ?? estPhotoRowHeight;
-  const cachedHeaderRowH = initialSaved?.headerRowH ?? 48;
+  const cachedPhotoRowH = gridWidth ? estPhotoRowHeight : (initialSaved?.photoRowH ?? estPhotoRowHeight);
+  const cachedHeaderRowH = initialSaved?.headerRowH ?? grid.header;
   const latestScrollTopRef = useRef<number>(initialScrollOffset);
 
   const rowVirtualizer = useVirtualizer({
@@ -535,7 +533,7 @@ export const PhotoGrid: React.FC = () => {
         const offsetInfo = rowVirtualizer.getOffsetForIndex(activeRowIdx, "start");
         const targetTop =
           offsetInfo !== undefined
-            ? Math.max(0, Math.round(offsetInfo[0] - saved.activeCardViewportTop + 14))
+            ? Math.max(0, Math.round(offsetInfo[0] - saved.activeCardViewportTop + grid.y))
             : saved.scrollTop;
         el.scrollTop = targetTop;
         rowVirtualizer.scrollToOffset(targetTop);
@@ -557,13 +555,24 @@ export const PhotoGrid: React.FC = () => {
 
   // Re-measure cleanly whenever columns or date-grouping mode changes after mount
   const didMountMeasureRef = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!didMountMeasureRef.current) {
       didMountMeasureRef.current = true;
       return;
     }
+    const el = parentRef.current;
+    const active = store.activeAssetId;
+    const anchor = active && el?.querySelector<HTMLElement>(`[data-asset-card="${CSS.escape(active)}"]`);
+    const offset = anchor && el ? anchor.getBoundingClientRect().top - el.getBoundingClientRect().top : null;
     rowVirtualizer.measure();
-  }, [cols, showDateGroups]);
+    if (active && el && offset !== null && offset >= 0 && offset < el.clientHeight) {
+      const index = assetRowIndexMap.get(active);
+      if (index !== undefined) {
+        const target = rowVirtualizer.getVirtualItems().find(row=>row.index===index)?.start;
+        if (target !== undefined) rowVirtualizer.scrollToOffset(Math.max(0,target - offset + grid.y));
+      }
+    }
+  }, [cols, showDateGroups, gridWidth, grid.caption]);
 
   // Keep active asset scrolled into view ONLY on keyboard navigation
   // (NEVER yanks scrollback while mouse-scrolling or clicking cards!)
@@ -660,10 +669,10 @@ export const PhotoGrid: React.FC = () => {
     let lastClientY = e.clientY;
     let rafId: number | null = null;
 
-    const padLeft = 16; // pl-4
-    const padRight = 16; // pr-4
-    const padY = 14; // py-3.5
-    const gap = 12; // gap-3
+    const padLeft = grid.x;
+    const padRight = grid.x;
+    const padY = grid.y;
+    const gap = grid.gap;
 
     const getLiveRowRange = (r: number): [number, number] => {
       const m = rowVirtualizer.measurementsCache[r];
@@ -673,7 +682,7 @@ export const PhotoGrid: React.FC = () => {
       const prev = r > 0 ? rowVirtualizer.measurementsCache[r - 1] : undefined;
       const top = prev ? padY + prev.end : padY;
       const fallbackH =
-        virtualRows[r].type === "header" ? 48 : estPhotoRowHeight;
+        virtualRows[r].type === "header" ? grid.header : estPhotoRowHeight;
       return [top, fallbackH];
     };
 
@@ -861,7 +870,7 @@ export const PhotoGrid: React.FC = () => {
         </div>
         <button
           onClick={() => store.resetFilters()}
-          className="mt-3 px-4 py-1.5 rounded-full text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition"
+          className="mt-3 px-4 py-1.5 text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition"
         >
           清除筛选条件
         </button>
@@ -958,7 +967,7 @@ export const PhotoGrid: React.FC = () => {
             }
           }}
           title="点击回到当天起始位置"
-          className="pv-popover-in absolute top-3 left-5 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#161923]/90 hover:bg-[#1d212e] border border-white/[0.12] shadow-xl backdrop-blur-xl text-[11px] text-zinc-200 transition active:scale-95"
+          className="pv-popover-in absolute top-3 left-5 z-20 flex items-center gap-1.5 px-3 py-1 bg-[var(--pv-panel)] hover:bg-[var(--pv-panel)] border border-white/[0.12] text-[11px] text-zinc-200 transition active:scale-95"
         >
           <Calendar className="w-3 h-3 text-amber-400" />
           <span className="font-semibold tabular-nums">
@@ -979,7 +988,7 @@ export const PhotoGrid: React.FC = () => {
           className="pv-timeline-wrap absolute right-3.5 top-1/2 -translate-y-1/2 z-20 pl-5 py-3 max-h-[72%] flex items-center"
           title="指针靠近展开，点击快速跳转到对应月份"
         >
-          <div className="pv-timeline-rail flex flex-col items-end gap-0.5 py-2 px-1 rounded-xl border border-transparent max-h-full overflow-y-auto no-scrollbar">
+          <div className="pv-timeline-rail flex flex-col items-end gap-0.5 py-2 px-1 border border-transparent max-h-full overflow-y-auto no-scrollbar">
             {monthAnchors.map((anchor, idx) => {
               const active = anchor.monthKey === activeMonthKey;
               const prevYear = idx > 0 ? monthAnchors[idx - 1].year : "";
@@ -995,7 +1004,7 @@ export const PhotoGrid: React.FC = () => {
                     jumpToRow(anchor.rowIndex);
                   }}
                   title={`${anchor.year} 年 ${anchor.monthNum} 月 · ${anchor.count} 张`}
-                  className={`group/tick flex items-center justify-end h-5 px-1.5 rounded-md transition whitespace-nowrap ${
+                  className={`group/tick flex items-center justify-end h-5 px-1.5 transition whitespace-nowrap ${
                     active
                       ? "pv-timeline-active"
                       : "hover:bg-white/[0.08]"
@@ -1013,10 +1022,10 @@ export const PhotoGrid: React.FC = () => {
                       : anchor.shortLabel}
                   </span>
                   <span
-                    className={`rounded-full shrink-0 transition-all ${
+                    className={`shrink-0 transition-all ${
                       active
-                        ? "w-3.5 h-[3px] bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.45)]"
-                        : "w-2 h-[2px] bg-white/[0.26] group-hover/tick:w-3 group-hover/tick:bg-zinc-200"
+                        ? "w-3.5 h-[3px] bg-amber-400"
+                        : "w-2 h-[2px] bg-[var(--pv-text)]/35 group-hover/tick:w-3 group-hover/tick:bg-[var(--pv-text)]"
                     }`}
                   />
                 </button>
@@ -1036,7 +1045,7 @@ export const PhotoGrid: React.FC = () => {
           const backTop = top > 320;
           if (backTop !== showBackToTop) setShowBackToTop(backTop);
         }}
-        className="w-full h-full overflow-y-auto px-4 py-3.5 pb-20"
+        className="w-full h-full overflow-y-auto pb-20" style={{paddingInline:grid.x,paddingTop:grid.y}}
       >
         <div
           style={{
@@ -1060,33 +1069,28 @@ export const PhotoGrid: React.FC = () => {
                   data-header-row
                   ref={rowVirtualizer.measureElement}
                   style={{
+                    height: grid.header,
                     position: "absolute",
                     top: 0,
                     left: 0,
                     width: "100%",
                     transform: `translateY(${vRow.start}px)`,
                   }}
-                  className={`${vRow.index === 0 ? "pt-0.5 pb-2.5" : "pt-4 pb-2.5"} flex items-center gap-2.5 select-none`}
+                  className="oa-day flex items-center gap-2.5 select-none"
                 >
                   <div className="flex items-center gap-2 shrink-0">
-                    {row.isNewYear && row.year && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold tabular-nums">
-                        {row.year}
-                      </span>
-                    )}
-                    <span className="text-[13px] font-semibold text-zinc-100 tabular-nums tracking-tight">
-                      {row.isNewYear ? row.shortLabel : row.label}
-                    </span>
+                    <span className="oa-date">{/^\d{4}-\d{2}-\d{2}$/.test(row.date)?row.date.slice(5).replace("-","."):row.label}</span>
+                    {row.year && <span className="font-mono text-xs">{row.year}</span>}
                     {row.weekday && (
                       <span className="text-[11px] text-zinc-500">
                         {row.weekday}
                       </span>
                     )}
-                    <span className="px-2 py-0.5 rounded-full bg-white/[0.05] text-[10.5px] text-zinc-400 tabular-nums">
+                    <span className="px-2 py-0.5 bg-white/[0.05] text-[10.5px] text-zinc-400 tabular-nums">
                       {row.count} 张
                     </span>
                     {row.pickedCount > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/12 text-[10.5px] text-emerald-300 tabular-nums">
+                      <span className="px-2 py-0.5 bg-emerald-500/12 text-[10.5px] text-emerald-300 tabular-nums">
                         {row.pickedCount} 入选
                       </span>
                     )}
@@ -1102,7 +1106,7 @@ export const PhotoGrid: React.FC = () => {
                       e.currentTarget.blur();
                       toggleSelectDay(row.assetIds);
                     }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition shrink-0 active:scale-95 ${
+                    className={`px-2.5 py-1 text-[11px] font-medium transition shrink-0 active:scale-95 ${
                       allDaySelected
                         ? "bg-amber-500/20 text-amber-300 border border-amber-400/40"
                         : "bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-100 border border-transparent"
@@ -1126,9 +1130,10 @@ export const PhotoGrid: React.FC = () => {
                   left: 0,
                   width: "100%",
                   transform: `translateY(${vRow.start}px)`,
+                  gap:grid.gap,paddingBottom:grid.gap,
                   gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
                 }}
-                className="grid gap-3 pb-3"
+                className="grid"
               >
                 {row.items.map((asset) => {
                   const isActive = store.activeAssetId === asset.id;
@@ -1148,22 +1153,13 @@ export const PhotoGrid: React.FC = () => {
                         store.setViewMode("loupe");
                       }}
                       onContextMenu={(e) => handleContextMenu(e, asset)}
-                      className={`group relative rounded-xl overflow-hidden bg-[var(--pv-card)] border transition-all cursor-pointer flex flex-col ${
-                        isSelected
-                          ? "border-amber-400 ring-2 ring-amber-400/35 shadow-lg shadow-black/50"
-                          : burst && !burst.expanded
-                            ? "border-amber-400/40 shadow-[4px_4px_0_0_rgba(255,255,255,0.06)] hover:border-amber-400/75"
-                            : burst && burst.expanded
-                              ? "border-sky-400/35 hover:border-sky-400/70"
-                              : isPicked
-                                ? "border-emerald-500/35 hover:border-emerald-400/60"
-                                : isActive
-                                  ? "border-white/[0.16]"
-                                  : "border-white/[0.05] hover:border-white/[0.16]"
-                      }`}
+                      className="oa-cell group relative cursor-pointer flex flex-col"
+                      data-current={isActive}
+                      data-selected={isSelected}
+                      data-burst={burst ? (burst.expanded?"expanded":"folded") : undefined}
                     >
                       {/* Thumbnail stage */}
-                      <div className="relative aspect-[3/2] bg-[#0e1015] overflow-hidden flex items-center justify-center">
+                      <div className="oa-negative oa-dark relative aspect-[3/2] bg-[#181818] overflow-hidden flex items-center justify-center">
                         <SmartThumb
                           assetId={asset.id}
                           alt={asset.stem}
@@ -1172,6 +1168,7 @@ export const PhotoGrid: React.FC = () => {
                           fit={store.settings.thumbFit}
                         />
 
+                        {isActive && <FrameCorners/>}
                         {/* Burst stack badge: lifts cleanly above hover quick-cull bar on hover */}
                         {burst && (!burst.expanded || burst.isHead) && (
                           <div className="absolute bottom-2 group-hover:bottom-9 left-2 z-20 flex items-center gap-1 transition-all duration-150">
@@ -1187,7 +1184,7 @@ export const PhotoGrid: React.FC = () => {
                                   ? "收起这组连拍"
                                   : `展开这组 ${burst.count} 张连拍`
                               }
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1 backdrop-blur-md border transition active:scale-95 ${
+                              className={`px-2 py-0.5 text-[10px] font-semibold flex items-center gap-1 border transition active:scale-95 ${
                                 burst.expanded
                                   ? "bg-sky-500/85 text-zinc-950 border-sky-300"
                                   : "bg-black/75 hover:bg-amber-500 text-amber-300 hover:text-[var(--pv-accent-fg)] border-amber-400/50"
@@ -1207,7 +1204,7 @@ export const PhotoGrid: React.FC = () => {
                                   store.openCompareWithIds(burst.ids);
                                 }}
                                 title="直接把这组连拍送入并排对比拾帧"
-                                className="px-1.5 py-0.5 rounded-full bg-black/75 hover:bg-white/20 text-zinc-200 border border-white/15 text-[10px] flex items-center gap-0.5 backdrop-blur-md opacity-0 group-hover:opacity-100 transition active:scale-95"
+                                className="px-1.5 py-0.5 bg-black/75 hover:bg-white/20 text-zinc-200 border border-white/15 text-[10px] flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition active:scale-95"
                               >
                                 <Columns2 className="w-2.5 h-2.5 text-amber-400" />
                                 对比
@@ -1219,21 +1216,21 @@ export const PhotoGrid: React.FC = () => {
                         {/* Top-left: Clean format badge + selected indicator (no fiddly tiny checkbox!) */}
                         <div className="absolute top-2 left-2 flex items-center gap-1.5 z-10 pointer-events-none">
                           {isSelected && (
-                            <span className="w-4 h-4 rounded-full bg-amber-400 text-[var(--pv-accent-fg)] flex items-center justify-center shadow">
-                              <Check className="w-2.5 h-2.5 stroke-[3.2]" />
+                            <span className="w-4 h-4 bg-amber-400 text-[var(--pv-accent-fg)] flex items-center justify-center shadow">
+                              <Check className="w-3 h-3 stroke-[3.2]" />
                             </span>
                           )}
 
                           {store.settings.showFormatBadge && (
                             <span
-                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md border backdrop-blur-md ${badge.className}`}
+                              className={`oa-format text-[9px] font-bold px-1.5 py-0.5`}
                             >
                               {badge.label}
                             </span>
                           )}
                           {asset.kind === "video" &&
                             asset.exif.durationSecs && (
-                              <span className="text-[9px] font-medium px-1.5 py-0.5 rounded-md bg-black/70 text-zinc-200 tabular-nums flex items-center gap-0.5">
+                              <span className="text-[9px] font-medium px-1.5 py-0.5 bg-black/70 text-zinc-200 tabular-nums flex items-center gap-0.5">
                                 <Play className="w-2.5 h-2.5 fill-current" />
                                 {formatDuration(asset.exif.durationSecs)}
                               </span>
@@ -1253,7 +1250,7 @@ export const PhotoGrid: React.FC = () => {
                               void cur.dragSelectionOut(dragIds);
                             }}
                             title="按住拖出窗口，直接扔进微信 / QQ / 桌面 / 文件夹"
-                            className="h-5 px-1.5 rounded-md bg-black/65 hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/15 flex items-center gap-0.5 text-[9px] font-semibold cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition backdrop-blur-sm"
+                            className="h-5 px-1.5 bg-black/65 hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/15 flex items-center gap-0.5 text-[9px] font-semibold cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition "
                           >
                             <GripVertical className="w-2.5 h-2.5" />
                             拖出
@@ -1262,7 +1259,7 @@ export const PhotoGrid: React.FC = () => {
                           {asset.editRecipe && (
                             <span
                               title="已应用非破坏性调整"
-                              className="w-5 h-5 rounded-md bg-sky-500/25 border border-sky-400/40 text-sky-300 flex items-center justify-center backdrop-blur-sm"
+                              className="w-5 h-5 bg-sky-500/25 border border-sky-400/40 text-sky-300 flex items-center justify-center "
                             >
                               <SlidersHorizontal className="w-2.5 h-2.5" />
                             </span>
@@ -1270,18 +1267,13 @@ export const PhotoGrid: React.FC = () => {
                           {asset.exportedBefore && (
                             <span
                               title="曾经导出过"
-                              className="w-5 h-5 rounded-md bg-violet-500/25 border border-violet-400/40 text-violet-300 flex items-center justify-center backdrop-blur-sm"
+                              className="w-5 h-5 bg-violet-500/25 border border-violet-400/40 text-violet-300 flex items-center justify-center "
                             >
                               <CheckCircle2 className="w-3 h-3" />
                             </span>
                           )}
-                          {isPicked && (
-                            <span className="w-5 h-5 rounded-md bg-emerald-500 text-zinc-950 flex items-center justify-center shadow">
-                              <Check className="w-3.5 h-3.5 stroke-[2.8]" />
-                            </span>
-                          )}
                           {isRejected && (
-                            <span className="w-5 h-5 rounded-md bg-rose-500/90 text-white flex items-center justify-center shadow">
+                            <span className="w-5 h-5 bg-rose-500/90 text-white flex items-center justify-center shadow">
                               <X className="w-3.5 h-3.5 stroke-[2.8]" />
                             </span>
                           )}
@@ -1299,7 +1291,7 @@ export const PhotoGrid: React.FC = () => {
                                 );
                               }}
                               title="标为入选 (P)"
-                              className={`p-1 rounded-md transition ${
+                              className={`p-1 transition ${
                                 isPicked
                                   ? "bg-emerald-500 text-zinc-950"
                                   : "bg-black/60 text-zinc-200 hover:bg-emerald-500 hover:text-zinc-950"
@@ -1316,7 +1308,7 @@ export const PhotoGrid: React.FC = () => {
                                 );
                               }}
                               title="标为淘汰 (X)"
-                              className={`p-1 rounded-md transition ${
+                              className={`p-1 transition ${
                                 isRejected
                                   ? "bg-rose-500 text-white"
                                   : "bg-black/60 text-zinc-200 hover:bg-rose-500 hover:text-white"
@@ -1326,7 +1318,7 @@ export const PhotoGrid: React.FC = () => {
                             </button>
                           </div>
 
-                          <div className="flex items-center gap-0.5 bg-black/60 rounded-md px-1 py-0.5">
+                          <div className="flex items-center gap-0.5 bg-black/60 px-1 py-0.5">
                             {[1, 2, 3, 4, 5].map((star) => (
                               <button
                                 key={star}
@@ -1353,10 +1345,10 @@ export const PhotoGrid: React.FC = () => {
                       </div>
 
                       {/* Minimalist footer */}
-                      <div className="px-2.5 py-1.5 flex items-center justify-between gap-1.5 bg-[var(--pv-card)]">
+                      <div style={{height:grid.caption}} className="oa-caption flex items-center justify-between gap-1.5">
                         <div className="min-w-0">
                           <div className="text-[11px] font-medium text-zinc-200 truncate">
-                            {asset.stem}
+                            {isPicked && <PickMark/>}{asset.stem}
                           </div>
                           {store.settings.showCardExif && (
                             <div className="text-[10px] text-zinc-500 tabular-nums truncate">
@@ -1392,7 +1384,7 @@ export const PhotoGrid: React.FC = () => {
       {/* Rubber-band marquee selection overlay (container-relative so it tracks cursor 1:1) */}
       {marquee && (
         <div
-          className="absolute z-40 pointer-events-none rounded-md border border-amber-400 bg-amber-400/18 shadow-[0_0_0_1px_rgba(0,0,0,0.25)]"
+          className="absolute z-40 pointer-events-none border border-amber-400 bg-amber-400/18 shadow-[0_0_0_1px_rgba(0,0,0,0.25)]"
           style={{
             left: marquee.left,
             top: marquee.top,
@@ -1402,12 +1394,17 @@ export const PhotoGrid: React.FC = () => {
         />
       )}
 
-      {/* Floating selection action dock (always handy when >=1 photo selected!) */}
+      {!store.selectedIds.length && <div data-drag-handle className="oa-dock oa-summary">
+        <span>{store.settings.uiLanguage==="en"?"Frames":"共计"}　{filtered.length}</span>
+        <span>{store.settings.uiLanguage==="en"?"Selected":"已选"}　00</span>
+        <span>G　/　SPACE　/　C</span>
+      </div>}
+      {/* Selection actions */}
       {store.selectedIds.length >= 1 && (
         <div
           data-drag-handle
           onMouseDown={(e) => e.stopPropagation()}
-          className="pv-dock-in absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#161922]/94 border border-white/[0.12] shadow-2xl backdrop-blur-xl text-xs"
+          className="oa-dock absolute bottom-0 inset-x-0 z-30 overflow-x-auto flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--pv-panel)] border border-white/[0.12] text-xs"
         >
           <span className="font-semibold text-amber-300 tabular-nums px-1 whitespace-nowrap">
             已选 {store.selectedIds.length} 张
@@ -1415,20 +1412,20 @@ export const PhotoGrid: React.FC = () => {
           <button
             onClick={() => store.toggleMultiSelectMode()}
             title="开启后直接点任意整张照片卡片即可累加/取消选中，不会清空已选"
-            className={`flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-medium transition whitespace-nowrap ${
+            className={`flex items-center gap-1 px-2 py-1 text-[11px] font-medium transition whitespace-nowrap ${
               store.multiSelectMode
                 ? "bg-amber-500/20 text-amber-300 border border-amber-400/40"
                 : "bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300"
             }`}
           >
             <CheckSquare className="w-3 h-3" />
-            {store.multiSelectMode ? "连选中" : "连选"}
+            {store.multiSelectMode ?"连选中" :"连选"}
           </button>
           <div className="h-3.5 w-px bg-white/[0.12]" />
           <button
             onClick={() => void store.copySelectionToOsClipboard()}
             title="复制到系统剪贴板，去微信/QQ/文件夹直接 Ctrl+V (Ctrl+C)"
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold transition whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold transition whitespace-nowrap"
           >
             <ClipboardCopy className="w-3.5 h-3.5" />
             复制文件
@@ -1440,7 +1437,7 @@ export const PhotoGrid: React.FC = () => {
               void store.dragSelectionOut();
             }}
             title="按住直接拖出窗口，扔进微信、QQ、桌面或文件夹"
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.09] hover:bg-white/[0.16] text-zinc-100 font-medium cursor-grab active:cursor-grabbing transition whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1 bg-white/[0.09] hover:bg-white/[0.16] text-zinc-100 font-medium cursor-grab active:cursor-grabbing transition whitespace-nowrap"
           >
             <GripVertical className="w-3.5 h-3.5 text-amber-400" />
             按住拖出
@@ -1448,7 +1445,7 @@ export const PhotoGrid: React.FC = () => {
           {store.selectedIds.length >= 2 && (
             <button
               onClick={() => store.openCompareWithSelection()}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-full hover:bg-white/[0.08] text-zinc-200 transition whitespace-nowrap"
+              className="flex items-center gap-1 px-2.5 py-1 hover:bg-white/[0.08] text-zinc-200 transition whitespace-nowrap"
             >
               <Columns2 className="w-3.5 h-3.5 text-amber-400" />
               对比
@@ -1457,7 +1454,7 @@ export const PhotoGrid: React.FC = () => {
           <button
             onClick={() => store.openCreativeStudio()}
             title="在创意工坊中自动匹配相机机身排版"
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/14 hover:bg-amber-500/24 text-amber-300 border border-amber-400/35 font-medium transition whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/14 hover:bg-amber-500/24 text-amber-300 border border-amber-400/35 font-medium transition whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5" />
             创意工坊
@@ -1465,7 +1462,7 @@ export const PhotoGrid: React.FC = () => {
           <button
             onClick={() => store.openExifFrame()}
             title="为选中照片添加 EXIF 参数相框并保存或复制发微信"
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/14 hover:bg-amber-500/24 text-amber-300 border border-amber-400/35 font-medium transition whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/14 hover:bg-amber-500/24 text-amber-300 border border-amber-400/35 font-medium transition whitespace-nowrap"
           >
             <Frame className="w-3.5 h-3.5" />
             EXIF 相框
@@ -1473,21 +1470,21 @@ export const PhotoGrid: React.FC = () => {
           <button
             onClick={() => void store.openSelectionInExternalEditor()}
             title={`将选中的 ${store.selectedIds.length} 张照片送入 ${externalEditorLabel(store.settings.externalEditorPath)} 打开`}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full hover:bg-white/[0.08] text-zinc-200 transition whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1 hover:bg-white/[0.08] text-zinc-200 transition whitespace-nowrap"
           >
             <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
             {externalEditorLabel(store.settings.externalEditorPath)}
           </button>
           <button
             onClick={() => void store.flagTargetAssets("picked")}
-            className="flex items-center gap-1 px-2 py-1 rounded-full hover:bg-emerald-500/20 text-emerald-300 transition whitespace-nowrap"
+            className="flex items-center gap-1 px-2 py-1 hover:bg-emerald-500/20 text-emerald-300 transition whitespace-nowrap"
           >
-            <Check className="w-3.5 h-3.5" />
+            <PickMark/>
             入选
           </button>
           <button
             onClick={() => void store.flagTargetAssets("rejected")}
-            className="flex items-center gap-1 px-2 py-1 rounded-full hover:bg-rose-500/20 text-rose-300 transition whitespace-nowrap"
+            className="flex items-center gap-1 px-2 py-1 hover:bg-rose-500/20 text-rose-300 transition whitespace-nowrap"
           >
             <X className="w-3.5 h-3.5" />
             淘汰
@@ -1495,7 +1492,7 @@ export const PhotoGrid: React.FC = () => {
           {store.copiedRecipe && (
             <button
               onClick={() => void store.pasteRecipeToSelection()}
-              className="flex items-center gap-1 px-2 py-1 rounded-full hover:bg-sky-500/20 text-sky-300 transition whitespace-nowrap"
+              className="flex items-center gap-1 px-2 py-1 hover:bg-sky-500/20 text-sky-300 transition whitespace-nowrap"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               粘贴调色
@@ -1504,14 +1501,14 @@ export const PhotoGrid: React.FC = () => {
           <button
             onClick={() => store.clearSelection()}
             title="取消选中 (Esc)"
-            className="p-1 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.1]"
+            className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.1]"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* Bottom-right floating navigation pills: Locate Active + Back to Top */}
+      {/* Grid navigation: Locate Active + Back to Top */}
       {(() => {
         const activeRow =
           store.selectedIds.length > 0 && store.activeAssetId
@@ -1532,7 +1529,7 @@ export const PhotoGrid: React.FC = () => {
         return (
           <div
             onMouseDown={(e) => e.stopPropagation()}
-            className="pv-dock-in absolute bottom-5 right-5 z-30 flex items-center gap-2"
+            className="pv-dock-in absolute bottom-14 right-5 z-30 flex items-center gap-2"
           >
             {activeOffscreen && activeRow >= 0 && (
               <button
@@ -1546,7 +1543,7 @@ export const PhotoGrid: React.FC = () => {
                   });
                 }}
                 title={`定位到当前照片 (${activeAsset?.stem ?? ""})`}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#181b25]/92 hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.12] hover:border-amber-400 shadow-2xl backdrop-blur-xl text-xs font-medium transition-all"
+                className="flex items-center gap-1.5 px-3 py-2 bg-[var(--pv-panel)] hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.12] hover:border-amber-400 text-xs font-medium transition-all"
               >
                 <Crosshair className="w-3.5 h-3.5" />
                 回到当前
@@ -1563,7 +1560,7 @@ export const PhotoGrid: React.FC = () => {
                   rowVirtualizer.scrollToOffset(0);
                 }}
                 title="一键回到顶部 (Home)"
-                className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#181b25]/92 hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.12] hover:border-amber-400 shadow-2xl backdrop-blur-xl text-xs font-medium transition-all"
+                className="flex items-center gap-1.5 px-3 py-2 bg-[var(--pv-panel)] hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.12] hover:border-amber-400 text-xs font-medium transition-all"
               >
                 <ArrowUpToLine className="w-3.5 h-3.5" />
                 置顶
@@ -1581,7 +1578,7 @@ export const PhotoGrid: React.FC = () => {
             data-context-menu
             onMouseDown={(e) => e.stopPropagation()}
             style={{ left: contextMenu.x, top: contextMenu.y }}
-            className="pv-popover-in fixed z-50 w-60 max-h-[calc(100vh-20px)] overflow-y-auto py-1.5 rounded-xl bg-[#161922]/98 border border-white/[0.12] shadow-2xl backdrop-blur-xl text-xs text-zinc-200"
+            className="pv-popover-in fixed z-50 w-60 max-h-[calc(100vh-20px)] overflow-y-auto py-1.5 bg-[var(--pv-panel)] border border-white/[0.12] text-xs text-zinc-200"
           >
           <button
             onClick={() =>

@@ -175,6 +175,8 @@ export interface ScanResult {
   rootPath: string;
   isSonyCard: boolean;
   assets: MediaAsset[];
+  cameraBrand?: string | null;
+  cameraBadge?: string | null;
   dateBuckets: DateBucket[];
   stats: ScanStats;
   ffmpegAvailable: boolean;
@@ -190,6 +192,9 @@ export interface DriveInfo {
   isRemovable: boolean;
   isSonyCard: boolean;
   hasDcim: boolean;
+  cameraBrand?: string | null;
+  cameraBadge?: string | null;
+  cardBadgeLabel?: string | null;
   hasSonyVideo: boolean;
   totalBytes: number;
   freeBytes: number;
@@ -198,6 +203,28 @@ export interface DriveInfo {
   physicalKey?: string;
   canEject?: boolean;
   ejectBlockReason?: string | null;
+}
+
+export interface ProfileWarning {
+  file: string;
+  message: string;
+}
+
+export interface LoadedBrandInfo {
+  id: string;
+  name: string;
+  badge: string;
+  accent: string;
+  rawExts: string[];
+  cameraCount: number;
+  fromExternal: boolean;
+}
+
+export interface ProfilesSummary {
+  profilesDir: string;
+  brands: LoadedBrandInfo[];
+  externalFileCount: number;
+  warnings: ProfileWarning[];
 }
 
 export interface EjectBlocker {
@@ -237,6 +264,15 @@ export function driveDeviceBadge(drive: DriveInfo): {
   label: string;
   isCard: boolean;
 } {
+  if (drive.cardBadgeLabel) {
+    return { label: drive.cardBadgeLabel, isCard: true };
+  }
+  if (drive.cameraBadge) {
+    return {
+      label: `${drive.cameraBadge} ${drive.hardwareKind === "cfexpress" ? "CFx" : "SD"}`,
+      isCard: true,
+    };
+  }
   if (drive.isSonyCard && drive.hardwareKind === "cfexpress") {
     return { label: "SONY CFx", isCard: true };
   }
@@ -319,9 +355,11 @@ export interface ExportSummary {
 
 export type ThumbFit = "cover" | "contain";
 export type AccentTheme =
+  | "signal"
   | "amber"
   | "lime"
   | "sony"
+  | "nikon"
   | "cyan"
   | "cobalt"
   | "rose"
@@ -329,7 +367,7 @@ export type AccentTheme =
   | "silver"
   | "system"
   | "custom";
-export type SurfaceTone = "graphite" | "studio" | "midnight" | "oled" | "light";
+export type SurfaceTone = "paper" | "graphite" | "studio" | "midnight" | "oled" | "light";
 export type UiLanguage = "zh-CN" | "en";
 export type UiFont = "noto" | "harmony" | "wenkai" | "system";
 export type StartupBehavior = "welcome" | "lastFolder" | "autoSonyCard";
@@ -353,6 +391,7 @@ export interface AppSettings {
   uiZoom: number;
   enableAnimations: boolean;
   startupBehavior: StartupBehavior;
+  welcomeCoverSide?: "right" | "left";
 
   // 2. Culling & Controls
   autoAdvanceOnFlag: boolean;
@@ -401,14 +440,15 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   showFormatBadge: true,
   defaultGridCols: 5,
   defaultSortMode: "timeDesc",
-  accentTheme: "amber",
+  accentTheme: "signal",
   customAccentColor: "#38BDF8",
-  surfaceTone: "graphite",
+  surfaceTone: "paper",
   uiLanguage: "zh-CN",
   uiFont: "noto",
   uiZoom: 1.0,
   enableAnimations: true,
   startupBehavior: "welcome",
+  welcomeCoverSide: "right",
 
   autoAdvanceOnFlag: true,
   autoAdvanceOnRate: false,
@@ -480,6 +520,7 @@ export interface StorageVolumeProfile {
   overrideMode: StorageOverrideMode;
   readConcurrency: number;
   exportStreams: number;
+  cameraBrand?: string | null;
   isSonyCard: boolean;
   totalBytes: number;
   freeBytes: number;
@@ -762,7 +803,7 @@ export function formatDuration(secs?: number | null): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function rawExtLabel(rawPath?: string | null): string {
+export function rawExtensionLabel(rawPath?: string | null): string {
   if (!rawPath) return "RAW";
   const dot = rawPath.lastIndexOf(".");
   if (dot < 0 || dot >= rawPath.length - 1) return "RAW";
@@ -773,7 +814,7 @@ export function kindBadge(
   kind: AssetKind,
   rawPath?: string | null,
 ): { label: string; className: string } {
-  const rawLabel = rawExtLabel(rawPath);
+  const rawLabel = rawExtensionLabel(rawPath);
   switch (kind) {
     case "pairedRawJpg":
       return {

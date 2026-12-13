@@ -1,3 +1,4 @@
+mod archive;
 pub mod arw_fast;
 mod burst;
 pub mod cache;
@@ -20,6 +21,7 @@ pub mod models;
 pub mod os_transfer;
 pub mod paths;
 pub mod platform;
+pub mod profiles;
 pub mod protocol;
 pub mod raw_decode;
 pub mod scanner;
@@ -46,6 +48,11 @@ pub fn run() {
         AppPaths::resolve().expect("Failed to resolve portable Koma data directories"),
     );
     let db = Arc::new(Database::open(&paths.db_path).expect("Failed to open Koma SQLite DB"));
+    let _ = profiles::init_profiles(paths.profiles_dir());
+
+    if let Err(error) = db.migrate_archive_colors() {
+        eprintln!("Color migration skipped: {error}");
+    }
 
     // Restore persisted custom cache dir, cache limit, volume overrides, and FFmpeg path on startup
     let startup_settings = db.get_settings().unwrap_or_default();
@@ -158,9 +165,18 @@ pub fn run() {
             commands::cancel_batch_export,
             commands::reveal_in_explorer,
             commands::open_in_external_editor,
+            archive::previous_colors,
+            archive::get_welcome_cover,
+            archive::import_welcome_cover,
+            archive::set_builtin_welcome_cover,
+            archive::reset_welcome_cover,
             commands::get_app_settings,
             commands::save_app_settings,
             commands::reset_app_settings,
+            commands::get_camera_profiles_summary,
+            commands::reload_camera_profiles,
+            commands::open_profiles_dir,
+            commands::export_sample_profile,
             commands::get_system_accent_color,
             commands::export_settings_to_file,
             commands::import_settings_from_file,
@@ -196,6 +212,7 @@ pub fn run() {
             camera_studio::commands::studio_cancel_job,
             camera_studio::commands::studio_close_session,
             camera_studio::commands::studio_prepare_camera_photo,
+            camera_studio::commands::studio_camera_thumbnail,
             camera_studio::commands::studio_calibrate,
             commands::studio_attach_camera_photo,
             commands::studio_clear_camera_photo,
