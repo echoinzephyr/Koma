@@ -4,6 +4,7 @@ import { normalizeUiLanguage, translate } from "../i18n";
 import { applyAccentPaletteToDocument } from "../lib/accentTheme";
 import * as api from "../lib/api";
 import { DriveDiscovery } from "./driveDiscovery";
+import { previewPhoto, selectedAssets, type QuickChanges } from "../lib/gallerySelection";
 import { selectFilteredAssets } from "./filterAssets";
 import {
   createUndoState,
@@ -21,6 +22,7 @@ import {
   isPathOnMount,
   isRecipeIdentity,
   type AccentTheme,
+  type AlbumSummary,
   type AppSettings,
   type CacheCategory,
   type CacheStats,
@@ -41,6 +43,8 @@ import {
   type UiLanguage,
   type ViewMode,
 } from "../types/media";
+
+type GalleryPanel = "bar" | "float" | "row" | "edit" | "side";
 
 export { selectFilteredAssets } from "./filterAssets";
 
@@ -118,6 +122,10 @@ interface PhotoStoreState {
   assets: MediaAsset[];
   dateBuckets: DateBucket[];
   scanStats: ScanStats | null;
+  albums: AlbumSummary[];
+  activeAlbum: AlbumSummary | null;
+  albumPickerOpen: boolean;
+  albumPickerAssetIds: string[];
 
   // Filters & sorting
   formatFilter: FormatFilter;
@@ -141,6 +149,8 @@ interface PhotoStoreState {
   selectedIds: string[];
   compareIds: string[];
   sidebarOpen: boolean;
+  galleryPanel: GalleryPanel;
+  toggleGalleryPanel: (mode: GalleryPanel) => void;
   rightPanelOpen: boolean;
   rightPanelTab: "exif" | "edit";
   filmstripOpen: boolean;
@@ -186,6 +196,24 @@ interface PhotoStoreState {
   openFolder: (path: string) => Promise<void>;
   closeFolder: () => void;
   browseAndOpenFolder: () => Promise<void>;
+  refreshAlbums: () => Promise<void>;
+  openAlbum: (albumId: string) => Promise<void>;
+  openAlbumPicker: (assetIds?: string[]) => void;
+  closeAlbumPicker: () => void;
+  createAlbumFromAssets: (
+    title: string,
+    subtitle: string,
+    assetIds: string[],
+  ) => Promise<AlbumSummary | null>;
+  addAssetsToAlbum: (albumId: string, assetIds: string[]) => Promise<void>;
+  removeAssetsFromActiveAlbum: (idsOverride?: string[]) => Promise<void>;
+  setActiveAlbumCover: (assetId: string) => Promise<void>;
+  updateAlbumMeta: (
+    albumId: string,
+    title: string,
+    subtitle: string,
+  ) => Promise<void>;
+  deleteAlbum: (albumId: string) => Promise<void>;
 
   setFormatFilter: (f: FormatFilter) => void;
   setFlagFilter: (f: FlagFilter) => void;
@@ -245,6 +273,7 @@ interface PhotoStoreState {
     recipe: EditRecipe | null,
     persist?: boolean,
   ) => void;
+  applyQuickChanges: (ids:string[], changes:QuickChanges) => Promise<boolean>;
   copyActiveRecipe: () => void;
   pasteRecipeToSelection: () => Promise<void>;
   setTransferFormat: (f: TransferFormat) => void;
@@ -285,7 +314,7 @@ let stampSeq = 1;
 let stampTimer: number | null = null;
 let lastNavAt = 0;
 let lastEdgeToastAt = 0;
-let persistRecipeTimer: number | null = null;
+const recipeTimers = new Map<string, number>();
 
 function captureSnapshots(assets: MediaAsset[], ids: Set<string>): AssetSnapshot[] {
   return assets
@@ -313,6 +342,10 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   assets: [],
   dateBuckets: [],
   scanStats: null,
+  albums: [],
+  activeAlbum: null,
+  albumPickerOpen: false,
+  albumPickerAssetIds: [],
 
   formatFilter: "all",
   flagFilter: "all",
@@ -334,6 +367,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   selectedIds: [],
   compareIds: [],
   sidebarOpen: false,
+  galleryPanel: "bar",
   rightPanelOpen: false,
   rightPanelTab: "exif",
   filmstripOpen: true,
@@ -367,8 +401,18 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   toasts: [],
 
   init: async () => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      const settings = get().settings;
+      applyAccentTheme(settings.accentTheme, settings.customAccentColor, null);
+      applySurfaceTone(settings.surfaceTone);
+      applyUiFont(settings.uiFont);
+      applyUiLanguage(settings.uiLanguage);
+      applyMotionPreference(settings.enableAnimations);
+      return;
+    }
     try {
       void get().refreshDrives();
+      void get().refreshAlbums();
       const [rawSettings, sysAccent] = await Promise.all([
         api.getAppSettings(),
         api.getSystemAccentColor().catch(() => null),
@@ -519,6 +563,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         set({ ejectBusyState: null });
         get().pushToast(res.message, "success");
         void get().refreshDrives();
+      void get().refreshAlbums();
         return true;
       }
 
@@ -547,6 +592,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         set({
           scanning: false,
           rootPath: path,
+          activeAlbum: null,
           assets,
           scanStats: null,
           dateBuckets: [],
@@ -554,6 +600,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           selectedIds: [],
           compareIds: [],
           viewMode: "grid",
+          galleryPanel: "bar",
           selectedDate: null,
           lensFilter: null,
           editedOnly: false,
@@ -596,6 +643,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           isSonyCard: res.isSonyCard,
           cameraBrand: res.cameraBrand ?? null,
           cameraBadge: res.cameraBadge ?? null,
+          activeAlbum: null,
           settings,
         });
       } else
@@ -605,6 +653,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           isSonyCard: res.isSonyCard,
           cameraBrand: res.cameraBrand ?? null,
           cameraBadge: res.cameraBadge ?? null,
+          activeAlbum: null,
           ffmpegAvailable: res.ffmpegAvailable,
           assets: res.assets,
           dateBuckets: res.dateBuckets,
@@ -621,6 +670,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           selectedIds: [],
           compareIds: sortedTop.slice(0, 2).map((a) => a.id),
           viewMode: "grid",
+          galleryPanel: "bar",
           settings,
         });
       if (res.ffmpegAvailable) {
@@ -670,6 +720,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       isSonyCard: false,
       cameraBrand: null,
       cameraBadge: null,
+      activeAlbum: null,
       assets: [],
       dateBuckets: [],
       scanStats: null,
@@ -686,10 +737,225 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       activeAssetId: null,
       selectedIds: [],
       compareIds: [],
+      galleryPanel: "bar",
       rightPanelOpen: false,
       showBeforeAfter: false,
     });
     void get().refreshDrives();
+    void get().refreshAlbums();
+  },
+
+  refreshAlbums: async () => {
+    try {
+      const albums = await api.listAlbums();
+      set((state) => ({
+        albums,
+        activeAlbum: state.activeAlbum
+          ? (albums.find((a) => a.id === state.activeAlbum!.id) ?? state.activeAlbum)
+          : null,
+      }));
+    } catch {
+      // ignore startup read failure
+    }
+  },
+
+  openAlbum: async (albumId: string) => {
+    driveDiscovery.sourceChosen();
+    const sequence = ++scanSequence;
+    set({ scanning: true });
+    try {
+      const res = await api.openAlbum(albumId);
+      if (sequence !== scanSequence) return;
+      const settings = get().settings;
+      const nextStateBase = {
+        ...get(),
+        scanning: false,
+        rootPath: res.scan.rootPath,
+        isSonyCard: false,
+        cameraBrand: null,
+        cameraBadge: null,
+        activeAlbum: res.album,
+        ffmpegAvailable: res.scan.ffmpegAvailable,
+        assets: res.scan.assets,
+        dateBuckets: res.scan.dateBuckets,
+        scanStats: res.scan.stats,
+        selectedDate: null,
+        lensFilter: null,
+        editedOnly: false,
+        expandedBurstKeys: [],
+        formatFilter: "all" as FormatFilter,
+        flagFilter: (settings.defaultHideRejected ? "hideRejected" : "all") as FlagFilter,
+        minRating: 0,
+        searchQuery: "",
+      };
+      const sortedTop = selectFilteredAssets(nextStateBase);
+      set({
+        ...nextStateBase,
+        activeAssetId: null,
+        selectedIds: [],
+        compareIds: sortedTop.slice(0, 2).map((a) => a.id),
+        viewMode: "grid",
+        galleryPanel: "bar",
+      });
+
+      const notes: string[] = [];
+      if (res.relinkedCount > 0) {
+        notes.push(`已自动重连 ${res.relinkedCount} 张本地副本`);
+      }
+      if (res.offlineCount > 0) {
+        notes.push(`${res.offlineCount} 张原片离线`);
+      }
+      const suffix = notes.length > 0 ? `（${notes.join("，")}）` : "";
+      get().pushToast(
+        `已打开影集「${res.album.title}」共 ${res.scan.assets.length} 张${suffix}`,
+        res.offlineCount > 0 ? "warn" : "success",
+      );
+
+      const onlineTop = sortedTop.filter((a) => !a.offline);
+      if (onlineTop.length > 0) {
+        api.prefetchAssets(
+          onlineTop.slice(0, 6).map((a) => a.id),
+          "thumb",
+        );
+      }
+    } catch (err) {
+      if (sequence !== scanSequence) return;
+      set({ scanning: false });
+      get().pushToast(`打开影集失败: ${String(err)}`, "error");
+    }
+  },
+
+  openAlbumPicker: (assetIds) => {
+    const state = get();
+    const ids =
+      assetIds && assetIds.length > 0
+        ? assetIds
+        : state.selectedIds.length > 0
+          ? state.selectedIds
+          : state.activeAssetId
+            ? [state.activeAssetId]
+            : [];
+    void state.refreshAlbums();
+    set({ albumPickerOpen: true, albumPickerAssetIds: ids });
+  },
+
+  closeAlbumPicker: () => set({ albumPickerOpen: false, albumPickerAssetIds: [] }),
+
+  createAlbumFromAssets: async (title, subtitle, assetIds) => {
+    try {
+      const created = await api.createAlbum(title, subtitle, assetIds);
+      await get().refreshAlbums();
+      get().pushToast(
+        `已创建影集「${created.title}」（${created.itemCount} 张）`,
+        "success",
+      );
+      return created;
+    } catch (err) {
+      get().pushToast(`创建影集失败: ${String(err)}`, "error");
+      return null;
+    }
+  },
+
+  addAssetsToAlbum: async (albumId, assetIds) => {
+    try {
+      const updated = await api.addAssetsToAlbum(albumId, assetIds);
+      await get().refreshAlbums();
+      get().pushToast(
+        `已加入影集「${updated.title}」（现共 ${updated.itemCount} 张）`,
+        "success",
+      );
+    } catch (err) {
+      get().pushToast(`加入影集失败: ${String(err)}`, "error");
+    }
+  },
+
+  removeAssetsFromActiveAlbum: async (idsOverride) => {
+    const state = get();
+    if (!state.activeAlbum) return;
+    const ids =
+      idsOverride && idsOverride.length > 0
+        ? idsOverride
+        : state.selectedIds.length > 0
+          ? state.selectedIds
+          : state.activeAssetId
+            ? [state.activeAssetId]
+            : [];
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const fps = state.assets
+      .filter((a) => idSet.has(a.id))
+      .map((a) => a.fingerprint);
+    if (fps.length === 0) return;
+    try {
+      const updated = await api.removeAssetsFromAlbum(state.activeAlbum.id, fps);
+      const remaining = get().assets.filter((a) => !idSet.has(a.id));
+      const nextActive =
+        get().activeAssetId && !idSet.has(get().activeAssetId!)
+          ? get().activeAssetId
+          : (remaining[0]?.id ?? null);
+      set({
+        assets: remaining,
+        selectedIds: get().selectedIds.filter((id) => !idSet.has(id)),
+        activeAssetId: nextActive,
+        activeAlbum: updated,
+      });
+      await get().refreshAlbums();
+      get().pushToast(
+        `已从影集移出 ${fps.length} 张（硬盘原片未受影响）`,
+        "success",
+      );
+    } catch (err) {
+      get().pushToast(`移出影集失败: ${String(err)}`, "error");
+    }
+  },
+
+  setActiveAlbumCover: async (assetId) => {
+    const state = get();
+    if (!state.activeAlbum) return;
+    try {
+      const updated = await api.updateAlbum(state.activeAlbum.id, {
+        coverAssetId: assetId,
+      });
+      set({ activeAlbum: updated });
+      await get().refreshAlbums();
+      get().pushToast(`已更新影集「${updated.title}」封面`, "success");
+    } catch (err) {
+      get().pushToast(`设置影集封面失败: ${String(err)}`, "error");
+    }
+  },
+
+  updateAlbumMeta: async (albumId, title, subtitle) => {
+    try {
+      const updated = await api.updateAlbum(albumId, { title, subtitle });
+      set((s) => ({
+        activeAlbum: s.activeAlbum?.id === albumId ? updated : s.activeAlbum,
+      }));
+      await get().refreshAlbums();
+      get().pushToast(`已更新影集「${updated.title}」`, "success");
+    } catch (err) {
+      get().pushToast(`更新影集失败: ${String(err)}`, "error");
+    }
+  },
+
+  deleteAlbum: async (albumId) => {
+    const state = get();
+    const target = state.albums.find((a) => a.id === albumId);
+    const confirmed = await ask(
+      `确定删除影集「${target?.title ?? albumId}」吗？仅删除影集记录，硬盘中的照片原片不会被删除。`,
+      { title: "删除影集", kind: "warning" },
+    );
+    if (!confirmed) return;
+    try {
+      await api.deleteAlbum(albumId);
+      if (get().activeAlbum?.id === albumId) {
+        get().closeFolder();
+      } else {
+        await get().refreshAlbums();
+      }
+      get().pushToast("已删除影集（原片均完整保留）", "success");
+    } catch (err) {
+      get().pushToast(`删除影集失败: ${String(err)}`, "error");
+    }
   },
 
   browseAndOpenFolder: async () => {
@@ -1001,6 +1267,30 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     set((s) => ({ compareSyncLocked: !s.compareSyncLocked })),
 
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
+  toggleGalleryPanel: (mode) => {
+    const state = get();
+    const galleryPanel = mode === state.galleryPanel ? "bar" : mode;
+    if (state.selectedIds.length > 1 && (galleryPanel === "float" || galleryPanel === "edit")) {
+      if (galleryPanel === "edit" && !previewPhoto(selectedAssets(state.assets, state.selectedIds), state.activeAssetId)) {
+        state.pushToast("选区内没有可调整的照片", "warn");
+        return;
+      }
+      set({ galleryPanel });
+      return;
+    }
+    if (galleryPanel === "row" || galleryPanel === "edit" || galleryPanel === "float") {
+      const visible = selectFilteredAssets(state);
+      const asset = (state.selectedIds.length && visible.find(a => a.id === state.activeAssetId)) || visible[0];
+      if (!asset) return;
+      if (galleryPanel === "edit" && asset.kind === "video") {
+        state.pushToast("请选择照片进行调整", "warn");
+        return;
+      }
+      if (!state.selectedIds.length || asset.id !== state.activeAssetId)
+        state.selectAsset(asset.id, "single");
+    }
+    set({ galleryPanel });
+  },
   setRightPanelOpen: (rightPanelOpen) => set({ rightPanelOpen }),
   setRightPanelTab: (rightPanelTab) =>
     set({ rightPanelTab, rightPanelOpen: true }),
@@ -1231,6 +1521,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       undoState: nextState,
       assets: state.assets.map((a) => {
         const snap = snapMap.get(a.id);
+        if (snap && entry.kind === "recipe") return { ...a, editRecipe: snap.editRecipe };
         return snap
           ? {
               ...a,
@@ -1243,14 +1534,12 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       }),
     });
     try {
+      if (entry.kind === "recipe") await api.saveSelectionRecipes(Object.fromEntries(entry.before.map(s=>[s.id,s.editRecipe])));
       for (const snap of entry.before) {
         if (entry.kind === "flag") await api.setAssetsFlag([snap.id], snap.flag);
         if (entry.kind === "rating") await api.setAssetsRating([snap.id], snap.rating);
         if (entry.kind === "colorLabel") {
           await api.setAssetsColorLabel([snap.id], snap.colorLabel);
-        }
-        if (entry.kind === "recipe") {
-          await api.saveAssetsEditRecipe([snap.id], snap.editRecipe);
         }
       }
       get().pushToast(translate(lang, "toast.undone", { label: entry.label }));
@@ -1272,6 +1561,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       undoState: nextState,
       assets: state.assets.map((a) => {
         const snap = snapMap.get(a.id);
+        if (snap && entry.kind === "recipe") return { ...a, editRecipe: snap.editRecipe };
         return snap
           ? {
               ...a,
@@ -1284,14 +1574,12 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       }),
     });
     try {
+      if (entry.kind === "recipe") await api.saveSelectionRecipes(Object.fromEntries(entry.after.map(s=>[s.id,s.editRecipe])));
       for (const snap of entry.after) {
         if (entry.kind === "flag") await api.setAssetsFlag([snap.id], snap.flag);
         if (entry.kind === "rating") await api.setAssetsRating([snap.id], snap.rating);
         if (entry.kind === "colorLabel") {
           await api.setAssetsColorLabel([snap.id], snap.colorLabel);
-        }
-        if (entry.kind === "recipe") {
-          await api.saveAssetsEditRecipe([snap.id], snap.editRecipe);
         }
       }
       get().pushToast(translate(lang, "toast.redone", { label: entry.label }));
@@ -1312,6 +1600,10 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
             ? [state.activeAssetId]
             : [];
     if (ids.length === 0) return;
+    if (state.activeAlbum) {
+      await get().removeAssetsFromActiveAlbum(ids);
+      return;
+    }
     if (state.isSonyCard || state.cameraBrand) {
       get().pushToast(translate(lang, "toast.trashBlockedCard"), "warn");
       return;
@@ -1369,6 +1661,10 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
             ? [state.activeAssetId]
             : [];
     if (ids.length === 0) return;
+    if (state.activeAlbum) {
+      get().pushToast("影集视图为只读编排，请回原目录执行批量重命名", "warn");
+      return;
+    }
     if (state.isSonyCard || state.cameraBrand) {
       get().pushToast(translate(lang, "toast.trashBlockedCard"), "warn");
       return;
@@ -1419,10 +1715,8 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       ),
     });
 
-    if (persistRecipeTimer !== null) {
-      window.clearTimeout(persistRecipeTimer);
-      persistRecipeTimer = null;
-    }
+    window.clearTimeout(recipeTimers.get(id));
+    recipeTimers.delete(id);
 
     const doSave = () => {
       void api.saveAssetsEditRecipe([id], normalized).catch((err) => {
@@ -1433,8 +1727,49 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     if (persist) {
       doSave();
     } else {
-      persistRecipeTimer = window.setTimeout(doSave, 220);
+      recipeTimers.set(id, window.setTimeout(() => {
+        recipeTimers.delete(id);
+        doSave();
+      }, 220));
     }
+  },
+
+  applyQuickChanges: async (ids, changes) => {
+    const state = get();
+    const targets = selectedAssets(state.assets, ids).filter(a => a.kind !== "video");
+    if (!targets.length || !Object.keys(changes).length || state.selectedIds !== ids) return false;
+    const recipes = new Map(targets.map(a => {
+      const recipe = { ...(a.editRecipe ?? DEFAULT_EDIT_RECIPE), ...changes };
+      return [a.id, isRecipeIdentity(recipe) ? null : recipe] as const;
+    }));
+    const pending = targets.filter(a => recipeTimers.has(a.id));
+    for (const a of pending) {
+      window.clearTimeout(recipeTimers.get(a.id));
+      recipeTimers.delete(a.id);
+    }
+    try {
+      await api.saveSelectionRecipes(Object.fromEntries(recipes));
+    } catch (error) {
+      for (const a of pending)
+        void api.saveAssetsEditRecipe([a.id], a.editRecipe ?? null).catch(err => get().pushToast(String(err), "error"));
+      get().pushToast(`批量调整失败：${String(error)}`, "error");
+      return false;
+    }
+    const current = get();
+    if (current.rootPath !== state.rootPath) return false;
+    const assets = current.assets.map(a => recipes.has(a.id) ? { ...a, editRecipe: recipes.get(a.id) } : a);
+    const changed = new Set(recipes.keys());
+    const label = state.settings.uiLanguage === "en" ? "Adjust " + targets.length + " photos" : "调整 " + targets.length + " 张照片";
+    set({
+      assets,
+      undoState: pushHistoryEntry(current.undoState, {
+        kind: "recipe", label,
+        before: captureSnapshots(state.assets, changed),
+        after: captureSnapshots(assets, changed),
+      }),
+    });
+    get().pushToast(state.settings.uiLanguage === "en" ? "Applied to " + targets.length + " photos" : "已应用到 " + targets.length + " 张照片", "success");
+    return true;
   },
 
   copyActiveRecipe: () => {
@@ -1687,6 +2022,9 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     }
 
     set(stateUpdates);
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
     try {
       const saved = await api.saveAppSettings(next);
       set({ settings: { ...DEFAULT_APP_SETTINGS, ...saved } });

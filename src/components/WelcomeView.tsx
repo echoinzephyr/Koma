@@ -92,8 +92,13 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
 
   const en = settings.uiLanguage === "en";
   const coverLeft = settings.welcomeCoverSide === "left";
+  const coverStyle = settings.welcomeCoverStyle || "original";
   return (
-    <main className="oa-welcome" data-cover={coverLeft ? "left" : "right"}>
+    <main
+      className="oa-welcome"
+      data-cover={coverLeft ? "left" : "right"}
+      data-cover-style={coverStyle}
+    >
       <section className="oa-opening">
         <div className="oa-edition">
           {en ? "PHOTO YEARBOOK" : "拾帧　/　影像年鉴"}　

@@ -25,7 +25,7 @@ Coming back from a shoot with a card full of `ARW + JPG` files, Windows Photos i
 
 The welcome page opens like a photo annual. Browse by date, use the frame number to find your place, and look for the swallow beside each pick. Review and comparison keep the photographs on a neutral dark background.
 
-New and upgraded profiles start with paper white and signal green. Under **Settings → Appearance → Optical Archive**, you can restore your previous colors after upgrading, choose one of four covers or import a local JPEG, PNG or WebP. Koma saves a separate cover copy in the profile, outside the settings backup.
+New and upgraded profiles start with paper white and signal green. In **Settings → Appearance**, open **Interface & Colors** to restore your previous colors after upgrading. Open **Welcome** to preview either cover position, choose one of four images or import a local JPEG, PNG or WebP. Koma saves a separate cover copy in the profile, outside the settings backup.
 
 Open [the interactive demo](preview/index.html) locally, or run `node preview/pack.mjs` to create a self-contained `.cache/koma-preview/Koma.html`. Press **4** for Optical Archive and **1–3** for the earlier designs. The demo uses AI-generated images, simulated camera data and a mock export screen.
 
@@ -39,6 +39,8 @@ Open [the interactive demo](preview/index.html) locally, or run `node preview/pa
 ### 2. High-Speed Culling and Burst Comparison
 - **Chronological Timeline Gallery**: Groups shots by date with per-day selection, year/month/day calendar and lens filters, marquee box selection, and automatic burst stacking (`1.5s`).
 - **2–4 Shot Synchronized Compare** supports linked pan and zoom, native focus peaking (`A`), clipping overlays (`H`) and a 1:1 view for inspecting individual pixels.
+
+With one photo selected, open floating info (`I`) or inline details (`D`) to rate and color-label the shot in the bottom bar. Click the same rating or label again to clear it. Selecting multiple photos brings up batch actions.
 
 ### 3. Creative Studio and EXIF Frames
 - **Creative Studio** offers six layouts, camera matching and screen calibration, per-photo crops and undo, drafts and batch export. Sync styles across selected photos while keeping each composition. Cancel a batch and retry the unfinished photos.
@@ -85,8 +87,11 @@ Press `?` inside Koma for the full shortcut overlay (physical key codes work eve
 | | `Z` / Double-Click | Toggle quick zoom. Use the 1:1 button for actual pixels. |
 | | `C` | Enter / Exit 2–4 shot Compare view |
 | | `A` / `H` | Toggle Focus Peaking / Clipping zebra |
-| | `Tab` | Focus mode (collapse / restore side panels) |
-| **Edit / Share** | `I` / `E` | Toggle EXIF & Histogram / Adjustments panel |
+| | `Tab` | Toggle file audit in the gallery or focus mode in other views |
+| **Gallery** | `I` / `E` | Floating EXIF panel (drag or pin) / quick adjustments (double-click a slider to reset) |
+| | `D` / `B` | Inline details / file audit (source paths, filename conflicts and checksums). Press `Esc` to close and again to clear selection. |
+| **Gallery selection** | `Tab` / `I` / `E` | Audit selected files / view totals / preview edits. Confirm to copy only the slider values you touched to the selected photos. Videos are skipped. `Esc` cancels the preview and `Ctrl+Z` undoes an entire batch. |
+| **Loupe** | `I` / `E` | Toggle EXIF & Histogram / Adjustments panel |
 | | `[` `]` / `\` | Rotate 90° CCW / CW / Hold for Before-After |
 | | `Ctrl+C` | Copy selected files to OS clipboard (`CF_HDROP`) |
 | | `Ctrl+Shift+C` / `V` | Copy / Paste edit recipe across selection |

@@ -17,6 +17,9 @@
   },
   "bundle": {
     "homepage": "https://github.com/echoinzephyr/Koma",
+    "publisher": "Koma",
+    "copyright": "Koma 拾帧 / Optical Archive",
+    "shortDescription": "Koma 拾帧 摄影选片、轻量调色与影集管理工作台",
     "active": true,
     "targets": "all",
     "icon": [
@@ -24,6 +27,25 @@
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "both",
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": false,
+        "compression": "lzma",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "installer/nsis-sidebar.bmp",
+        "headerImage": "installer/nsis-header.bmp",
+        "uninstallerHeaderImage": "installer/nsis-header.bmp",
+        "installerHooks": "installer/hooks.nsh"
+      },
+      "wix": {
+        "language": "zh-CN",
+        "dialogImagePath": "installer/wix-dialog.bmp",
+        "bannerPath": "installer/wix-banner.bmp"
+      }
+    }
   }
 }

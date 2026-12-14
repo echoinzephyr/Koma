@@ -386,6 +386,7 @@ mod tests {
                 ..Default::default()
             }),
             exported_before: false,
+            offline: false,
         }
     }
 

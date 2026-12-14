@@ -215,6 +215,8 @@ pub struct MediaAsset {
     pub color_label: ColorLabel,
     pub edit_recipe: Option<EditRecipe>,
     pub exported_before: bool,
+    #[serde(default)]
+    pub offline: bool,
 }
 
 impl MediaAsset {
@@ -427,6 +429,7 @@ pub struct AppSettings {
     pub enable_animations: bool,
     pub startup_behavior: String,        // "welcome" | "lastFolder" | "autoSonyCard"
     pub welcome_cover_side: String,      // "right" | "left"
+    pub welcome_cover_style: String,     // "original" | "bunko" | "cinema" | "ribbon" | "margin" | "bookshelf"
 
     // 2. Culling & Controls
     pub auto_advance_on_flag: bool,
@@ -491,6 +494,7 @@ impl Default for AppSettings {
             enable_animations: true,
             startup_behavior: "welcome".to_string(),
             welcome_cover_side: "right".to_string(),
+            welcome_cover_style: "original".to_string(),
 
             auto_advance_on_flag: true,
             auto_advance_on_rate: false,

@@ -204,7 +204,7 @@ fn single_flight<T: Clone + Send>(
 }
 
 pub struct ImageCache {
-    paths: Arc<AppPaths>,
+    pub(crate) paths: Arc<AppPaths>,
     memory: Mutex<MemoryCache>,
     tier_flights: Flights<Image>,
     source_flights: Flights<Source>,
@@ -550,7 +550,7 @@ fn render_source(
 struct CacheWrite {
     disk: PathBuf,
     bytes: Arc<Vec<u8>>,
-    paths: Arc<AppPaths>,
+    pub(crate) paths: Arc<AppPaths>,
     epoch: u64,
 }
 

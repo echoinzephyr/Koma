@@ -26,6 +26,9 @@ export function useShortcuts(): void {
       const st = usePhotoStore.getState();
       const code = e.code;
 
+      // The gallery popover handles Escape before the underlying selection.
+      if (e.key === "Escape" && document.getElementById("oa-tools-panel")) return;
+
       // Close modals / exit loupe / clear selection on Escape
       if (e.key === "Escape" || code === "Escape") {
         if (st.shortcutsModalOpen) {
@@ -61,6 +64,12 @@ export function useShortcuts(): void {
         if (st.viewMode !== "grid") {
           e.preventDefault();
           st.setViewMode("grid");
+          return;
+        }
+        if (document.getElementById("gallery-actions")) return;
+        if (st.galleryPanel !== "bar") {
+          e.preventDefault();
+          st.toggleGalleryPanel("bar");
           return;
         }
         if (st.selectedIds.length > 0) {
@@ -161,6 +170,8 @@ export function useShortcuts(): void {
 
       if (st.assets.length === 0) return;
 
+      if (target?.matches('input[type="range"]') && code.startsWith("Arrow")) return;
+
       // Blur any focused button/slider when using arrow/navigation keys
       if (
         target &&
@@ -212,6 +223,15 @@ export function useShortcuts(): void {
         e.stopPropagation();
         st.navigate(st.viewMode === "grid" ? -st.gridCols : -1);
         return;
+      }
+
+      if (st.viewMode === "grid" && !e.altKey && !e.shiftKey) {
+        const panels = { KeyI: "float", KeyE: "edit", KeyD: "row", KeyB: "side", Tab: "side" } as const;
+        if (code in panels) {
+          e.preventDefault();
+          if (!e.repeat) st.toggleGalleryPanel(panels[code as keyof typeof panels]);
+          return;
+        }
       }
 
       switch (code) {

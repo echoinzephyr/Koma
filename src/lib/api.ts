@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
+  AlbumSummary,
   AppSettings,
   AssetHashResult,
   AttachCameraPhotoInput,
@@ -22,6 +23,7 @@ import type {
   ExportSummary,
   FfmpegStatus,
   McpStatusInfo,
+  OpenAlbumResult,
   PickFlag,
   PreparedCameraPhotoMeta,
   ProfilesSummary,
@@ -126,6 +128,12 @@ export async function batchRenameAssets(
     pattern,
     startIndex,
   });
+}
+
+export function saveSelectionRecipes(
+  recipes: Record<string, EditRecipe | null>,
+): Promise<void> {
+  return invoke("save_selection_recipes", { recipes });
 }
 
 export async function saveAssetsEditRecipe(
@@ -274,6 +282,59 @@ export async function openProfilesDir(): Promise<string> {
 
 export async function exportSampleProfile(brandId: string): Promise<string> {
   return invoke<string>("export_sample_profile", { brandId });
+}
+
+export async function listAlbums(): Promise<AlbumSummary[]> {
+  return invoke<AlbumSummary[]>("list_albums");
+}
+
+export async function createAlbum(
+  title: string,
+  subtitle: string,
+  assetIds: string[],
+): Promise<AlbumSummary> {
+  return invoke<AlbumSummary>("create_album", { title, subtitle, assetIds });
+}
+
+export async function updateAlbum(
+  albumId: string,
+  patch: { title?: string; subtitle?: string; coverAssetId?: string },
+): Promise<AlbumSummary> {
+  return invoke<AlbumSummary>("update_album", {
+    albumId,
+    title: patch.title ?? null,
+    subtitle: patch.subtitle ?? null,
+    coverAssetId: patch.coverAssetId ?? null,
+  });
+}
+
+export async function deleteAlbum(albumId: string): Promise<void> {
+  return invoke("delete_album", { albumId });
+}
+
+export async function reorderAlbums(albumIds: string[]): Promise<AlbumSummary[]> {
+  return invoke<AlbumSummary[]>("reorder_albums", { albumIds });
+}
+
+export async function addAssetsToAlbum(
+  albumId: string,
+  assetIds: string[],
+): Promise<AlbumSummary> {
+  return invoke<AlbumSummary>("add_assets_to_album", { albumId, assetIds });
+}
+
+export async function removeAssetsFromAlbum(
+  albumId: string,
+  fingerprints: string[],
+): Promise<AlbumSummary> {
+  return invoke<AlbumSummary>("remove_assets_from_album", {
+    albumId,
+    fingerprints,
+  });
+}
+
+export async function openAlbum(albumId: string): Promise<OpenAlbumResult> {
+  return invoke<OpenAlbumResult>("open_album", { albumId });
 }
 
 export async function computeAssetHashes(

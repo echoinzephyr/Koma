@@ -429,6 +429,33 @@ pub fn save_assets_edit_recipe(
 }
 
 #[tauri::command]
+pub fn save_selection_recipes(
+    mut recipes: std::collections::HashMap<String, Option<EditRecipe>>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let _edits = state.registry.edits.lock().map_err(|e| e.to_string())?;
+    let mut assets = state.registry.assets.write().map_err(|e| e.to_string())?;
+    let mut updates = Vec::with_capacity(recipes.len());
+    for (id, recipe) in &mut recipes {
+        let asset = assets.get(id).ok_or("选区已改变，请重新选择照片")?;
+        if asset.kind == crate::models::AssetKind::Video {
+            return Err("视频不支持照片调色".into());
+        }
+        if recipe.as_ref().is_some_and(EditRecipe::is_identity) {
+            *recipe = None;
+        }
+        updates.push((asset.fingerprint.as_str(), &*recipe));
+    }
+    state.db.save_recipes(&updates)?;
+    for (id, recipe) in recipes {
+        if let Some(asset) = assets.get_mut(&id) {
+            asset.edit_recipe = recipe;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn start_batch_export(
     config: ExportConfig,
     app: AppHandle,
@@ -1524,6 +1551,223 @@ pub fn export_sample_profile(
     let dst = crate::profiles::export_sample_profile(&state.paths.profiles_dir(), &brand_id)?;
     let _ = crate::profiles::reload_profiles(&state.paths.profiles_dir());
     Ok(dst.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn list_albums(state: State<'_, AppState>) -> Result<Vec<crate::albums::AlbumSummary>, String> {
+    let records = state.db.list_album_records()?;
+    Ok(records
+        .into_iter()
+        .map(|rec| crate::albums::record_to_summary(&state.paths, rec))
+        .collect())
+}
+
+#[tauri::command]
+pub async fn create_album(
+    title: String,
+    subtitle: String,
+    asset_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<crate::albums::AlbumSummary, String> {
+    let clean_title = title.trim().to_string();
+    if clean_title.is_empty() {
+        return Err("请输入影集名称".into());
+    }
+    let clean_subtitle = subtitle.trim().to_string();
+    let mut selected_assets = Vec::with_capacity(asset_ids.len());
+    for id in &asset_ids {
+        if let Some(asset) = state.registry.get_asset(id) {
+            selected_assets.push(asset);
+        }
+    }
+
+    let paths = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    let cache = Arc::clone(&state.registry.cache);
+
+    tokio::task::spawn_blocking(move || {
+        let album_id = crate::albums::generate_album_id(&clean_title);
+        let serial_num = db.next_album_serial_number()?;
+        let serial_code = format!("KM-{serial_num:04}");
+        let cover_asset = selected_assets.first().cloned();
+        let cover_fp = cover_asset.as_ref().map(|a| a.fingerprint.clone());
+        let cover_file = if let Some(asset) = cover_asset.as_ref() {
+            crate::albums::materialize_album_cover(&paths, &cache, &album_id, asset).ok()
+        } else {
+            None
+        };
+        let rec = db.create_album_record(
+            &album_id,
+            &clean_title,
+            &clean_subtitle,
+            &serial_code,
+            cover_fp.as_deref(),
+            cover_file.as_deref(),
+            &selected_assets,
+        )?;
+        Ok(crate::albums::record_to_summary(&paths, rec))
+    })
+    .await
+    .map_err(|e| format!("创建影集任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn update_album(
+    album_id: String,
+    title: Option<String>,
+    subtitle: Option<String>,
+    cover_asset_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<crate::albums::AlbumSummary, String> {
+    let cover_asset = cover_asset_id
+        .as_deref()
+        .and_then(|id| state.registry.get_asset(id));
+    let paths = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    let cache = Arc::clone(&state.registry.cache);
+
+    tokio::task::spawn_blocking(move || {
+        let clean_title = title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let clean_subtitle = subtitle.as_deref().map(|s| s.trim().to_string());
+
+        let (cover_fp_opt, cover_file_opt) = if let Some(asset) = cover_asset.as_ref() {
+            let file = crate::albums::materialize_album_cover(&paths, &cache, &album_id, asset)?;
+            (Some(Some(asset.fingerprint.clone())), Some(Some(file)))
+        } else {
+            (None, None)
+        };
+
+        let rec = db.update_album_record(
+            &album_id,
+            clean_title.as_deref(),
+            clean_subtitle.as_deref(),
+            cover_fp_opt.as_ref().map(|o| o.as_deref()),
+            cover_file_opt.as_ref().map(|o| o.as_deref()),
+        )?;
+        Ok(crate::albums::record_to_summary(&paths, rec))
+    })
+    .await
+    .map_err(|e| format!("更新影集任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub fn delete_album(album_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let _ = state.db.delete_album_record(&album_id)?;
+    crate::albums::remove_album_cover_file(&state.paths, &album_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn reorder_albums(
+    album_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::albums::AlbumSummary>, String> {
+    state.db.reorder_albums(&album_ids)?;
+    let records = state.db.list_album_records()?;
+    Ok(records
+        .into_iter()
+        .map(|rec| crate::albums::record_to_summary(&state.paths, rec))
+        .collect())
+}
+
+#[tauri::command]
+pub async fn add_assets_to_album(
+    album_id: String,
+    asset_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<crate::albums::AlbumSummary, String> {
+    let mut selected_assets = Vec::with_capacity(asset_ids.len());
+    for id in &asset_ids {
+        if let Some(asset) = state.registry.get_asset(id) {
+            selected_assets.push(asset);
+        }
+    }
+    let paths = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    let cache = Arc::clone(&state.registry.cache);
+
+    tokio::task::spawn_blocking(move || {
+        let _ = db.add_album_items(&album_id, &selected_assets)?;
+        let existing = db
+            .get_album_record(&album_id)?
+            .ok_or_else(|| format!("影集不存在: {album_id}"))?;
+        if existing.cover_cache_file.is_none() {
+            if let Some(first) = selected_assets.first() {
+                if let Ok(file) =
+                    crate::albums::materialize_album_cover(&paths, &cache, &album_id, first)
+                {
+                    let updated = db.update_album_record(
+                        &album_id,
+                        None,
+                        None,
+                        Some(Some(first.fingerprint.as_str())),
+                        Some(Some(file.as_str())),
+                    )?;
+                    return Ok(crate::albums::record_to_summary(&paths, updated));
+                }
+            }
+        }
+        Ok(crate::albums::record_to_summary(&paths, existing))
+    })
+    .await
+    .map_err(|e| format!("添加影集素材任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub fn remove_assets_from_album(
+    album_id: String,
+    fingerprints: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<crate::albums::AlbumSummary, String> {
+    let _ = state.db.remove_album_items(&album_id, &fingerprints)?;
+    let rec = state
+        .db
+        .get_album_record(&album_id)?
+        .ok_or_else(|| format!("影集不存在: {album_id}"))?;
+    Ok(crate::albums::record_to_summary(&state.paths, rec))
+}
+
+#[tauri::command]
+pub async fn open_album(
+    album_id: String,
+    protocol: State<'_, Arc<crate::protocol::ProtocolScheduler>>,
+    mcp: State<'_, crate::mcp::desktop::DesktopMcp>,
+    watcher: State<'_, crate::watcher::FolderWatcher>,
+    state: State<'_, AppState>,
+) -> Result<crate::albums::OpenAlbumResult, String> {
+    watcher.watch(None);
+    let paths = Arc::clone(&state.paths);
+    let db = Arc::clone(&state.db);
+    let registry = Arc::clone(&state.registry);
+    let ticket = {
+        let _publication = registry
+            .scan_publication
+            .lock()
+            .map_err(|e| e.to_string())?;
+        let epoch = registry.scan_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        mcp.gallery.clear();
+        protocol.cancel_for_folder_switch();
+        epoch
+    };
+
+    tokio::task::spawn_blocking(move || {
+        let opened = crate::albums::resolve_album_scan(&paths, &db, &album_id)?;
+        let _publication = registry
+            .scan_publication
+            .lock()
+            .map_err(|e| e.to_string())?;
+        if registry.epoch() != ticket {
+            return Err("已切换目录".into());
+        }
+        registry.replace_assets(&opened.scan.assets);
+        Ok(opened)
+    })
+    .await
+    .map_err(|e| format!("打开影集失败: {e}"))?
 }
 
 #[cfg(test)]

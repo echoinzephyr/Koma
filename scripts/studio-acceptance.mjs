@@ -286,6 +286,9 @@ export async function acceptance(root) {
 }
 
 export async function userInterface(call, pause, capture) {
+  // A background WebView can lose focus to the native preview while the
+  // slider is still down. Reproduce the focused desktop gesture under CDP.
+  await call("Emulation.setFocusEmulationEnabled", { enabled: true });
   const evaluate = async (expression) =>
     (await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result
       .value;
@@ -309,7 +312,23 @@ export async function userInterface(call, pause, capture) {
   const check = (ok, msg) => {
     if (!ok) throw Error(msg);
   };
+  const byText = (label) =>
+    '[...document.querySelectorAll("button")].find(b=>b.textContent.trim()===' + JSON.stringify(label) + ')';
   await waitFor(card + ".length>=2");
+  await waitFor(button("画廊网格") + '?.ariaCurrent==="true"');
+  const transfer = 'document.querySelectorAll(".oa-transfer button")';
+  for (const i of [1, 2, 0]) {
+    await click(transfer + "[" + i + "]");
+    await waitFor(transfer + "[" + i + '].ariaPressed==="true"');
+  }
+  await click(button("设置与缓存"));
+  await waitFor('!!document.querySelector(".oa-interface")');
+  await click(byText("欢迎页"));
+  await waitFor('document.querySelector(".oa-cover-sample img")?.naturalWidth>0');
+  await click(byText("画廊与启动"));
+  await waitFor('document.body.innerText.includes("画廊网格与排序")');
+  await click(byText("界面与配色"));
+  await click(button("关闭设置"));
   await click(button("把 1.5 秒"));
   await waitFor(card + ".length===1");
   await click(button("展开这组 2 张连拍"));
@@ -318,12 +337,81 @@ export async function userInterface(call, pause, capture) {
   await waitFor(card + ".length===1");
   await click(button("把 1.5 秒"));
   await waitFor(card + ".length===2");
-  await evaluate(
-    card +
-      "[0].click();" +
-      card +
-      '[1].dispatchEvent(new MouseEvent("click",{bubbles:true,ctrlKey:true}))',
-  );
+  // Keep the serial number, metadata, histogram slot and navigation aligned
+  // before and after the thumbnail histogram arrives.
+  const tracks = `[...document.querySelectorAll(
+    ".gallery-serial>span,.gallery-single .gallery-pick,.gallery-single .gallery-params,.gallery-single .gallery-chart,.gallery-nav button"
+  )].map(el=>[el.offsetLeft,el.offsetWidth])`;
+  await click(card + "[0]");
+  await waitFor('!!document.querySelector(".gallery-single")');
+  const initial = await evaluate(tracks);
+  check(initial.length === 6, "gallery metadata tracks missing");
+  await click(card + "[1]");
+  await waitFor('!!document.querySelector(".gallery-single .gallery-chart svg")');
+  check(JSON.stringify(await evaluate(tracks)) === JSON.stringify(initial), "gallery controls moved on navigation");
+  for (const [label, panel] of [["信息 (I)", ".gallery-float"], ["行内 (D)", ".gallery-row"]]) {
+    await click(button(label));
+    await waitFor('!!document.querySelector("' + panel + ' .gallery-params")');
+    check(await evaluate('!document.querySelector(".gallery-bar .gallery-params,.gallery-bar .oa-hist")'), "duplicate footer EXIF in " + panel);
+    check(await evaluate('document.querySelectorAll(".gallery-rating button,.gallery-colors button").length===10'), "selection controls missing");
+    const expanded = await evaluate(tracks);
+    check(JSON.stringify(expanded) === JSON.stringify([initial[0], initial[1], initial[4], initial[5]]), "gallery navigation shifted in " + panel);
+    await click(button(label));
+    await waitFor('!!document.querySelector(".gallery-single .gallery-params")');
+  }
+  const audit = button("文件核对 (B)");
+  check(await evaluate(audit + '.textContent.trim()===""'), "file audit toggle must be icon only");
+  await click(audit);
+  await waitFor('!!document.querySelector("#gallery-files .audit-file")');
+  check(await evaluate('!!document.querySelector("#gallery-files .file-hash")'), "file verification missing");
+  check(await evaluate('!document.querySelector(".gallery-stage .oa-panel,.gallery-stage .oa-hist,.gallery-edit")'), "gallery sidebar repeats photo controls");
+  await click(audit);
+  await waitFor('!document.querySelector("#gallery-files")');
+  await click(card + "[0]");
+  await evaluate(card + '[1].dispatchEvent(new MouseEvent("click",{bubbles:true,ctrlKey:true}))');
+  await waitFor('!!document.querySelector(".gallery-bar .gallery-batch")');
+  check(await evaluate('!document.querySelector(".gallery-bar .gallery-params")'), "multi-select should replace EXIF with actions");
+  await click(audit);
+  await waitFor('!!document.querySelector(".audit-selection")');
+  await click('document.querySelector(".audit-selection button")');
+  await waitFor('document.querySelector(".audit-selection b")?.textContent.includes("1 / 2")');
+  await click(button("信息 (I)"));
+  await waitFor('document.querySelector(".gallery-summary strong")?.textContent==="2"');
+  await click(button("调整 (E)"));
+  await waitFor('!!document.querySelector(".gallery-edit[data-batch=true] .gallery-done:disabled")');
+  const exposure = 'document.querySelector(".gallery-sliders input")';
+  const initialEV = await evaluate(exposure + ".value");
+  const previewEV = async () => {
+    await evaluate(`(() => {
+      const input = ${exposure};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "0.65");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await waitFor('!!document.querySelector(".gallery-done:enabled")');
+  };
+  await previewEV();
+  await click('document.querySelector(".gallery-reset button")');
+  await waitFor('!document.querySelector(".gallery-edit")');
+  await click(button("调整 (E)"));
+  await waitFor(exposure + "?.value===" + JSON.stringify(initialEV));
+  await previewEV();
+  await click('document.querySelector(".gallery-done")');
+  await waitFor('!document.querySelector(".gallery-edit")');
+  await click(button("信息 (I)"));
+  const editedCount = 'document.querySelectorAll(".gallery-summary .gallery-pair b")[2]?.textContent';
+  await waitFor(editedCount + '?.endsWith("/ 2")');
+  await call("Input.dispatchKeyEvent", { type: "keyDown", key: "z", code: "KeyZ", modifiers: 2 });
+  await call("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ" });
+  await waitFor(editedCount + '?.endsWith("/ 0")');
+  await click(button("信息 (I)"));
+  check(await evaluate(card + '[0].dataset.selected==="true" && ' + card + '[1].dataset.selected==="true"'), "selection lost across gallery panels");
+  // Dismissing a gallery popover must leave both studio inputs selected.
+  await click(button("画廊布局"));
+  await waitFor('!!document.getElementById("oa-tools-panel")');
+  await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
+  await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape" });
+  await waitFor('!document.getElementById("oa-tools-panel")');
+  check(await evaluate(card + '[0].dataset.selected==="true" && ' + card + '[1].dataset.selected==="true"'), "selection lost on Escape");
   await click(button("创意工坊"));
   await waitFor(image + "?.naturalWidth");
   await waitFor('document.body.innerText.includes("批量导出 (2)")');
@@ -401,8 +489,6 @@ export async function userInterface(call, pause, capture) {
   await mouse("mouseReleased", sx + 80, sy);
   await waitFor("!" + image + ".dataset.adapter");
   await waitFor("Number(" + slider + ".value)>1");
-  const byText = (label) =>
-    '[...document.querySelectorAll("button")].find(b=>b.textContent.trim()===' + JSON.stringify(label) + ')';
   await click(byText("机身"));
   await click(byText("SONY"));
   const filter = 'document.querySelector("select[aria-label=筛选机身系列]")';
@@ -423,11 +509,13 @@ export async function userInterface(call, pause, capture) {
   await capture("studio-sony-silver");
   await click(button("退出创意工坊"));
   await waitFor("!" + image);
+  await waitFor('!!document.querySelector(".gallery-batch button[title^=为选中照片添加]")');
   await click(button("为选中照片添加"));
   await waitFor("document.querySelector('img[alt=\"相框预览\"]')?.naturalWidth");
   await capture("frame");
   await click(button("关闭 (Esc)"));
   await click(button("连拍并排对比"));
+  await waitFor(button("连拍并排对比") + '?.ariaCurrent==="true"');
   await click(button("实时峰值"));
   const inspect = "document.querySelectorAll('[data-rendered=\"true\"]')";
   await waitFor(inspect + ".length===2");
@@ -458,6 +546,7 @@ export async function userInterface(call, pause, capture) {
   await waitFor(card + ".length>0");
   await evaluate(card + '[0].dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
   await waitFor(button("峰值对焦轮廓") + "!=null");
+  await waitFor(button("大图查对焦") + '?.ariaCurrent==="true"');
   await click(button("高光过曝"));
   await waitFor(inspect + ".length===1");
   await click(button("切换 "));

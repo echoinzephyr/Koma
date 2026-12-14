@@ -29,7 +29,21 @@ pub struct Database {
     pub(crate) camera_images: Mutex<()>,
 }
 
-const SCHEMA_VERSION: i64 = 3;
+#[derive(Debug, Clone)]
+pub struct AlbumRecord {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub serial_code: String,
+    pub cover_fingerprint: Option<String>,
+    pub cover_cache_file: Option<String>,
+    pub sort_order: i64,
+    pub item_count: usize,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+const SCHEMA_VERSION: i64 = 4;
 const SCAN_METADATA_RETENTION_SECS: i64 = 30 * 24 * 60 * 60;
 
 impl Database {
@@ -39,6 +53,7 @@ impl Database {
         conn.execute_batch(
             "
             PRAGMA busy_timeout = 5000;
+            PRAGMA foreign_keys = ON;
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = NORMAL;
 
@@ -105,6 +120,31 @@ impl Database {
 
             CREATE INDEX IF NOT EXISTS idx_studio_drafts_updated_at
                 ON studio_drafts(updated_at DESC, id);
+
+            CREATE TABLE IF NOT EXISTS albums (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                subtitle TEXT NOT NULL DEFAULT '',
+                serial_code TEXT NOT NULL DEFAULT '',
+                cover_fingerprint TEXT,
+                cover_cache_file TEXT,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS album_items (
+                album_id TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                asset_json TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                added_at INTEGER NOT NULL,
+                PRIMARY KEY (album_id, fingerprint),
+                FOREIGN KEY (album_id) REFERENCES albums(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_album_items_order
+                ON album_items(album_id, position ASC, added_at ASC);
             ",
         )
         .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
@@ -446,6 +486,27 @@ impl Database {
         tx.commit().map_err(|e| e.to_string())
     }
 
+    // A batch preview can retain a different crop and rotation per frame.
+    // Commit every recipe together so a failed write leaves the selection intact.
+    pub fn save_recipes(&self, recipes: &[(&str, &Option<EditRecipe>)]) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO asset_state(fingerprint,edit_recipe_json,updated_at) VALUES(?1,?2,?3)
+                 ON CONFLICT(fingerprint) DO UPDATE SET edit_recipe_json=excluded.edit_recipe_json,
+                 updated_at=excluded.updated_at",
+            ).map_err(|e| e.to_string())?;
+            let now = Utc::now().timestamp();
+            for (key, recipe) in recipes {
+                let json = recipe.as_ref().map(serde_json::to_string).transpose()
+                    .map_err(|e| e.to_string())?;
+                stmt.execute(params![key, json, now]).map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+
     pub fn record_outputs<'a>(
         &self,
         fingerprint: &str,
@@ -566,6 +627,382 @@ impl Database {
         let defaults = AppSettings::default();
         self.save_settings(&defaults)?;
         Ok(defaults)
+    }
+
+    pub fn list_album_records(&self) -> Result<Vec<AlbumRecord>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT a.id, a.title, a.subtitle, a.serial_code, a.cover_fingerprint,
+                        a.cover_cache_file, a.sort_order, a.created_at, a.updated_at,
+                        COUNT(i.fingerprint) AS item_count
+                 FROM albums a
+                 LEFT JOIN album_items i ON i.album_id = a.id
+                 GROUP BY a.id
+                 ORDER BY a.sort_order ASC, a.created_at ASC, a.id ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(AlbumRecord {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    subtitle: row.get(2)?,
+                    serial_code: row.get(3)?,
+                    cover_fingerprint: row.get(4)?,
+                    cover_cache_file: row.get(5)?,
+                    sort_order: row.get(6)?,
+                    created_at: row.get(7)?,
+                    updated_at: row.get(8)?,
+                    item_count: row.get::<_, i64>(9)?.max(0) as usize,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn get_album_record(&self, album_id: &str) -> Result<Option<AlbumRecord>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT a.id, a.title, a.subtitle, a.serial_code, a.cover_fingerprint,
+                    a.cover_cache_file, a.sort_order, a.created_at, a.updated_at,
+                    COUNT(i.fingerprint) AS item_count
+             FROM albums a
+             LEFT JOIN album_items i ON i.album_id = a.id
+             WHERE a.id = ?1
+             GROUP BY a.id",
+            [album_id],
+            |row| {
+                Ok(AlbumRecord {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    subtitle: row.get(2)?,
+                    serial_code: row.get(3)?,
+                    cover_fingerprint: row.get(4)?,
+                    cover_cache_file: row.get(5)?,
+                    sort_order: row.get(6)?,
+                    created_at: row.get(7)?,
+                    updated_at: row.get(8)?,
+                    item_count: row.get::<_, i64>(9)?.max(0) as usize,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn next_album_serial_number(&self) -> Result<usize, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let count: i64 = conn
+            .query_row("SELECT COUNT(1) FROM albums", [], |row| row.get(0))
+            .unwrap_or(0);
+        Ok((count.max(0) as usize) + 1)
+    }
+
+    pub fn create_album_record(
+        &self,
+        id: &str,
+        title: &str,
+        subtitle: &str,
+        serial_code: &str,
+        cover_fingerprint: Option<&str>,
+        cover_cache_file: Option<&str>,
+        assets: &[MediaAsset],
+    ) -> Result<AlbumRecord, String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let now = Utc::now().timestamp_millis();
+        let next_order: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(sort_order) + 1, 0) FROM albums",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        tx.execute(
+            "INSERT INTO albums (id, title, subtitle, serial_code, cover_fingerprint, cover_cache_file, sort_order, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                title,
+                subtitle,
+                serial_code,
+                cover_fingerprint,
+                cover_cache_file,
+                next_order,
+                now,
+                now,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        let mut inserted = 0usize;
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT OR IGNORE INTO album_items (album_id, fingerprint, asset_json, position, added_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                )
+                .map_err(|e| e.to_string())?;
+            for (idx, asset) in assets.iter().enumerate() {
+                let mut clean = asset.clone();
+                clean.offline = false;
+                let json = serde_json::to_string(&clean).map_err(|e| e.to_string())?;
+                let changed = stmt
+                    .execute(params![id, asset.fingerprint, json, idx as i64, now])
+                    .map_err(|e| e.to_string())?;
+                inserted += changed;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(AlbumRecord {
+            id: id.to_string(),
+            title: title.to_string(),
+            subtitle: subtitle.to_string(),
+            serial_code: serial_code.to_string(),
+            cover_fingerprint: cover_fingerprint.map(str::to_string),
+            cover_cache_file: cover_cache_file.map(str::to_string),
+            sort_order: next_order,
+            item_count: inserted,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    pub fn update_album_record(
+        &self,
+        album_id: &str,
+        title: Option<&str>,
+        subtitle: Option<&str>,
+        cover_fingerprint: Option<Option<&str>>,
+        cover_cache_file: Option<Option<&str>>,
+    ) -> Result<AlbumRecord, String> {
+        let now = Utc::now().timestamp_millis();
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let existing = conn
+                .query_row(
+                    "SELECT title, subtitle, cover_fingerprint, cover_cache_file FROM albums WHERE id = ?1",
+                    [album_id],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, Option<String>>(2)?,
+                            row.get::<_, Option<String>>(3)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("影集不存在: {album_id}"))?;
+
+            let next_title = title.unwrap_or(&existing.0);
+            let next_subtitle = subtitle.unwrap_or(&existing.1);
+            let next_cover_fp = match cover_fingerprint {
+                Some(v) => v.map(str::to_string),
+                None => existing.2,
+            };
+            let next_cover_file = match cover_cache_file {
+                Some(v) => v.map(str::to_string),
+                None => existing.3,
+            };
+
+            conn.execute(
+                "UPDATE albums SET title = ?2, subtitle = ?3, cover_fingerprint = ?4, cover_cache_file = ?5, updated_at = ?6
+                 WHERE id = ?1",
+                params![
+                    album_id,
+                    next_title,
+                    next_subtitle,
+                    next_cover_fp,
+                    next_cover_file,
+                    now,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        self.get_album_record(album_id)?
+            .ok_or_else(|| format!("影集不存在: {album_id}"))
+    }
+
+    pub fn delete_album_record(&self, album_id: &str) -> Result<Option<String>, String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let cover_file: Option<String> = tx
+            .query_row(
+                "SELECT cover_cache_file FROM albums WHERE id = ?1",
+                [album_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .flatten();
+        tx.execute("DELETE FROM album_items WHERE album_id = ?1", [album_id])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM albums WHERE id = ?1", [album_id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(cover_file)
+    }
+
+    pub fn reorder_albums(&self, album_ids: &[String]) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let mut stmt = tx
+            .prepare("UPDATE albums SET sort_order = ?2 WHERE id = ?1")
+            .map_err(|e| e.to_string())?;
+        for (idx, id) in album_ids.iter().enumerate() {
+            stmt.execute(params![id, idx as i64])
+                .map_err(|e| e.to_string())?;
+        }
+        drop(stmt);
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn add_album_items(&self, album_id: &str, assets: &[MediaAsset]) -> Result<usize, String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let exists: i64 = tx
+            .query_row(
+                "SELECT COUNT(1) FROM albums WHERE id = ?1",
+                [album_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if exists == 0 {
+            return Err(format!("影集不存在: {album_id}"));
+        }
+        let mut next_pos: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM album_items WHERE album_id = ?1",
+                [album_id],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        let now = Utc::now().timestamp_millis();
+        let mut added = 0usize;
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT OR IGNORE INTO album_items (album_id, fingerprint, asset_json, position, added_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                )
+                .map_err(|e| e.to_string())?;
+            for asset in assets {
+                let mut clean = asset.clone();
+                clean.offline = false;
+                let json = serde_json::to_string(&clean).map_err(|e| e.to_string())?;
+                let changed = stmt
+                    .execute(params![album_id, asset.fingerprint, json, next_pos, now])
+                    .map_err(|e| e.to_string())?;
+                if changed > 0 {
+                    added += changed;
+                    next_pos += 1;
+                }
+            }
+        }
+        tx.execute(
+            "UPDATE albums SET updated_at = ?2 WHERE id = ?1",
+            params![album_id, now],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(added)
+    }
+
+    pub fn remove_album_items(
+        &self,
+        album_id: &str,
+        fingerprints: &[String],
+    ) -> Result<usize, String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        let mut removed = 0usize;
+        {
+            let mut stmt = tx
+                .prepare("DELETE FROM album_items WHERE album_id = ?1 AND fingerprint = ?2")
+                .map_err(|e| e.to_string())?;
+            for fp in fingerprints {
+                removed += stmt
+                    .execute(params![album_id, fp])
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        let now = Utc::now().timestamp_millis();
+        tx.execute(
+            "UPDATE albums SET updated_at = ?2 WHERE id = ?1",
+            params![album_id, now],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(removed)
+    }
+
+    pub fn load_album_items(&self, album_id: &str) -> Result<Vec<MediaAsset>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT asset_json FROM album_items
+                 WHERE album_id = ?1
+                 ORDER BY position ASC, added_at ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([album_id], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            let json = row.map_err(|e| e.to_string())?;
+            if let Ok(asset) = serde_json::from_str::<MediaAsset>(&json) {
+                out.push(asset);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn lookup_latest_exported_paths(
+        &self,
+        fingerprints: &[String],
+    ) -> Result<HashMap<String, Vec<String>>, String> {
+        let mut map: HashMap<String, Vec<String>> = HashMap::new();
+        if fingerprints.is_empty() {
+            return Ok(map);
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        for chunk in fingerprints.chunks(400) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let sql = format!(
+                "SELECT fingerprint, target_path FROM export_history
+                 WHERE fingerprint IN ({placeholders})
+                 ORDER BY exported_at DESC, id DESC"
+            );
+            let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(chunk.iter()), |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (fp, target) = row.map_err(|e| e.to_string())?;
+                let list = map.entry(fp).or_default();
+                if !list.iter().any(|existing| existing.eq_ignore_ascii_case(&target)) {
+                    list.push(target);
+                }
+            }
+        }
+        Ok(map)
     }
 }
 

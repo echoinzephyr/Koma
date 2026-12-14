@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  BookOpen,
   ChevronDown,
   Clock,
   Columns2,
@@ -10,6 +11,7 @@ import {
   HardDrive,
   HelpCircle,
   Info,
+  PanelRight,
   Loader2,
   Maximize2,
   MemoryStick,
@@ -32,7 +34,7 @@ import {
   formatBytes,
   isPathOnMount,
 } from "../types/media";
-import { KomaWordmark } from "./Archive";
+import { KomaWordmark, PickMark } from "./Archive";
 import { EjectIcon } from "./EjectIcon";
 
 export const TitleBar: React.FC = () => {
@@ -53,6 +55,9 @@ export const TitleBar: React.FC = () => {
   );
 
   useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
     const win = getCurrentWindow();
     void win
       .isMaximized()
@@ -104,9 +109,11 @@ export const TitleBar: React.FC = () => {
       .catch(() => {});
   };
 
-  const folderDisplay = store.rootPath
-    ? store.rootPath.split(/[\\/]/).filter(Boolean).pop() || store.rootPath
-    : "选择存储卡 / 目录";
+  const folderDisplay = store.activeAlbum
+    ? store.activeAlbum.title
+    : store.rootPath
+      ? store.rootPath.split(/[\\/]/).filter(Boolean).pop() || store.rootPath
+      : "选择存储卡 / 目录";
 
   return (
     <header
@@ -139,10 +146,12 @@ export const TitleBar: React.FC = () => {
             title="返回主页"
             className="flex shrink-0 items-center gap-2 px-1.5 py-1 -ml-1.5 hover:bg-white/[0.06] text-zinc-100 transition active:scale-[0.98]"
           >
+            <PickMark className="gallery-logo" />
             <KomaWordmark/>
           </button>
         ) : (
           <div className="flex shrink-0 items-center gap-2 pointer-events-none">
+            <PickMark className="gallery-logo" />
             <KomaWordmark/>
           </div>
         )}
@@ -151,20 +160,31 @@ export const TitleBar: React.FC = () => {
           <button
             onClick={() => {
               setSourceMenuOpen((v) => !v);
-              if (!sourceMenuOpen) void store.refreshDrives();
+              if (!sourceMenuOpen) {
+                void store.refreshDrives();
+                void store.refreshAlbums();
+              }
             }}
             className="flex items-center gap-1.5 px-2.5 py-1 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs text-zinc-100 transition max-w-[240px]"
           >
-            {store.isSonyCard || store.cameraBrand ? (
+            {store.activeAlbum ? (
+              <BookOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            ) : store.isSonyCard || store.cameraBrand ? (
               <MemoryStick className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             ) : (
               <FolderOpen className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             )}
             <span className="font-medium truncate">{folderDisplay}</span>
-            {(store.cameraBadge || store.isSonyCard) && (
+            {store.activeAlbum ? (
               <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 shrink-0">
-                {store.cameraBadge || "SONY"}
+                影集
               </span>
+            ) : (
+              (store.cameraBadge || store.isSonyCard) && (
+                <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 shrink-0">
+                  {store.cameraBadge || "SONY"}
+                </span>
+              )
             )}
             <ChevronDown
               className={`w-3.5 h-3.5 text-zinc-500 shrink-0 transition-transform duration-150 ${
@@ -174,12 +194,13 @@ export const TitleBar: React.FC = () => {
           </button>
 
           {(() => {
-            const activeDrive = store.rootPath
-              ? store.drives.find(
-                  (d) =>
-                    d.canEject && isPathOnMount(store.rootPath, d.mountPath),
-                )
-              : undefined;
+            const activeDrive =
+              store.rootPath && !store.activeAlbum
+                ? store.drives.find(
+                    (d) =>
+                      d.canEject && isPathOnMount(store.rootPath, d.mountPath),
+                  )
+                : undefined;
             if (!activeDrive) return null;
             const ejecting = store.ejectingMounts.some(
               (m) => m.toUpperCase() === activeDrive.mountPath.toUpperCase(),
@@ -348,6 +369,32 @@ export const TitleBar: React.FC = () => {
                 })}
               </div>
 
+              {store.albums.length > 0 && (
+                <div className="pt-2 border-t border-white/[0.06]">
+                  <div className="text-[10px] font-medium text-zinc-500 mb-1.5 flex items-center gap-1">
+                    <BookOpen className="w-3 h-3" />
+                    我的影集
+                  </div>
+                  <div className="space-y-0.5 max-h-32 overflow-y-auto">
+                    {store.albums.map((alb) => (
+                      <button
+                        key={alb.id}
+                        onClick={() => {
+                          setSourceMenuOpen(false);
+                          void store.openAlbum(alb.id);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 text-xs text-zinc-300 hover:text-zinc-100 hover:bg-white/[0.06] flex items-center justify-between gap-2 transition"
+                      >
+                        <span className="truncate">{alb.title}</span>
+                        <span className="text-[10px] font-mono text-zinc-500 shrink-0 tabular-nums">
+                          {alb.itemCount} 张
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {store.settings.recentFolders.length > 0 && (
                 <div className="pt-2 border-t border-white/[0.06]">
                   <div className="text-[10px] font-medium text-zinc-500 mb-1.5 flex items-center gap-1">
@@ -400,46 +447,22 @@ export const TitleBar: React.FC = () => {
 
       {/* Center: Workspace navigation */}
       {store.assets.length > 0 && (
-        <div
-          data-tauri-drag-region
-          className="oa-nav"
-        >
-          <button
-            onClick={() => store.setViewMode("grid")}
-            aria-current={store.viewMode==="grid"} title="画廊网格 (G)"
-            className={`flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium transition ${
-              store.viewMode === "grid"
-                ? "bg-white/[0.12] text-zinc-100 "
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <Grid3X3 className="w-3 h-3" />
-            画廊
-          </button>
-          <button
-            onClick={() => store.setViewMode("loupe")}
-            aria-current={store.viewMode==="loupe"} title="大图查对焦 (Space)"
-            className={`flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium transition ${
-              store.viewMode === "loupe"
-                ? "bg-white/[0.12] text-zinc-100 "
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <Maximize2 className="w-3 h-3" />
-            大图
-          </button>
-          <button
-            onClick={() => store.openCompareWithSelection()}
-            aria-current={store.viewMode==="compare"} title="连拍并排对比 (C)"
-            className={`flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium transition ${
-              store.viewMode === "compare"
-                ? "bg-white/[0.12] text-zinc-100 "
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <Columns2 className="w-3 h-3" />
-            对比
-          </button>
+        <div className="oa-nav" role="group" aria-label="浏览视图" data-no-drag>
+          {([
+            ["grid", Grid3X3, "画廊", "画廊网格 (G)"],
+            ["loupe", Maximize2, "大图", "大图查对焦 (Space)"],
+            ["compare", Columns2, "对比", "连拍并排对比 (C)"],
+          ] as const).map(([mode, Icon, label, title]) => (
+            <button
+              key={mode}
+              title={title}
+              aria-current={store.viewMode === mode}
+              onClick={() => store.setViewMode(mode)}
+            >
+              <Icon size={15} />
+              {label}
+            </button>
+          ))}
         </div>
       )}
 
@@ -483,50 +506,64 @@ export const TitleBar: React.FC = () => {
               </button>
             )}
 
-            <button
-              onClick={() => {
-                if (store.rightPanelOpen && store.rightPanelTab === "exif") {
-                  store.setRightPanelOpen(false);
-                } else {
-                  store.setRightPanelTab("exif");
-                }
-              }}
-              title="EXIF 参数与直方图 (I)"
-              className={`p-1.5 transition ${
-                store.rightPanelOpen && store.rightPanelTab === "exif"
-                  ? "bg-white/[0.1] text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
-              }`}
-            >
-              <Info className="w-3.5 h-3.5" />
-            </button>
+            {store.viewMode === "grid" ? (
+              <button
+                className="gallery-side-toggle p-1.5"
+                title={store.settings.uiLanguage === "en" ? "File audit (B)" : "文件核对 (B)"}
+                aria-label={store.settings.uiLanguage === "en" ? "File audit" : "文件核对"}
+                aria-controls="gallery-files"
+                aria-pressed={store.galleryPanel === "side"}
+                onClick={() => store.toggleGalleryPanel("side")}
+              >
+                <PanelRight size={15} />
+              </button>
+            ) : (
+              <>
+                <button
+                  onClick={() => {
+                    if (store.rightPanelOpen && store.rightPanelTab === "exif") {
+                      store.setRightPanelOpen(false);
+                    } else {
+                      store.setRightPanelTab("exif");
+                    }
+                  }}
+                  title="EXIF 参数与直方图 (I)"
+                  className={`p-1.5 transition ${
+                    store.rightPanelOpen && store.rightPanelTab === "exif"
+                      ? "bg-white/[0.1] text-zinc-100"
+                      : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
+                  }`}
+                >
+                  <Info className="w-3.5 h-3.5" />
+                </button>
 
-            <button
-              onClick={() => {
-                if (store.rightPanelOpen && store.rightPanelTab === "edit") {
-                  store.setRightPanelOpen(false);
-                } else if (!hasSelectedPhoto) {
-                  store.pushToast("请先点击选中一张照片再进行轻量调整", "warn");
-                } else {
-                  store.setRightPanelTab("edit");
-                  if (store.viewMode === "grid") store.setViewMode("loupe");
-                }
-              }}
-              title={
-                hasSelectedPhoto
-                  ? "轻量调整面板 (E)"
-                  : "请先选中一张照片再打开轻量调整 (E)"
-              }
-              className={`p-1.5 transition ${
-                store.rightPanelOpen && store.rightPanelTab === "edit"
-                  ? "bg-amber-500/20 text-amber-300"
-                  : hasSelectedPhoto
-                    ? "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
-                    : "text-zinc-600 hover:text-zinc-400 hover:bg-white/[0.04]"
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-            </button>
+                <button
+                  onClick={() => {
+                    if (store.rightPanelOpen && store.rightPanelTab === "edit") {
+                      store.setRightPanelOpen(false);
+                    } else if (!hasSelectedPhoto) {
+                      store.pushToast("请先点击选中一张照片再进行轻量调整", "warn");
+                    } else {
+                      store.setRightPanelTab("edit");
+                    }
+                  }}
+                  title={
+                    hasSelectedPhoto
+                      ? "轻量调整面板 (E)"
+                      : "请先选中一张照片再打开轻量调整 (E)"
+                  }
+                  className={`p-1.5 transition ${
+                    store.rightPanelOpen && store.rightPanelTab === "edit"
+                      ? "bg-amber-500/20 text-amber-300"
+                      : hasSelectedPhoto
+                        ? "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
+                        : "text-zinc-600 hover:text-zinc-400 hover:bg-white/[0.04]"
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
 
             <button
               onClick={() => store.openCreativeStudio()}

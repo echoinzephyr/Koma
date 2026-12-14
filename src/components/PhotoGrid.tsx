@@ -6,14 +6,15 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { createPortal, flushSync } from "react-dom";
+import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowUpToLine,
+  BookMarked,
+  BookX,
   Calendar,
   Check,
   CheckCircle2,
-  CheckSquare,
   ClipboardCopy,
   Columns2,
   Copy,
@@ -23,11 +24,13 @@ import {
   FolderSearch,
   Frame,
   GripVertical,
+  Image as ImageIcon,
   Layers,
   Play,
   SlidersHorizontal,
   Sparkles,
   Star,
+  WifiOff,
   X,
 } from "lucide-react";
 import * as api from "../lib/api";
@@ -215,7 +218,11 @@ const SmartThumb: React.FC<{
   );
 };
 
-export const PhotoGrid: React.FC = () => {
+interface GridProps {
+  inlineInfo?: React.ReactNode;
+}
+
+export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
   const store = usePhotoStore();
   const filtered = selectFilteredAssets(store);
   const parentRef = useRef<HTMLDivElement | null>(null);
@@ -250,14 +257,8 @@ export const PhotoGrid: React.FC = () => {
 
   const cols = store.gridCols;
   const grid = { x:16, y:14, gap:12, header:64, caption:store.settings.showCardExif?44:28 };
-  const [gridWidth,setGridWidth]=useState(0);
-  useLayoutEffect(()=>{
-    const el=parentRef.current;
-    if(!el) return;
-    const observer=new ResizeObserver(()=>setGridWidth(el.clientWidth));
-    observer.observe(el);
-    return ()=>observer.disconnect();
-  },[filtered.length>0]);
+  const [gridWidth, setGridWidth] = useState(0);
+  const syncOffset = useRef<((offset:number, scrolling:boolean)=>void) | null>(null);
   const isTimeSort =
     store.sortMode === "timeDesc" || store.sortMode === "timeAsc";
 
@@ -442,17 +443,33 @@ export const PhotoGrid: React.FC = () => {
   const cachedHeaderRowH = initialSaved?.headerRowH ?? grid.header;
   const latestScrollTopRef = useRef<number>(initialScrollOffset);
 
+  const inlineIndex = inlineInfo && store.activeAssetId
+    ? assetRowIndexMap.get(store.activeAssetId)
+    : undefined;
   const rowVirtualizer = useVirtualizer({
     count: virtualRows.length,
     getScrollElement: () => parentRef.current,
-    getItemKey: (index) => virtualRows[index]?.key ?? index,
+    observeElementOffset(instance, notify) {
+      syncOffset.current = notify;
+      const cleanup = observeElementOffset(instance, notify);
+      return () => {
+        syncOffset.current = null;
+        cleanup?.();
+      };
+    },
+    getItemKey: (index) => index === inlineIndex ? virtualRows[index].key + ":info" : virtualRows[index]?.key ?? index,
     estimateSize: (index) =>
       virtualRows[index]?.type === "header"
         ? cachedHeaderRowH
-        : cachedPhotoRowH,
+        : cachedPhotoRowH + (index === inlineIndex ? 60 + grid.gap : 0),
     initialOffset: initialScrollOffset,
     overscan: 3,
   });
+
+  useLayoutEffect(() => {
+    if (inlineIndex !== undefined)
+      rowVirtualizer.scrollToIndex(inlineIndex, { align: "auto" });
+  }, [inlineIndex, rowVirtualizer]);
 
   // Save current scroll offset, active card viewport Y, and measured row heights BEFORE DOM detaches
   useLayoutEffect(() => {
@@ -465,7 +482,7 @@ export const PhotoGrid: React.FC = () => {
 
       if (el) {
         const elRect = el.getBoundingClientRect();
-        const samplePhoto = el.querySelector("[data-photo-row]") as HTMLElement | null;
+        const samplePhoto = el.querySelector("[data-photo-row]:not([data-inline])") as HTMLElement | null;
         const sampleHeader = el.querySelector("[data-header-row]") as HTMLElement | null;
         if (samplePhoto) {
           const h = samplePhoto.getBoundingClientRect().height;
@@ -553,6 +570,48 @@ export const PhotoGrid: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Row heights are deterministic (3:2 image + caption + gap). Keep one
+  // logical row at a constant viewport Y for the entire width transition.
+  // Measuring each rendered row independently would adjust scroll a second time.
+  useLayoutEffect(() => {
+    const el = parentRef.current;
+    if (!el) return;
+    let width = 0;
+    let anchor: { index: number; key: string | number | bigint; top: number; scroll: number } | undefined;
+    const observer = new ResizeObserver(() => {
+      const nextWidth = el.clientWidth;
+      if (!nextWidth || width === nextWidth) return;
+      width = nextWidth;
+      const scroll = el.scrollTop;
+      const atEnd = scroll > 0 && el.scrollHeight - el.clientHeight - scroll < 1;
+      const rows = rowVirtualizer.getVirtualItems();
+      if (!anchor || Math.abs(scroll - anchor.scroll) > 1 ||
+          rowVirtualizer.measurementsCache[anchor.index]?.key !== anchor.key) {
+        const selected = el.querySelector('[data-current="true"][data-selected="true"]')?.closest<HTMLElement>("[data-photo-row]");
+        const selectedRow = selected && rows.find(r => r.index === Number(selected.dataset.index));
+        const focus = selectedRow && selectedRow.start + grid.y >= scroll &&
+          selectedRow.start + grid.y < scroll + el.clientHeight
+          ? selectedRow : rows.find(r => r.start + grid.y >= scroll);
+        anchor = focus && {index:focus.index,key:focus.key,top:focus.start + grid.y - scroll,scroll};
+      }
+      // Commit the new virtual height before writing scrollTop so the browser
+      // won't clamp against the old scroll range when the panel closes.
+      flushSync(() => setGridWidth(nextWidth));
+      if (scroll === 0) return;
+      const row = anchor && rowVirtualizer.measurementsCache[anchor.index];
+      if (atEnd) el.scrollTop = el.scrollHeight;
+      else if (anchor && row) el.scrollTop = row.start + grid.y - anchor.top;
+      if (anchor) anchor.scroll = el.scrollTop;
+      latestScrollTopRef.current = el.scrollTop;
+      // Native scroll events arrive a frame later. Refresh the rendered range
+      // now so a deep folder cannot show a blank frame between two layouts.
+      if (rowVirtualizer.scrollOffset !== el.scrollTop)
+        flushSync(() => syncOffset.current?.(el.scrollTop, false));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [filtered.length > 0, rowVirtualizer, grid.y, store.activeAssetId]);
+
   // Re-measure cleanly whenever columns or date-grouping mode changes after mount
   const didMountMeasureRef = useRef(false);
   useLayoutEffect(() => {
@@ -572,7 +631,7 @@ export const PhotoGrid: React.FC = () => {
         if (target !== undefined) rowVirtualizer.scrollToOffset(Math.max(0,target - offset + grid.y));
       }
     }
-  }, [cols, showDateGroups, gridWidth, grid.caption]);
+  }, [cols, showDateGroups, grid.caption]);
 
   // Keep active asset scrolled into view ONLY on keyboard navigation
   // (NEVER yanks scrollback while mouse-scrolling or clicking cards!)
@@ -1045,7 +1104,7 @@ export const PhotoGrid: React.FC = () => {
           const backTop = top > 320;
           if (backTop !== showBackToTop) setShowBackToTop(backTop);
         }}
-        className="w-full h-full overflow-y-auto pb-20" style={{paddingInline:grid.x,paddingTop:grid.y}}
+        className="w-full h-full overflow-y-auto pb-2" style={{paddingInline:grid.x,paddingTop:grid.y,overflowAnchor:"none"}}
       >
         <div
           style={{
@@ -1067,7 +1126,6 @@ export const PhotoGrid: React.FC = () => {
                   key={vRow.key}
                   data-index={vRow.index}
                   data-header-row
-                  ref={rowVirtualizer.measureElement}
                   style={{
                     height: grid.header,
                     position: "absolute",
@@ -1123,7 +1181,7 @@ export const PhotoGrid: React.FC = () => {
                 key={vRow.key}
                 data-index={vRow.index}
                 data-photo-row
-                ref={rowVirtualizer.measureElement}
+                data-inline={inlineIndex === vRow.index || undefined}
                 style={{
                   position: "absolute",
                   top: 0,
@@ -1160,13 +1218,28 @@ export const PhotoGrid: React.FC = () => {
                     >
                       {/* Thumbnail stage */}
                       <div className="oa-negative oa-dark relative aspect-[3/2] bg-[#181818] overflow-hidden flex items-center justify-center">
-                        <SmartThumb
-                          assetId={asset.id}
-                          alt={asset.stem}
-                          dimmed={isRejected}
-                          visible={vRow.end > currentScrollTop && vRow.start < currentScrollBottom}
-                          fit={store.settings.thumbFit}
-                        />
+                        {asset.offline ? (
+                          <div
+                            className="w-full h-full flex flex-col items-center justify-center gap-1.5 px-3 text-center text-zinc-400"
+                            title={`原片位置：${asset.folder}`}
+                          >
+                            <WifiOff className="w-5 h-5 text-zinc-500" />
+                            <span className="text-[11px] font-medium text-zinc-300">
+                              原片离线
+                            </span>
+                            <span className="text-[9.5px] font-mono text-zinc-500 truncate max-w-full">
+                              {asset.folder}
+                            </span>
+                          </div>
+                        ) : (
+                          <SmartThumb
+                            assetId={asset.id}
+                            alt={asset.stem}
+                            dimmed={isRejected}
+                            visible={vRow.end > currentScrollTop && vRow.start < currentScrollBottom}
+                            fit={store.settings.thumbFit}
+                          />
+                        )}
 
                         {isActive && <FrameCorners/>}
                         {/* Burst stack badge: lifts cleanly above hover quick-cull bar on hover */}
@@ -1375,6 +1448,12 @@ export const PhotoGrid: React.FC = () => {
                     </div>
                   );
                 })}
+                {inlineIndex === vRow.index && (
+                  <div className="gallery-inline" data-drag-handle onMouseDown={e => e.stopPropagation()}>
+                    <i style={{ left: ((row.items.findIndex(a => a.id === store.activeAssetId) + 0.5) * 100 / cols) + "%" }} />
+                    {inlineInfo}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -1392,120 +1471,6 @@ export const PhotoGrid: React.FC = () => {
             height: marquee.height,
           }}
         />
-      )}
-
-      {!store.selectedIds.length && <div data-drag-handle className="oa-dock oa-summary">
-        <span>{store.settings.uiLanguage==="en"?"Frames":"共计"}　{filtered.length}</span>
-        <span>{store.settings.uiLanguage==="en"?"Selected":"已选"}　00</span>
-        <span>G　/　SPACE　/　C</span>
-      </div>}
-      {/* Selection actions */}
-      {store.selectedIds.length >= 1 && (
-        <div
-          data-drag-handle
-          onMouseDown={(e) => e.stopPropagation()}
-          className="oa-dock absolute bottom-0 inset-x-0 z-30 overflow-x-auto flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--pv-panel)] border border-white/[0.12] text-xs"
-        >
-          <span className="font-semibold text-amber-300 tabular-nums px-1 whitespace-nowrap">
-            已选 {store.selectedIds.length} 张
-          </span>
-          <button
-            onClick={() => store.toggleMultiSelectMode()}
-            title="开启后直接点任意整张照片卡片即可累加/取消选中，不会清空已选"
-            className={`flex items-center gap-1 px-2 py-1 text-[11px] font-medium transition whitespace-nowrap ${
-              store.multiSelectMode
-                ? "bg-amber-500/20 text-amber-300 border border-amber-400/40"
-                : "bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300"
-            }`}
-          >
-            <CheckSquare className="w-3 h-3" />
-            {store.multiSelectMode ?"连选中" :"连选"}
-          </button>
-          <div className="h-3.5 w-px bg-white/[0.12]" />
-          <button
-            onClick={() => void store.copySelectionToOsClipboard()}
-            title="复制到系统剪贴板，去微信/QQ/文件夹直接 Ctrl+V (Ctrl+C)"
-            className="flex items-center gap-1 px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold transition whitespace-nowrap"
-          >
-            <ClipboardCopy className="w-3.5 h-3.5" />
-            复制文件
-          </button>
-          <div
-            data-drag-handle
-            onMouseDown={(e) => {
-              e.stopPropagation();
-              void store.dragSelectionOut();
-            }}
-            title="按住直接拖出窗口，扔进微信、QQ、桌面或文件夹"
-            className="flex items-center gap-1 px-2.5 py-1 bg-white/[0.09] hover:bg-white/[0.16] text-zinc-100 font-medium cursor-grab active:cursor-grabbing transition whitespace-nowrap"
-          >
-            <GripVertical className="w-3.5 h-3.5 text-amber-400" />
-            按住拖出
-          </div>
-          {store.selectedIds.length >= 2 && (
-            <button
-              onClick={() => store.openCompareWithSelection()}
-              className="flex items-center gap-1 px-2.5 py-1 hover:bg-white/[0.08] text-zinc-200 transition whitespace-nowrap"
-            >
-              <Columns2 className="w-3.5 h-3.5 text-amber-400" />
-              对比
-            </button>
-          )}
-          <button
-            onClick={() => store.openCreativeStudio()}
-            title="在创意工坊中自动匹配相机机身排版"
-            className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/14 hover:bg-amber-500/24 text-amber-300 border border-amber-400/35 font-medium transition whitespace-nowrap"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            创意工坊
-          </button>
-          <button
-            onClick={() => store.openExifFrame()}
-            title="为选中照片添加 EXIF 参数相框并保存或复制发微信"
-            className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/14 hover:bg-amber-500/24 text-amber-300 border border-amber-400/35 font-medium transition whitespace-nowrap"
-          >
-            <Frame className="w-3.5 h-3.5" />
-            EXIF 相框
-          </button>
-          <button
-            onClick={() => void store.openSelectionInExternalEditor()}
-            title={`将选中的 ${store.selectedIds.length} 张照片送入 ${externalEditorLabel(store.settings.externalEditorPath)} 打开`}
-            className="flex items-center gap-1 px-2.5 py-1 hover:bg-white/[0.08] text-zinc-200 transition whitespace-nowrap"
-          >
-            <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
-            {externalEditorLabel(store.settings.externalEditorPath)}
-          </button>
-          <button
-            onClick={() => void store.flagTargetAssets("picked")}
-            className="flex items-center gap-1 px-2 py-1 hover:bg-emerald-500/20 text-emerald-300 transition whitespace-nowrap"
-          >
-            <PickMark/>
-            入选
-          </button>
-          <button
-            onClick={() => void store.flagTargetAssets("rejected")}
-            className="flex items-center gap-1 px-2 py-1 hover:bg-rose-500/20 text-rose-300 transition whitespace-nowrap"
-          >
-            <X className="w-3.5 h-3.5" />
-            淘汰
-          </button>
-          {store.copiedRecipe && (
-            <button
-              onClick={() => void store.pasteRecipeToSelection()}
-              className="flex items-center gap-1 px-2 py-1 hover:bg-sky-500/20 text-sky-300 transition whitespace-nowrap"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              粘贴调色
-            </button>
-          )}
-          <button
-            onClick={() => store.clearSelection()}
-            title="取消选中 (Esc)"
-            className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.1]"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
       )}
 
       {/* Grid navigation: Locate Active + Back to Top */}
@@ -1597,15 +1562,53 @@ export const PhotoGrid: React.FC = () => {
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2"
           >
             <Copy className="w-3.5 h-3.5 text-zinc-400" />
-            复制 ARW + JPG 全套文件
+            复制 RAW + JPG 全套文件
           </button>
           <button
             onClick={() => void store.copySelectionToOsClipboard("rawOnly")}
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2"
           >
             <Copy className="w-3.5 h-3.5 text-sky-400" />
-            仅复制 ARW 原片文件
+            仅复制 RAW 原片文件
           </button>
+
+          <div className="my-1 border-t border-white/[0.07]" />
+
+          <button
+            onClick={() => {
+              const targetIds = store.selectedIds.includes(contextMenu.asset.id)
+                ? store.selectedIds
+                : [contextMenu.asset.id];
+              store.openAlbumPicker(targetIds);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2 text-amber-300"
+          >
+            <BookMarked className="w-3.5 h-3.5" />
+            编入影集…
+          </button>
+          {store.activeAlbum && (
+            <>
+              <button
+                onClick={() => void store.setActiveAlbumCover(contextMenu.asset.id)}
+                className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-zinc-400" />
+                设为影集封面
+              </button>
+              <button
+                onClick={() => {
+                  const targetIds = store.selectedIds.includes(contextMenu.asset.id)
+                    ? store.selectedIds
+                    : [contextMenu.asset.id];
+                  void store.removeAssetsFromActiveAlbum(targetIds);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2 text-rose-300"
+              >
+                <BookX className="w-3.5 h-3.5" />
+                从影集移出（不删原片）
+              </button>
+            </>
+          )}
 
           <div className="my-1 border-t border-white/[0.07]" />
 

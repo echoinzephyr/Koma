@@ -1,0 +1,440 @@
+/* Oblique Parallel-Projection Wave Bookshelf (ported from Wenku8_Flutter) */
+.oa-plate-bookshelf {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.oa-bookshelf {
+  --shelf-bg: #f6f7f5;
+  --shelf-grid: rgba(24, 27, 27, 0.042);
+  --shelf-spine-bg: #f2f0e9;
+  --shelf-cover-bg: #faf9f5;
+  --shelf-cap-a: #e3dfd3;
+  --shelf-cap-b: #faf9f5;
+  --shelf-border: rgba(138, 130, 111, 0.34);
+  --shelf-cap-stroke: rgba(154, 146, 127, 0.32);
+  --shelf-floor-ink: #8a806b;
+  --shelf-ink: #1a1b19;
+  --shelf-muted: #6c6a62;
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  border: 1px solid var(--oa-rule);
+  background-color: var(--shelf-bg);
+  background-image:
+    linear-gradient(var(--shelf-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--shelf-grid) 1px, transparent 1px);
+  background-size: 36px 36px;
+  overflow: hidden;
+  user-select: none;
+}
+
+html:not([data-surface="paper"]):not([data-surface="light"]) .oa-bookshelf {
+  --shelf-bg: #14161a;
+  --shelf-grid: rgba(255, 255, 255, 0.036);
+  --shelf-spine-bg: #23262d;
+  --shelf-cover-bg: #1c1f25;
+  --shelf-cap-a: #2f333c;
+  --shelf-cap-b: #22252c;
+  --shelf-border: rgba(250, 249, 245, 0.16);
+  --shelf-cap-stroke: rgba(250, 249, 245, 0.18);
+  --shelf-floor-ink: #faf9f5;
+  --shelf-ink: #efede6;
+  --shelf-muted: #98968d;
+}
+
+.oa-bookshelf.dropping {
+  opacity: 0.72;
+}
+
+/* Header */
+.oa-shelf-top {
+  padding: 18px 24px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.oa-shelf-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 11px var(--pv-font-mono);
+  letter-spacing: 0.16em;
+  color: var(--shelf-muted);
+}
+
+.oa-shelf-eyebrow i {
+  flex: 1;
+  height: 1px;
+  background: var(--oa-rule);
+}
+
+.oa-shelf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.oa-shelf-badge::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  background: var(--shelf-ink);
+}
+
+.oa-shelf-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.oa-shelf-title-row span {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--shelf-ink);
+}
+
+.oa-shelf-title-row small {
+  font: 11px var(--pv-font-mono);
+  letter-spacing: 0.12em;
+  color: var(--shelf-muted);
+}
+
+/* Wave Stage */
+.oa-shelf-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  outline: none;
+  touch-action: pan-y;
+}
+
+.oa-shelf-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.oa-shelf-floor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Book Volume Container */
+.oa-vol {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Face 1: Oblique Front Cover */
+.oa-vol-cover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: auto;
+  cursor: pointer;
+  background: var(--shelf-cover-bg);
+  border: 1px solid var(--shelf-border);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  color: var(--shelf-ink);
+  backface-visibility: hidden;
+}
+
+.oa-vol-cover-head,
+.oa-vol-cover-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--pv-font-mono);
+  line-height: 1;
+  letter-spacing: 0.08em;
+  color: var(--shelf-muted);
+  flex: none;
+}
+
+.oa-vol-cover-foot {
+  justify-content: center;
+}
+
+.oa-vol-swallow {
+  width: 11px;
+  height: 9px;
+  color: var(--shelf-ink);
+  opacity: 0.65;
+}
+
+.oa-vol-cover-art {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  background: #171919;
+  position: relative;
+}
+
+.oa-vol-cover-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.oa-vol-cover-plate {
+  width: 100%;
+  height: 100%;
+  padding: 14% 11%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  background: #171919;
+  color: #f3f2eb;
+  box-sizing: border-box;
+}
+
+.oa-vol-cover-plate strong {
+  font-family: var(--oa-paper-type);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  word-break: break-word;
+}
+
+.oa-vol-cover-plate span {
+  font-family: var(--pv-font-mono);
+  color: rgba(243, 242, 235, 0.66);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Face 2: Top Cap Parallelogram */
+.oa-vol-cap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.oa-vol-cap-poly {
+  stroke: var(--shelf-cap-stroke);
+  stroke-width: 0.65;
+  stroke-linejoin: bevel;
+  pointer-events: visibleFill;
+  cursor: pointer;
+}
+
+/* Face 3: Front-Most Solid Spine */
+.oa-vol-spine {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: auto;
+  cursor: pointer;
+  background: var(--shelf-spine-bg);
+  border: 1px solid var(--shelf-border);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--shelf-ink);
+  backface-visibility: hidden;
+}
+
+.oa-vol-num {
+  font-family: var(--pv-font-mono);
+  line-height: 1;
+  color: var(--shelf-muted);
+  letter-spacing: 0.02em;
+  flex: none;
+}
+
+.oa-vol-title {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-family: var(--oa-paper-type);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--shelf-ink);
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 6px 0;
+}
+
+.oa-vol-ring {
+  border-radius: 50%;
+  border: 1px solid var(--shelf-muted);
+  opacity: 0.72;
+  flex: none;
+}
+
+/* Bottom Editorial Metadata & Pager Bar */
+.oa-shelf-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 24px 16px;
+  border-top: 1px solid var(--oa-rule);
+  background: color-mix(in srgb, var(--shelf-bg) 92%, transparent);
+}
+
+.oa-shelf-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  padding: 0;
+  background: none !important;
+}
+
+.oa-shelf-meta strong {
+  font-family: var(--oa-paper-type);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--shelf-ink);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oa-shelf-sub {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font: 11.5px var(--pv-font-mono);
+  color: var(--shelf-muted);
+  white-space: nowrap;
+}
+
+.oa-shelf-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.oa-shelf-icon {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--oa-rule);
+  color: var(--shelf-muted);
+}
+
+.oa-shelf-pager {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  gap: 2px;
+}
+
+.oa-shelf-pager button {
+  width: 26px;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--shelf-muted);
+}
+
+.oa-shelf-pager span {
+  padding: 0 6px;
+  font: 11.5px var(--pv-font-mono);
+  color: var(--shelf-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.oa-shelf-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--oa-rule);
+  color: var(--shelf-ink);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.oa-shelf-open:hover {
+  background: var(--pv-accent) !important;
+  color: var(--pv-accent-fg) !important;
+  border-color: transparent;
+}
+
+.oa-shelf-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.oa-shelf-edit input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--oa-rule);
+  font-size: 12.5px;
+}
+
+.oa-shelf-edit button {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--oa-rule);
+}
+
+/* Compact Preview inside Settings (.oa-cover-sample) */
+.oa-cover-sample .oa-bookshelf-compact {
+  width: 62%;
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
+  background-size: 18px 18px;
+}
+
+.oa-bookshelf-compact .oa-shelf-stage {
+  cursor: default;
+}
+
+.oa-bookshelf-compact .oa-vol-cover,
+.oa-bookshelf-compact .oa-vol-spine,
+.oa-bookshelf-compact .oa-vol-cap-poly {
+  cursor: default;
+}

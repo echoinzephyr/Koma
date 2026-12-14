@@ -152,6 +152,7 @@ export interface MediaAsset {
   colorLabel?: ColorLabel;
   editRecipe?: EditRecipe | null;
   exportedBefore: boolean;
+  offline?: boolean;
 }
 
 export interface DateBucket {
@@ -371,6 +372,34 @@ export type SurfaceTone = "paper" | "graphite" | "studio" | "midnight" | "oled" 
 export type UiLanguage = "zh-CN" | "en";
 export type UiFont = "noto" | "harmony" | "wenkai" | "system";
 export type StartupBehavior = "welcome" | "lastFolder" | "autoSonyCard";
+export type WelcomeCoverStyle =
+  | "original"
+  | "bunko"
+  | "cinema"
+  | "ribbon"
+  | "margin"
+  | "bookshelf";
+
+export interface AlbumSummary {
+  id: string;
+  title: string;
+  subtitle: string;
+  serialCode: string;
+  itemCount: number;
+  coverFingerprint?: string | null;
+  hasCover: boolean;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface OpenAlbumResult {
+  album: AlbumSummary;
+  scan: ScanResult;
+  onlineCount: number;
+  offlineCount: number;
+  relinkedCount: number;
+}
 export type LoupeWheelAction = "zoom" | "navigate";
 export type ExternalEditorPrefer = "raw" | "jpg";
 export type FocusPeakingColor = "lime" | "red" | "cyan" | "yellow";
@@ -392,6 +421,7 @@ export interface AppSettings {
   enableAnimations: boolean;
   startupBehavior: StartupBehavior;
   welcomeCoverSide?: "right" | "left";
+  welcomeCoverStyle?: WelcomeCoverStyle;
 
   // 2. Culling & Controls
   autoAdvanceOnFlag: boolean;
@@ -449,6 +479,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   enableAnimations: true,
   startupBehavior: "welcome",
   welcomeCoverSide: "right",
+  welcomeCoverStyle: "original",
 
   autoAdvanceOnFlag: true,
   autoAdvanceOnRate: false,
@@ -777,6 +808,16 @@ export function mediaUrl(
     : "photoview://localhost";
   const version = tier === "preview" ? "?v=2" : "";
   return `${base}/${tier}/${encodeURIComponent(assetId)}${version}`;
+}
+
+export function albumCoverUrl(albumId: string, version?: number): string {
+  const isWindows =
+    typeof navigator === "undefined" || /Win/i.test(navigator.userAgent);
+  const base = isWindows
+    ? "http://photoview.localhost"
+    : "photoview://localhost";
+  const suffix = version ? `?v=${version}` : "";
+  return `${base}/album-cover/${encodeURIComponent(albumId)}${suffix}`;
 }
 
 export function formatBytes(bytes: number): string {

@@ -1,3 +1,4 @@
+pub mod albums;
 mod archive;
 pub mod arw_fast;
 mod burst;
@@ -159,6 +160,7 @@ pub fn run() {
             commands::set_assets_rating,
             commands::set_assets_color_label,
             commands::save_assets_edit_recipe,
+            commands::save_selection_recipes,
             commands::trash_assets,
             commands::batch_rename_assets,
             commands::start_batch_export,
@@ -177,6 +179,14 @@ pub fn run() {
             commands::reload_camera_profiles,
             commands::open_profiles_dir,
             commands::export_sample_profile,
+            commands::list_albums,
+            commands::create_album,
+            commands::update_album,
+            commands::delete_album,
+            commands::reorder_albums,
+            commands::add_assets_to_album,
+            commands::remove_assets_from_album,
+            commands::open_album,
             commands::get_system_accent_color,
             commands::export_settings_to_file,
             commands::import_settings_from_file,

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { FolderOpen, Loader2 } from "lucide-react";
+import { AlbumPickerModal } from "./components/AlbumPickerModal";
 import { CompareView } from "./components/CompareView";
 import { CreativeStudioModal } from "./components/CreativeStudioModal";
 import { invoke } from "@tauri-apps/api/core";
@@ -9,7 +10,7 @@ import { ExifFrameModal } from "./components/ExifFrameModal";
 import { ExportModal } from "./components/ExportModal";
 import { FilterStrip } from "./components/FilterStrip";
 import { LoupeView } from "./components/LoupeView";
-import { PhotoGrid } from "./components/PhotoGrid";
+import { GalleryWorkspace } from "./components/GalleryWorkspace";
 import { RightInspector } from "./components/RightInspector";
 import { SettingsModal } from "./components/SettingsModal";
 import { ShortcutsModal } from "./components/ShortcutsModal";
@@ -119,6 +120,9 @@ export default function App() {
   // Drag-and-drop a folder onto the window to open it immediately
   // Ignore self-drops triggered during internal drag-out and ignore single image files
   useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
     let unlisten: (() => void) | null = null;
     const isSingleMediaFile = (path: string) =>
       /\.(arw|cr2|cr3|nef|nrw|raf|orf|rw2|dng|pef|srw|3fr|jpg|jpeg|png|gif|avif|jxl|tif|tiff|webp|hif|heif|heic|mp4|mov|mkv|webm|mts|m2ts|xml|xmp)$/i.test(
@@ -191,7 +195,7 @@ export default function App() {
             {!hasFolder ? (
               <WelcomeView isDragOver={externalDragOver} />
             ) : store.viewMode === "grid" ? (
-              <PhotoGrid />
+              <GalleryWorkspace />
             ) : store.viewMode === "loupe" ? (
               <LoupeView cropMode={cropMode} onHistogram={setHistogram} />
             ) : (
@@ -225,7 +229,7 @@ export default function App() {
           )}
         </main>
 
-        {hasFolder && (
+        {hasFolder && store.viewMode !== "grid" && (
           <RightInspector
             histogram={histogram}
             cropMode={cropMode}
@@ -235,6 +239,7 @@ export default function App() {
       </div>
 
       {/* Modals */}
+      <AlbumPickerModal />
       <EjectBusyModal />
       <ExifFrameModal />
       <CreativeStudioModal />
@@ -243,7 +248,7 @@ export default function App() {
       <ShortcutsModal />
 
       {/* Top-centered Floating Toasts — NEVER covers bottom Filmstrip or grid corner pills */}
-      <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none">
+      <div className="oa-toast-stack fixed top-14 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 pointer-events-none">
         {store.toasts.map((t) => (
           <div
             key={t.id}

@@ -300,14 +300,18 @@ fn handle_protocol_request(
     io: &IoRequest<'_>,
 ) -> Response<Vec<u8>> {
     let cors_origin = request_cors_origin(&request);
-    if io.check().is_err() {
-        return error_response(StatusCode::GONE, "Request cancelled", cors_origin);
-    }
     let path = request.uri().path().trim_start_matches('/');
     let mut segments = path.split('/');
     let kind = segments.next().unwrap_or("");
     let raw_id = segments.next().unwrap_or("");
     let asset_id = raw_id.split('?').next().unwrap_or(raw_id);
+
+    if kind == "album-cover" {
+        return serve_album_cover(&registry.cache.paths, asset_id, cors_origin);
+    }
+    if io.check().is_err() {
+        return error_response(StatusCode::GONE, "Request cancelled", cors_origin);
+    }
 
     let asset = match registry.get_visible_asset(asset_id, epoch) {
         Some(a) => a,
@@ -362,6 +366,37 @@ fn handle_protocol_request(
         }
         Err(err) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &err, cors_origin),
     }
+}
+
+fn serve_album_cover(
+    paths: &crate::paths::AppPaths,
+    album_id: &str,
+    cors_origin: Option<&'static str>,
+) -> Response<Vec<u8>> {
+    let Some(file_path) = crate::albums::album_cover_path(paths, album_id) else {
+        return error_response(StatusCode::BAD_REQUEST, "Invalid album id", cors_origin);
+    };
+    let bytes = match std::fs::read(&file_path) {
+        Ok(b) => b,
+        Err(_) => {
+            return error_response(StatusCode::NOT_FOUND, "Album cover not found", cors_origin);
+        }
+    };
+    apply_cors_headers(
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("Content-Type", sniff_image_content_type(&bytes))
+            .header("Cache-Control", "public, max-age=31536000"),
+        cors_origin,
+    )
+    .body(bytes)
+    .unwrap_or_else(|_| {
+        error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Response build error",
+            cors_origin,
+        )
+    })
 }
 
 fn sniff_image_content_type(bytes: &[u8]) -> &'static str {

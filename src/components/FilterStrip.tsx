@@ -2,24 +2,23 @@ import { useShallow } from "zustand/react/shallow";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
-  ArrowDownUp,
   ArrowUp,
   Calendar,
   Check,
   CheckSquare,
+  Copy,
+  ChevronDown,
+  Grid3X3,
   Layers,
-  Maximize,
-  Minimize,
   Minus,
   Plus,
-  RotateCcw,
+  X,
   SlidersHorizontal,
-  Sparkles,
   Star,
 } from "lucide-react";
 import { assetCounts, usePhotoStore } from "../store/usePhotoStore";
 import type { FlagFilter, FormatFilter, SortMode } from "../types/media";
-import { DarkSelect } from "./DarkSelect";
+import { PickMark } from "./Archive";
 import { DateCalendarPopover } from "./DateCalendarPopover";
 
 const SORT_OPTIONS: {
@@ -97,6 +96,7 @@ export const FilterStrip: React.FC = () => {
       assets: s.assets,
       burstStacking: s.burstStacking,
       dateBuckets: s.dateBuckets,
+      colorLabelFilter: s.colorLabelFilter,
       editedOnly: s.editedOnly,
       flagFilter: s.flagFilter,
       formatFilter: s.formatFilter,
@@ -104,7 +104,6 @@ export const FilterStrip: React.FC = () => {
       lensFilter: s.lensFilter,
       minRating: s.minRating,
       multiSelectMode: s.multiSelectMode,
-      pushToast: s.pushToast,
       resetFilters: s.resetFilters,
       scanStats: s.scanStats,
       searchQuery: s.searchQuery,
@@ -142,56 +141,59 @@ export const FilterStrip: React.FC = () => {
       .map(([name, count]) => ({ name, count }));
     return { lenses: list, editedCount: edited };
   }, [store.assets]);
-  const [dateOpen, setDateOpen] = useState(false);
-  const [datePos, setDatePos] = useState({ left: 0, top: 0 });
-  const dateBtnRef = useRef<HTMLButtonElement | null>(null);
-  const datePopRef = useRef<HTMLDivElement | null>(null);
-
-  const [sortOpen, setSortOpen] = useState(false);
-  const [sortPos, setSortPos] = useState({ left: 0, top: 0 });
-  const sortBtnRef = useRef<HTMLButtonElement | null>(null);
-  const sortPopRef = useRef<HTMLDivElement | null>(null);
-
+  type Panel = "filter" | "date" | "sort" | "layout";
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const popup = useRef<HTMLDivElement | null>(null);
+  const visible = store.viewMode === "grid" && store.assets.length > 0;
   useEffect(() => {
-    if (!dateOpen && !sortOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        dateOpen &&
-        datePopRef.current &&
-        !datePopRef.current.contains(target) &&
-        dateBtnRef.current &&
-        !dateBtnRef.current.contains(target)
-      ) {
-        setDateOpen(false);
-      }
-      if (
-        sortOpen &&
-        sortPopRef.current &&
-        !sortPopRef.current.contains(target) &&
-        sortBtnRef.current &&
-        !sortBtnRef.current.contains(target)
-      ) {
-        setSortOpen(false);
-      }
+    if (!visible) setPanel(null);
+    if (!panel || !visible) return;
+    const closeOutside = (event: Event) => {
+      const node = event.target as Node;
+      if (!popup.current?.contains(node) && !trigger.current?.contains(node))
+        setPanel(null);
     };
-    window.addEventListener("mousedown", onOutside);
-    return () => window.removeEventListener("mousedown", onOutside);
-  }, [dateOpen, sortOpen]);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setPanel(null);
+      trigger.current?.focus();
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [panel, visible]);
+  const control = (name: Panel) => ({
+    "aria-expanded": panel === name,
+    "aria-controls": panel === name ? "oa-tools-panel" : undefined,
+    onClick: (e: React.MouseEvent<HTMLButtonElement>) => {
+      trigger.current = e.currentTarget;
+      setPanel(panel === name ? null : name);
+    },
+  });
+  const popover = (name: Panel, label: string, body: React.ReactNode) => (
+    <div
+      ref={popup}
+      id="oa-tools-panel"
+      role="group"
+      aria-label={label}
+      className={"oa-menu pv-popover-in oa-menu-" + name}
+    >
+      {body}
+    </div>
+  );
 
-  if (store.assets.length === 0 || store.viewMode !== "grid") return null;
+  if (!visible) return null;
 
   const pairedCount = store.scanStats?.pairedCount ?? 0;
   const videoCount = store.scanStats?.videoCount ?? 0;
 
-  const hasFilter =
-    store.formatFilter !== "all" ||
-    store.flagFilter !== "all" ||
-    store.minRating > 0 ||
-    store.selectedDate !== null ||
-    store.lensFilter !== null ||
-    store.editedOnly ||
-    store.searchQuery.trim() !== "";
   const isTimeSort =
     store.sortMode === "timeDesc" || store.sortMode === "timeAsc";
 
@@ -199,15 +201,14 @@ export const FilterStrip: React.FC = () => {
     id: FormatFilter;
     label: string;
     count?: number;
-    accent?: boolean;
   }[] = [
     { id: "all", label: "全部" },
-    ...(pairedCount > 0
+    ...(pairedCount > 0 || store.formatFilter === "paired"
       ? [{ id: "paired" as const, label: "RAW+JPG", count: pairedCount }]
       : []),
     { id: "raw", label: "RAW" },
     { id: "jpg", label: "JPG" },
-    ...(videoCount > 0
+    ...(videoCount > 0 || store.formatFilter === "video"
       ? [{ id: "video" as const, label: "视频", count: videoCount }]
       : []),
   ];
@@ -215,19 +216,17 @@ export const FilterStrip: React.FC = () => {
   const flagChips: {
     id: FlagFilter;
     label: string;
-    dot?: string;
     count?: number;
   }[] = [
     { id: "all", label: "全部" },
-    { id: "picked", label: "入选", dot: "bg-emerald-400", count: pickedCount },
+    { id: "picked", label: "入选", count: pickedCount },
     { id: "unflagged", label: "待选" },
     { id: "hideRejected", label: "隐藏淘汰" },
-    ...(rejectedCount > 0
+    ...(rejectedCount > 0 || store.flagFilter === "rejected"
       ? [
           {
             id: "rejected" as const,
             label: "淘汰",
-            dot: "bg-rose-400",
             count: rejectedCount,
           },
         ]
@@ -237,400 +236,351 @@ export const FilterStrip: React.FC = () => {
   const currentSort =
     SORT_OPTIONS.find((o) => o.id === store.sortMode) ?? SORT_OPTIONS[0];
 
-  const toggleDateMenu = () => {
-    setSortOpen(false);
-    if (!dateOpen && dateBtnRef.current) {
-      const rect = dateBtnRef.current.getBoundingClientRect();
-      setDatePos({
-        left: Math.min(rect.left, window.innerWidth - 210),
-        top: rect.bottom + 6,
-      });
-    }
-    setDateOpen((v) => !v);
-  };
-
-  const toggleSortMenu = () => {
-    setDateOpen(false);
-    if (!sortOpen && sortBtnRef.current) {
-      const rect = sortBtnRef.current.getBoundingClientRect();
-      setSortPos({
-        left: Math.max(12, Math.min(rect.right - 210, window.innerWidth - 222)),
-        top: rect.bottom + 6,
-      });
-    }
-    setSortOpen((v) => !v);
-  };
-
+  const conditions = [
+    store.formatFilter !== "all" &&
+      formatChips.find((c) => c.id === store.formatFilter)?.label,
+    !["picked", "all"].includes(store.flagFilter) &&
+      flagChips.find((c) => c.id === store.flagFilter)?.label,
+    store.minRating > 0 && "≥ " + store.minRating + " 星",
+    store.lensFilter,
+    store.editedOnly && "已调色",
+    store.colorLabelFilter !== "all" && "色标",
+    store.searchQuery.trim() && "搜索",
+  ].filter(Boolean);
+  const filtered = conditions.length > 0;
+  const picked = store.flagFilter === "picked";
+  const contain = store.settings.thumbFit === "contain";
+  const dateLabel = store.selectedDate ?? "日期";
   return (
-    <div className="oa-filters min-h-10 shrink-0 px-3.5 py-1.5 bg-[var(--pv-bg)] flex items-center justify-between gap-2 border-b border-white/[0.06]">
-      {/* Left: Scrollable filters and fixed popovers */}
-      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 shrink-0">
-          {formatChips.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => store.setFormatFilter(c.id)}
-              className={`px-2 py-0.5 text-[11px] transition flex items-center gap-1 whitespace-nowrap ${
-                store.formatFilter === c.id
-                  ? c.accent
-                    ? "bg-amber-500/20 text-amber-300 border border-amber-400/40 font-semibold"
-                    : "bg-white/[0.12] text-zinc-100 font-medium"
-                  : c.accent
-                    ? "text-amber-300/80 hover:text-amber-200 hover:bg-amber-500/10"
-                    : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              {c.label}
-              {c.count !== undefined && (
-                <span className="text-[10px] text-zinc-500 tabular-nums">
-                  {c.count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        <div className="h-3.5 w-px bg-white/[0.07] shrink-0" />
-
-        <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 shrink-0">
-          {flagChips.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => store.setFlagFilter(c.id)}
-              className={`px-2 py-0.5 text-[11px] transition flex items-center gap-1 whitespace-nowrap ${
-                store.flagFilter === c.id
-                  ? "bg-white/[0.12] text-zinc-100 font-medium"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              {c.dot && (
-                <span className={`w-1.5 h-1.5 rounded-full ${c.dot}`} />
-              )}
-              {c.label}
-              {c.count !== undefined && c.count > 0 && (
-                <span className="text-[10px] text-zinc-400 tabular-nums">
-                  {c.count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        <div className="hidden md:flex items-center gap-0.5 bg-white/[0.03] px-2 py-1 shrink-0">
-          {[1, 2, 3, 4, 5].map((star) => (
-            <button
-              key={star}
-              onClick={() =>
-                store.setMinRating(store.minRating === star ? 0 : star)
-              }
-              title={`筛选 ≥ ${star} 星`}
-              className="p-0.2 hover:scale-110 transition"
-            >
-              <Star
-                className={`w-3 h-3 ${
-                  star <= store.minRating
-                    ? "fill-amber-400 text-amber-400"
-                    : "text-zinc-600 hover:text-zinc-400"
-                }`}
-              />
-            </button>
-          ))}
-        </div>
-
-        {store.dateBuckets.length > 1 && (
+    <div className="oa-filters" role="group" aria-label="画廊工具">
+      <div className="oa-tools">
+        <div className="oa-anchor">
           <button
-            ref={dateBtnRef}
-            onClick={toggleDateMenu}
-            className={`px-2.5 py-1 text-[11px] flex items-center gap-1.5 transition whitespace-nowrap shrink-0 ${
-              store.selectedDate
-                ? "bg-amber-500/18 text-amber-300 font-medium"
-                : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
-            }`}
+            {...control("filter")}
+            className="oa-tool"
+            data-active={filtered}
+            title={conditions.join(" · ") || "按格式、标记、星级或镜头筛选"}
           >
-            <Calendar className="w-3 h-3" />
-            {store.selectedDate
-              ? store.selectedDate.length === 4
-                ? `${store.selectedDate} 全年`
-                : store.selectedDate.length === 7
-                  ? `${store.selectedDate} 整月`
-                  : store.selectedDate
-              : `日期 (${store.dateBuckets.length})`}
+            <SlidersHorizontal size={15} />
+            筛选
+            {filtered && <b>{conditions.length}</b>}
+            <ChevronDown size={12} />
+          </button>
+          {panel === "filter" &&
+            popover(
+              "filter",
+              "筛选照片",
+              <>
+                <header>
+                  <strong>筛选照片</strong>
+                  <button onClick={store.resetFilters}>重置全部</button>
+                </header>
+                <fieldset>
+                  <legend>文件格式</legend>
+                  <div className="oa-choices">
+                    {formatChips.map((c) => (
+                      <button
+                        key={c.id}
+                        aria-pressed={store.formatFilter === c.id}
+                        onClick={() => store.setFormatFilter(c.id)}
+                      >
+                        {c.label}
+                        {c.count !== undefined && <small>{c.count}</small>}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>选片标记</legend>
+                  <div className="oa-choices">
+                    {flagChips.map((c) => (
+                      <button
+                        key={c.id}
+                        aria-pressed={store.flagFilter === c.id}
+                        onClick={() => store.setFlagFilter(c.id)}
+                      >
+                        {c.label}
+                        {!!c.count && <small>{c.count}</small>}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>最低星级</legend>
+                  <div className="oa-stars">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        title={"筛选 ≥ " + star + " 星"}
+                        aria-label={star + " 星及以上"}
+                        aria-pressed={star === store.minRating}
+                        onClick={() =>
+                          store.setMinRating(
+                            store.minRating === star ? 0 : star,
+                          )
+                        }
+                      >
+                        <Star
+                          size={17}
+                          fill={
+                            star <= store.minRating ? "currentColor" : "none"
+                          }
+                        />
+                      </button>
+                    ))}
+                    <span>
+                      {store.minRating ? store.minRating + " 星及以上" : "不限"}
+                    </span>
+                  </div>
+                </fieldset>
+                {(lenses.length > 0 || store.lensFilter) && (
+                  <label className="oa-lenses">
+                    镜头
+                    <select
+                      value={store.lensFilter ?? ""}
+                      onChange={(e) =>
+                        store.setLensFilter(e.target.value || null)
+                      }
+                    >
+                      <option value="">全部镜头</option>
+                      {lenses.map((l) => (
+                        <option key={l.name} value={l.name}>
+                          {l.name} ({l.count})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {(editedCount > 0 || store.editedOnly) && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={store.editedOnly}
+                      onChange={(e) => store.setEditedOnly(e.target.checked)}
+                    />
+                    仅看已调色照片 ({editedCount})
+                  </label>
+                )}
+              </>,
+            )}
+        </div>
+        <button
+          className="oa-tool"
+          aria-pressed={picked}
+          onClick={() => store.setFlagFilter(picked ? "all" : "picked")}
+          title="只看入选照片"
+        >
+          <PickMark />
+          入选{!!pickedCount && <small>{pickedCount}</small>}
+        </button>
+        {(store.dateBuckets.length > 1 || store.selectedDate) && (
+          <div className="oa-anchor">
+            <button
+              {...control("date")}
+              className="oa-tool"
+              data-active={!!store.selectedDate}
+              title={"按日期筛选 · " + store.dateBuckets.length + " 天"}
+            >
+              <Calendar size={14} />
+              {dateLabel}
+            </button>
+            {panel === "date" &&
+              popover(
+                "date",
+                "按日期筛选",
+                <DateCalendarPopover
+                  buckets={store.dateBuckets}
+                  totalCount={store.assets.length}
+                  selectedDate={store.selectedDate}
+                  onSelect={store.setSelectedDate}
+                  onClose={() => setPanel(null)}
+                />,
+              )}
+          </div>
+        )}
+        {(filtered || store.selectedDate || picked) && (
+          <button
+            className="oa-tool"
+            title="重置全部筛选"
+            onClick={store.resetFilters}
+          >
+            <X size={14} />
           </button>
         )}
-
-        {lenses.length >= 2 && (
-          <DarkSelect<string>
-            value={store.lensFilter ?? "__all__"}
-            align="left"
-            onChange={(val) =>
-              store.setLensFilter(val === "__all__" ? null : val)
-            }
-            className={`!py-1 !!border-transparent max-w-[160px] shrink-0 ${
-              store.lensFilter
-                ? "!bg-amber-500/18 !text-amber-300 font-medium"
-                : "!bg-white/[0.03] !text-zinc-400 hover:!text-zinc-200"
-            }`}
-            options={[
-              { value: "__all__", label: `全部镜头 (${lenses.length})` },
-              ...lenses.map((l) => ({
-                value: l.name,
-                label: `${l.name} (${l.count})`,
-              })),
-            ]}
-          />
-        )}
-
-        {editedCount > 0 && (
-          <button
-            onClick={() => store.setEditedOnly(!store.editedOnly)}
-            title="只看已做过调色或裁剪的照片"
-            className={`px-2.5 py-1 text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
-              store.editedOnly
-                ? "bg-sky-500/20 text-sky-300 font-medium"
-                : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <SlidersHorizontal className="w-3 h-3" />
-            已调色 {editedCount}
-          </button>
-        )}
-
+      </div>
+      <div className="oa-tools oa-selection">
         {isTimeSort && (
           <button
-            onClick={() => {
-              store.toggleBurstStacking();
-              const next = usePhotoStore.getState().burstStacking;
-              store.pushToast(
-                next
-                  ? "已开启连拍折叠：1.5 秒内的连拍将收成一叠，原片全部保留"
-                  : "已展开全部连拍",
-                "neutral",
-              );
-            }}
-            title="把 1.5 秒内的连续快门折叠为一叠，只折叠不删除，点叠角标可展开或直接对比"
-            className={`px-2.5 py-1 text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
-              store.burstStacking
-                ? "bg-amber-500/20 text-amber-300 font-medium border border-amber-500/35"
-                : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
-            }`}
+            className="oa-tool"
+            aria-pressed={store.burstStacking}
+            title="把 1.5 秒内的连续快门折叠为一叠，点击叠角标可展开或直接对比"
+            aria-label="折叠连拍"
+            onClick={store.toggleBurstStacking}
           >
-            <Layers className="w-3 h-3" />
-            连拍折叠
+            <Layers size={15} />
+            <span>{store.burstStacking ? "已折叠连拍" : "折叠连拍"}</span>
           </button>
         )}
-
         <button
-          onClick={() => {
-            const next = !store.multiSelectMode;
-            store.setMultiSelectMode(next);
-            store.pushToast(
-              next
-                ? "已开启单手多选：直接点任意照片累加选中，点间隙也不会清空"
-                : "已关闭单手多选模式",
-              "neutral",
-            );
-          }}
-          title="开启后直接点击整张照片卡片即可累加/取消多选，无需瞄准复选框，也不怕误点清空"
-          className={`px-2.5 py-1 text-[11px] flex items-center gap-1 transition whitespace-nowrap shrink-0 ${
-            store.multiSelectMode
-              ? "bg-amber-500 text-[var(--pv-accent-fg)] font-semibold "
-              : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
-          }`}
+          className="oa-tool"
+          aria-pressed={store.multiSelectMode}
+          title="开启后点击照片即可累加或取消选择"
+          aria-label="多选"
+          onClick={() => store.setMultiSelectMode(!store.multiSelectMode)}
         >
-          <CheckSquare className="w-3 h-3" />
-          {store.multiSelectMode ?"多选中" :"多选"}
+          <CheckSquare size={15} />
+          <span>{store.multiSelectMode ? "多选中" : "多选"}</span>
         </button>
-
-        {hasFilter && (
-          <button
-            onClick={() => store.resetFilters()}
-            className="px-2 py-1 text-[11px] text-amber-400 hover:bg-amber-500/10 flex items-center gap-1 transition whitespace-nowrap shrink-0"
-          >
-            <RotateCcw className="w-3 h-3" />
-            重置
-          </button>
-        )}
       </div>
-
-      {/* Right: Transfer format + Sort Popover & 1-click Asc/Desc flip + Grid density */}
-      <div className="flex items-center gap-1.5 shrink-0 text-[11px]">
-        <div
-          className="hidden xl:flex items-center gap-0.5 bg-white/[0.03] p-0.5 border border-white/[0.05]"
-          title="设置 Ctrl+C 复制与拖出到微信/文件夹时附带的文件格式"
-        >
-          <span className="text-[10px] text-zinc-500 pl-2 pr-1 whitespace-nowrap">
-            复制/拖出
-          </span>
+      {filtered && (
+        <span className="oa-filter-summary" title={conditions.join(" · ")}>
+          {conditions.join(" · ")}
+        </span>
+      )}
+      <div
+        className="oa-transfer"
+        role="group"
+        aria-label="复制与拖出格式"
+        title="Ctrl+C 复制与拖出照片时使用的文件格式"
+      >
+        <Copy size={14} aria-hidden="true" />
+        <span>复制 / 拖出</span>
+        <div className="oa-choices">
           {(
             [
-              { id: "jpgPreferred", label: "JPG" },
-              { id: "rawAndJpg", label: "RAW+JPG" },
-              { id: "rawOnly", label: "仅RAW" },
+              ["jpgPreferred", "JPG"],
+              ["rawAndJpg", "RAW+JPG"],
+              ["rawOnly", "仅 RAW"],
             ] as const
-          ).map((opt) => (
+          ).map(([id, label]) => (
             <button
-              key={opt.id}
-              onClick={() => store.setTransferFormat(opt.id)}
-              className={`px-2 py-0.5 text-[10px] transition whitespace-nowrap ${
-                store.transferFormat === opt.id
-                  ? "bg-amber-500/20 text-amber-300 font-medium"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
+              key={id}
+              aria-pressed={store.transferFormat === id}
+              onClick={() => store.setTransferFormat(id)}
             >
-              {opt.label}
+              {label}
             </button>
           ))}
         </div>
-
-        <button
-          onClick={() =>
-            void store.updateSettings({
-              autoAdvanceOnFlag: !store.settings.autoAdvanceOnFlag,
-            })
-          }
-          title="按 P/X 标记后自动跳到下一张"
-          className={`hidden 2xl:flex items-center gap-1 px-2.5 py-1 transition whitespace-nowrap ${
-            store.settings.autoAdvanceOnFlag
-              ? "bg-amber-500/12 text-amber-300"
-              : "text-zinc-500 hover:text-zinc-300"
-          }`}
-        >
-          <Sparkles className="w-3 h-3" />
-          自动下一张
-        </button>
-
-        {/* Explicit Sort Popover + 1-click Asc/Desc Reverse Button */}
-        <div className="flex items-center bg-white/[0.03] border border-white/[0.05] overflow-hidden">
+      </div>
+      <div className="oa-tools oa-display">
+        <div className="oa-anchor">
           <button
-            ref={sortBtnRef}
-            onClick={toggleSortMenu}
+            {...control("sort")}
+            className="oa-tool"
             title="选择排序依据与正序/倒序"
-            className="flex items-center gap-1.5 pl-2.5 pr-2 py-1 hover:bg-white/[0.06] text-zinc-200 transition whitespace-nowrap"
           >
-            <ArrowDownUp className="w-3 h-3 text-amber-400" />
-            <span>{currentSort.short}</span>
+            {currentSort.short.split(" · ")[0]}
+            <ChevronDown size={12} />
           </button>
-          <button
-            onClick={() => store.setSortMode(flipSortDirection(store.sortMode))}
-            title={
-              currentSort.desc
+          {panel === "sort" &&
+            popover(
+              "sort",
+              "排序方式",
+              SORT_OPTIONS.map((o) => (
+                <button
+                  key={o.id}
+                  aria-pressed={store.sortMode === o.id}
+                  onClick={() => {
+                    store.setSortMode(o.id);
+                    setPanel(null);
+                  }}
+                >
+                  {o.label}
+                  {store.sortMode === o.id && <Check size={14} />}
+                </button>
+              )),
+            )}
+        </div>
+        <button
+          className="oa-tool oa-reverse"
+          onClick={() => store.setSortMode(flipSortDirection(store.sortMode))}
+          title={
+            store.sortMode === "ratingDesc"
+              ? "切回时间倒序"
+              : currentSort.desc
                 ? "当前为倒序，点击切换为正序"
                 : "当前为正序，点击切换为倒序"
-            }
-            className="px-1.5 py-1 border-l border-white/[0.06] hover:bg-white/[0.08] text-zinc-300 hover:text-amber-300 transition"
-          >
-            {currentSort.desc ? (
-              <ArrowDown className="w-3 h-3" />
-            ) : (
-              <ArrowUp className="w-3 h-3" />
-            )}
-          </button>
-        </div>
-
-        <button
-          onClick={() =>
-            void store.updateSettings({
-              thumbFit:
-                store.settings.thumbFit === "contain" ? "cover" : "contain",
-            })
           }
-          title={
-            store.settings.thumbFit === "contain"
-              ? "当前：完整比例（不裁切竖图），点击切换为 3:2 铺满"
-              : "当前：3:2 裁切铺满，点击切换为完整比例（竖图显示完整）"
-          }
-          className={`px-2 py-1 text-[11px] flex items-center gap-1 transition whitespace-nowrap ${
-            store.settings.thumbFit === "contain"
-              ? "bg-amber-500/15 text-amber-300 font-medium"
-              : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
-          }`}
         >
-          {store.settings.thumbFit === "contain" ? (
-            <>
-              <Minimize className="w-3 h-3" />
-              完整
-            </>
-          ) : (
-            <>
-              <Maximize className="w-3 h-3" />
-              铺满
-            </>
-          )}
+          {currentSort.desc ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
         </button>
-
-        <div
-          className="flex items-center gap-0.5 bg-white/[0.03] px-1 py-0.5"
-          title="调整每行显示列数"
-        >
+        <div className="oa-anchor">
           <button
-            onClick={() => store.setGridCols(store.gridCols - 1)}
-            disabled={store.gridCols <= 3}
-            className="p-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+            {...control("layout")}
+            title="画廊布局与选片行为"
+            className="oa-tool"
           >
-            <Minus className="w-3 h-3" />
+            <Grid3X3 size={14} />
+            {store.gridCols} 列<ChevronDown size={12} />
           </button>
-          <span className="text-[10px] text-zinc-500 tabular-nums w-5 text-center">
-            {store.gridCols}列
-          </span>
-          <button
-            onClick={() => store.setGridCols(store.gridCols + 1)}
-            disabled={store.gridCols >= 9}
-            className="p-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
-          >
-            <Plus className="w-3 h-3" />
-          </button>
+          {panel === "layout" &&
+            popover(
+              "layout",
+              "画廊布局",
+              <>
+                <header>
+                  <strong>画廊布局</strong>
+                </header>
+                <div>
+                  <span>每行列数</span>
+                  <div className="oa-choices">
+                    <button
+                      aria-label="减少列数"
+                      onClick={() => store.setGridCols(store.gridCols - 1)}
+                      disabled={store.gridCols <= 3}
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <b>{store.gridCols}</b>
+                    <button
+                      aria-label="增加列数"
+                      onClick={() => store.setGridCols(store.gridCols + 1)}
+                      disabled={store.gridCols >= 9}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <span>缩略图</span>
+                  <div className="oa-choices">
+                    <button
+                      aria-pressed={contain}
+                      title="保留照片完整比例"
+                      onClick={() =>
+                        void store.updateSettings({ thumbFit: "contain" })
+                      }
+                    >
+                      完整
+                    </button>
+                    <button
+                      aria-pressed={!contain}
+                      title="裁切为 3:2 铺满"
+                      onClick={() =>
+                        void store.updateSettings({ thumbFit: "cover" })
+                      }
+                    >
+                      铺满
+                    </button>
+                  </div>
+                </div>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={store.settings.autoAdvanceOnFlag}
+                    onChange={(e) =>
+                      void store.updateSettings({
+                        autoAdvanceOnFlag: e.target.checked,
+                      })
+                    }
+                  />
+                  标记后自动切到下一张
+                </label>
+              </>,
+            )}
         </div>
       </div>
-
-      {/* Fixed unclipped Darkroom Calendar Date Picker Popover */}
-      {dateOpen && (
-        <div
-          ref={datePopRef}
-          style={{
-            left: Math.min(datePos.left, Math.max(12, window.innerWidth - 318)),
-            top: datePos.top,
-          }}
-          className="pv-popover-in fixed z-50"
-        >
-          <DateCalendarPopover
-            buckets={store.dateBuckets}
-            totalCount={store.assets.length}
-            selectedDate={store.selectedDate}
-            onSelect={(d) => store.setSelectedDate(d)}
-            onClose={() => setDateOpen(false)}
-          />
-        </div>
-      )}
-
-      {/* Fixed unclipped Sort Popover */}
-      {sortOpen && (
-        <div
-          ref={sortPopRef}
-          style={{ left: sortPos.left, top: sortPos.top }}
-          className="pv-popover-in fixed w-52 bg-[var(--pv-panel)] border border-white/[0.11] p-1.5 z-50"
-        >
-          {SORT_OPTIONS.map((opt) => {
-            const active = store.sortMode === opt.id;
-            return (
-              <button
-                key={opt.id}
-                onClick={() => {
-                  store.setSortMode(opt.id);
-                  setSortOpen(false);
-                }}
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs transition ${
-                  active
-                    ? "bg-amber-500/18 text-amber-200 font-medium"
-                    : "text-zinc-300 hover:bg-white/[0.06]"
-                }`}
-              >
-                <span>{opt.label}</span>
-                {active && <Check className="w-3.5 h-3.5 text-amber-400" />}
-              </button>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 };

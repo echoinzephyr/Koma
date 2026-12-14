@@ -1,4 +1,4 @@
-import { ArchiveSettings } from "./Archive";
+import { ArchiveSettings, PaletteActions } from "./Archive";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -32,7 +32,6 @@ import {
   Maximize2,
   Monitor,
   MousePointerClick,
-  Palette,
   PanelBottom,
   PanelRight,
   Pipette,
@@ -65,7 +64,6 @@ import {
 } from "../lib/accentTheme";
 import * as api from "../lib/api";
 import { usePhotoStore } from "../store/usePhotoStore";
-import { BrandIcon } from "./BrandIcon";
 import { DarkSelect } from "./DarkSelect";
 import { EditableNumber } from "./EditableNumber";
 import { AboutSettingsTab } from "./settings/AboutSettingsTab";
@@ -80,6 +78,7 @@ import {
   hardwareKindMeta,
   isOnCDrive,
   type SettingsTab,
+  type AppearancePage,
 } from "./settings/SettingsPrimitives";
 import {
   formatBytes,
@@ -114,7 +113,7 @@ export const SettingsModal: React.FC = () => {
   const [hexDraft, setHexDraft] = useState(store.settings.customAccentColor || "#38BDF8");
   const [hexInvalid, setHexInvalid] = useState(false);
   const [refreshingSystemAccent, setRefreshingSystemAccent] = useState(false);
-  const [previewToggle, setPreviewToggle] = useState(true);
+  const [appearancePage, setAppearancePage] = useState<AppearancePage>("interface");
   const colorPersistTimerRef = useRef<number | null>(null);
 
   // External tools & MCP live probes
@@ -241,7 +240,6 @@ export const SettingsModal: React.FC = () => {
   const s = store.settings;
   const stats = store.cacheStats;
   const activeNav = NAV_ITEMS.find((i) => i.id === activeTab)!;
-  const ActiveNavIcon = searchQuery.trim() ? Search : activeNav.icon;
   const activeAccentHex = resolveAccentBaseHex(
     s.accentTheme,
     s.customAccentColor,
@@ -565,7 +563,9 @@ export const SettingsModal: React.FC = () => {
           <div className="px-4 py-3.5 border-b border-white/[0.06] space-y-2.5">
             <div className="flex items-center gap-2">
               <Settings className="w-4 h-4 text-amber-400" />
-              <span className="text-sm font-semibold text-zinc-100">偏好设置</span>
+              <span className="text-sm font-semibold text-zinc-100">
+                偏好设置
+              </span>
             </div>
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -581,7 +581,7 @@ export const SettingsModal: React.FC = () => {
                     setSearchQuery("");
                   }
                 }}
-                placeholder="搜索设置、MCP、HDD..."
+                placeholder="搜索设置"
                 className="w-full pl-8 pr-7 py-1.5 bg-[var(--pv-input)] border border-white/[0.09] text-[11.5px] text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500/50"
               />
               {searchQuery && (
@@ -603,6 +603,7 @@ export const SettingsModal: React.FC = () => {
               return (
                 <button
                   key={item.id}
+                  aria-current={active}
                   type="button"
                   onClick={() => {
                     setSearchQuery("");
@@ -615,7 +616,9 @@ export const SettingsModal: React.FC = () => {
                       : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05] border border-transparent"
                   }`}
                 >
-                  <span className="font-mono">{String(i+1).padStart(2,"0")}</span>
+                  <span className="font-mono">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
                   <span className="truncate">{item.label}</span>
                 </button>
               );
@@ -634,32 +637,48 @@ export const SettingsModal: React.FC = () => {
               }`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              {confirmReset ?"再次点击确认重置" :"恢复默认设置"}
+              {confirmReset ? "再次点击确认重置" : "恢复默认设置"}
             </button>
           </div>
         </aside>
 
         {/* Right Detail Panel */}
         <div className="flex-1 min-w-0 flex flex-col">
-          {/* Panel Header with Matching Category Icon Badge */}
-          <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between shrink-0 bg-[var(--pv-panel)]">
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 bg-amber-500/12 border border-amber-500/25 text-amber-400 flex items-center justify-center shrink-0">
-                <ActiveNavIcon className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="text-[15px] font-semibold text-zinc-100 leading-tight truncate">
-                  {searchQuery.trim()
-                    ? `搜索「${searchQuery.trim()}」`
-                    : activeNav.label}
-                </h2>
-                <p className="text-[11.5px] text-zinc-400 mt-0.5 truncate">
-                  {searchQuery.trim()
-                    ? `找到 ${searchResults.length} 项匹配设置，点击直达对应分组`
-                    : activeNav.subtitle}
-                </p>
+          <div className="oa-pref-head">
+            <h2>
+              {searchQuery.trim()
+                ? "搜索结果 · " + searchResults.length
+                : activeNav.label}
+            </h2>
+            {!searchQuery.trim() && activeTab === "appearance" && (
+              <div role="group" aria-label="浏览与外观分组">
+                {(
+                  [
+                    [
+                      "interface",
+                      s.uiLanguage === "en"
+                        ? "Interface & Colors"
+                        : "界面与配色",
+                    ],
+                    ["cover", s.uiLanguage === "en" ? "Welcome" : "欢迎页"],
+                    [
+                      "gallery",
+                      s.uiLanguage === "en"
+                        ? "Gallery & Startup"
+                        : "画廊与启动",
+                    ],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    aria-pressed={id === appearancePage}
+                    onClick={() => setAppearancePage(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-            </div>
+            )}
             <button
               type="button"
               onClick={() => store.setSettingsModalOpen(false)}
@@ -672,7 +691,13 @@ export const SettingsModal: React.FC = () => {
 
           {/* Scrollable Body */}
           <div
-            key={searchQuery.trim() ? "search" : activeTab}
+            key={
+              searchQuery.trim()
+                ? "search"
+                : activeTab === "appearance"
+                  ? appearancePage
+                  : activeTab
+            }
             className="pv-tab-in flex-1 overflow-y-auto px-6 py-5 space-y-4 text-xs"
           >
             {searchQuery.trim() ? (
@@ -683,7 +708,9 @@ export const SettingsModal: React.FC = () => {
               ) : (
                 <div className="bg-white/[0.032] border border-white/[0.085] divide-y divide-white/[0.06] overflow-hidden">
                   {searchResults.map((item) => {
-                    const tabLabel = NAV_ITEMS.find((n) => n.id === item.tab)?.label;
+                    const tabLabel = NAV_ITEMS.find(
+                      (n) => n.id === item.tab,
+                    )?.label;
                     const RowIcon = item.icon;
                     return (
                       <button
@@ -691,6 +718,8 @@ export const SettingsModal: React.FC = () => {
                         type="button"
                         onClick={() => {
                           setActiveTab(item.tab);
+                          if (item.tab === "appearance")
+                            setAppearancePage(item.page ?? "interface");
                           setSearchQuery("");
                         }}
                         className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.045] transition"
@@ -719,24 +748,57 @@ export const SettingsModal: React.FC = () => {
             ) : (
               <>
                 {/* TAB 1: 浏览与外观 */}
-                {activeTab === "appearance" && (
-                  <>
-                    <ArchiveSettings/>
-                    <SettingsSection
-                      icon={Monitor}
-                      title="显示与暗房底色"
-                      subtitle="调整工作区底色深度、文字字体与全局缩放比例"
-                      bodyClassName="p-4 space-y-3"
-                    >
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {activeTab === "appearance" && appearancePage === "cover" && (
+                  <ArchiveSettings />
+                )}
+                {activeTab === "appearance" &&
+                  appearancePage === "interface" && (
+                    <div className="oa-interface">
+                      <header>
+                        <h3>
+                          {s.uiLanguage === "en" ? "Surface" : "工作区底色"}
+                        </h3>
+                        <PaletteActions />
+                      </header>
+                      <div className="oa-tones">
                         {(
                           [
-                            { id: "paper" as SurfaceTone, name: s.uiLanguage==="en"?"Paper":"相纸白", sub: "Optical Archive", swatch: "#EAE9E2" },
-                            { id: "graphite" as SurfaceTone, name: "石墨灰", sub: "暗房深灰", swatch: "#14161C" },
-                            { id: "studio" as SurfaceTone, name: "中灰影棚", sub: "偏亮灰底", swatch: "#1E2128" },
-                            { id: "midnight" as SurfaceTone, name: "午夜深蓝", sub: "冷调暗房", swatch: "#10141F" },
-                            { id: "oled" as SurfaceTone, name: "纯黑", sub: "极暗背景", swatch: "#0B0C0F" },
-                            { id: "light" as SurfaceTone, name: "浅色画廊", sub: "日间高亮", swatch: "#F4F5F7" },
+                            {
+                              id: "paper" as SurfaceTone,
+                              name: s.uiLanguage === "en" ? "Paper" : "相纸白",
+                              sub: "Optical Archive",
+                              swatch: "#EAE9E2",
+                            },
+                            {
+                              id: "graphite" as SurfaceTone,
+                              name: "石墨灰",
+                              sub: "暗房深灰",
+                              swatch: "#14161C",
+                            },
+                            {
+                              id: "studio" as SurfaceTone,
+                              name: "中灰影棚",
+                              sub: "偏亮灰底",
+                              swatch: "#1E2128",
+                            },
+                            {
+                              id: "midnight" as SurfaceTone,
+                              name: "午夜深蓝",
+                              sub: "冷调暗房",
+                              swatch: "#10141F",
+                            },
+                            {
+                              id: "oled" as SurfaceTone,
+                              name: "纯黑",
+                              sub: "极暗背景",
+                              swatch: "#0B0C0F",
+                            },
+                            {
+                              id: "light" as SurfaceTone,
+                              name: "浅色画廊",
+                              sub: "日间高亮",
+                              swatch: "#F4F5F7",
+                            },
                           ] as const
                         ).map((tone) => {
                           const active = s.surfaceTone === tone.id;
@@ -744,182 +806,110 @@ export const SettingsModal: React.FC = () => {
                             <button
                               key={tone.id}
                               type="button"
-                              onClick={() => void store.updateSettings({ surfaceTone: tone.id })}
-                              className={`flex items-center gap-2.5 p-2.5 border text-left transition ${
-                                active
-                                  ? "bg-amber-500/12 border-amber-400/60"
-                                  : "bg-[var(--pv-input)] border-white/[0.08] hover:border-white/[0.2]"
-                              }`}
+                              title={tone.sub}
+                              aria-pressed={active}
+                              onClick={() =>
+                                void store.updateSettings({
+                                  surfaceTone: tone.id,
+                                })
+                              }
                             >
                               <span
-                                className="w-6 h-6 shrink-0 border border-white/20 flex items-center justify-center shadow-inner"
-                                style={{ backgroundColor: tone.swatch }}
+                                style={{
+                                  backgroundColor: tone.swatch,
+                                  color: getContrastingForeground(tone.swatch)
+                                    .fg,
+                                }}
                               >
-                                {active && <Check className="w-3.5 h-3.5 text-amber-400 stroke-[3]" />}
+                                {active && <Check size={17} strokeWidth={3} />}
                               </span>
-                              <div className="min-w-0">
-                                <div className="font-semibold text-zinc-100 text-[11.5px] truncate">
-                                  {tone.name}
-                                </div>
-                                <div className="text-[10.5px] text-zinc-400 truncate">
-                                  {tone.sub}
-                                </div>
-                              </div>
+                              {tone.name}
                             </button>
                           );
                         })}
                       </div>
 
-                      <div className="pt-1 border-t border-white/[0.06]">
-                        <SettingRow
-                          icon={Languages}
-                          title="界面语言"
-                          desc="切换简体中文或英文界面（即时生效）"
+                      <header>
+                        <h3>
+                          {s.uiLanguage === "en" ? "Accent" : "强调色"}{" "}
+                          <small>{activeAccentHex}</small>
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => void handleSelectSystemAccent()}
+                          disabled={refreshingSystemAccent}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-medium transition ${
+                            s.accentTheme === "system"
+                              ? "bg-amber-500/18 border-amber-400/60 text-amber-300"
+                              : "bg-[var(--pv-input)] border-white/[0.08] text-zinc-300 hover:border-white/[0.2]"
+                          }`}
+                          aria-pressed={s.accentTheme === "system"}
+                          title="同步 Windows 个性化主题强调色（切回窗口自动刷新）"
                         >
-                          <SegmentGroup<UiLanguage>
-                            value={(s.uiLanguage ?? "zh-CN") as UiLanguage}
-                            onChange={(uiLanguage) => void store.updateSettings({ uiLanguage })}
-                            options={[
-                              { value: "zh-CN", label: "简体中文" },
-                              { value: "en", label: "English" },
-                            ]}
-                          />
-                        </SettingRow>
-
-                        <SettingRow
-                          icon={Type}
-                          title="界面字体"
-                          desc="优先使用本机已安装的现代无衬线字体"
-                        >
-                          <DarkSelect<UiFont>
-                            value={s.uiFont}
-                            onChange={(uiFont) => void store.updateSettings({ uiFont })}
-                            className="min-w-[180px]"
-                            options={[
-                              { value: "noto", label: "思源黑体" },
-                              { value: "harmony", label: "鸿蒙 / MiSans" },
-                              { value: "wenkai", label: "霞鹜文楷" },
-                              { value: "system", label: "系统默认（微软雅黑）" },
-                            ]}
-                          />
-                        </SettingRow>
-
-                        <SettingRow
-                          icon={ZoomIn}
-                          title="界面缩放"
-                          desc="等比缩放文字和图标，支持小屏笔记本 90% 紧凑显示"
-                        >
-                          <SegmentGroup<number>
-                            value={s.uiZoom}
-                            onChange={(uiZoom) => void store.updateSettings({ uiZoom })}
-                            options={[
-                              { value: 0.9, label: "90%" },
-                              { value: 1.0, label: "100%" },
-                              { value: 1.1, label: "110%" },
-                              { value: 1.15, label: "115%" },
-                              { value: 1.25, label: "125%" },
-                            ]}
-                          />
-                        </SettingRow>
-                      </div>
-                    </SettingsSection>
-
-                    <SettingsSection
-                      icon={Palette}
-                      title="动态强调色"
-                      subtitle="暗房预设、自由取色与 Windows 系统主题色实时同步"
-                      headerRight={
-                        <div className="flex items-center gap-2">
-                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-black/35 border border-white/[0.08] text-[10.5px] font-mono text-zinc-300">
+                          <Monitor className="w-3.5 h-3.5" />
+                          <span>跟随 Windows</span>
+                          {store.systemAccentColor && (
                             <span
-                              className="w-2.5 h-2.5 rounded-full border border-white/20"
-                              style={{ backgroundColor: activeAccentHex }}
+                              className="w-3 h-3 rounded-full border border-white/25"
+                              style={{
+                                backgroundColor: store.systemAccentColor,
+                              }}
                             />
-                            {activeAccentHex}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => void handleSelectSystemAccent()}
-                            disabled={refreshingSystemAccent}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-medium transition ${
-                              s.accentTheme === "system"
-                                ? "bg-amber-500/18 border-amber-400/60 text-amber-300"
-                                : "bg-[var(--pv-input)] border-white/[0.08] text-zinc-300 hover:border-white/[0.2]"
-                            }`}
-                            title="同步 Windows 个性化主题强调色（切回窗口自动刷新）"
-                          >
-                            <Monitor className="w-3.5 h-3.5" />
-                            <span>跟随 Windows</span>
-                            {store.systemAccentColor && (
-                              <span
-                                className="w-3 h-3 rounded-full border border-white/25"
-                                style={{ backgroundColor: store.systemAccentColor }}
-                              />
-                            )}
-                            {refreshingSystemAccent && <RefreshCw className="w-3 h-3 animate-spin" />}
-                          </button>
-                        </div>
-                      }
-                      bodyClassName="p-4 space-y-3.5"
-                    >
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          )}
+                          {refreshingSystemAccent && (
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                          )}
+                        </button>
+                      </header>
+                      <div className="oa-accents">
                         {ACCENT_PRESETS.map((preset) => {
                           const active = s.accentTheme === preset.id;
                           const contrast = getContrastingForeground(preset.hex);
                           return (
                             <button
                               key={preset.id}
-                              type="button"
-                              onClick={() => void store.updateSettings({ accentTheme: preset.id })}
-                              className={`flex items-center gap-2.5 p-2.5 border text-left transition ${
-                                active
-                                  ? "bg-amber-500/12 border-amber-400/60"
-                                  : "bg-[var(--pv-input)] border-white/[0.07] hover:border-white/[0.18]"
-                              }`}
+                              title={preset.name + " · " + preset.hex}
+                              aria-label={preset.name}
+                              aria-pressed={active}
+                              onClick={() =>
+                                void store.updateSettings({
+                                  accentTheme: preset.id,
+                                })
+                              }
+                              style={{
+                                backgroundColor: preset.hex,
+                                color: contrast.fg,
+                              }}
                             >
-                              <span
-                                className="w-6 h-6 shrink-0 border border-black/30 shadow-inner flex items-center justify-center"
-                                style={{ backgroundColor: preset.hex }}
-                              >
-                                {active && (
-                                  <Check
-                                    className="w-3.5 h-3.5 stroke-[3]"
-                                    style={{ color: contrast.fg }}
-                                  />
-                                )}
-                              </span>
-                              <div className="min-w-0">
-                                <div className="font-semibold text-zinc-100 text-[11.5px] truncate">
-                                  {preset.name}
-                                </div>
-                                <div className="text-[10px] text-zinc-400 truncate">
-                                  {preset.sub}
-                                </div>
-                              </div>
+                              {active && <Check size={16} strokeWidth={3} />}
                             </button>
                           );
                         })}
                       </div>
 
                       <div
-                        className={`flex items-center justify-between gap-3 p-2.5 border transition ${
-                          s.accentTheme === "custom"
-                            ? "bg-amber-500/10 border-amber-400/50"
-                            : "bg-[var(--pv-input)] border-white/[0.07]"
-                        }`}
+                        className="oa-custom-accent"
+                        data-active={s.accentTheme === "custom"}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <label
                             className="relative w-7 h-7 shrink-0 border border-white/20 overflow-hidden cursor-pointer shadow-inner flex items-center justify-center"
                             style={{
-                              backgroundColor: normalizeHexColor(hexDraft) ?? s.customAccentColor,
+                              backgroundColor:
+                                normalizeHexColor(hexDraft) ??
+                                s.customAccentColor,
                             }}
                             title="打开调色盘自由选色"
                           >
                             <input
                               type="color"
-                              value={normalizeHexColor(hexDraft) ?? s.customAccentColor}
-                              onChange={(e) => handleColorPickerInput(e.target.value)}
+                              value={
+                                normalizeHexColor(hexDraft) ??
+                                s.customAccentColor
+                              }
+                              onChange={(e) =>
+                                handleColorPickerInput(e.target.value)
+                              }
                               className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                               aria-label="自定义强调色取色器"
                             />
@@ -927,7 +917,8 @@ export const SettingsModal: React.FC = () => {
                               className="w-3.5 h-3.5 pointer-events-none drop-shadow"
                               style={{
                                 color: getContrastingForeground(
-                                  normalizeHexColor(hexDraft) ?? s.customAccentColor,
+                                  normalizeHexColor(hexDraft) ??
+                                    s.customAccentColor,
                                 ).fg,
                               }}
                             />
@@ -937,7 +928,7 @@ export const SettingsModal: React.FC = () => {
                               自定义颜色
                             </div>
                             <div className="text-[10.5px] text-zinc-400 truncate">
-                              点击色块取色或直接输入 HEX，自动生成暗房明暗色阶与高对比前景色
+                              点击色块取色或输入 HEX
                             </div>
                           </div>
                         </div>
@@ -975,28 +966,60 @@ export const SettingsModal: React.FC = () => {
                         />
                       </div>
 
-                      <div className="bg-[var(--pv-input)] border border-white/[0.07] px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap">
-                        <div className="flex items-center gap-2.5">
-                          <BrandIcon variant="small" className="w-6 h-6" />
-                          <span className="px-2.5 py-1 bg-amber-500 text-[var(--pv-accent-fg)] text-[11px] font-semibold">
-                            保存并复制
-                          </span>
-                          <span className="px-2 py-0.5 bg-amber-500/18 border border-amber-400/40 text-amber-300 text-[10.5px] font-medium">
-                            ✦ 合成预览
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <div className="w-16 flex items-center">
-                            <div className="w-full h-1 bg-white/15 relative">
-                              <div className="w-3/5 h-full bg-amber-500" />
-                              <span className="w-2.5 h-2.5 rounded-full bg-amber-400 border border-[#0b0d13] absolute top-1/2 left-[60%] -translate-x-1/2 -translate-y-1/2 shadow" />
-                            </div>
-                          </div>
-                          <ToggleSwitch checked={previewToggle} onChange={setPreviewToggle} />
-                        </div>
-                      </div>
-                    </SettingsSection>
+                      <div className="oa-text-prefs">
+                        <SettingRow icon={Languages} title="界面语言">
+                          <SegmentGroup<UiLanguage>
+                            value={(s.uiLanguage ?? "zh-CN") as UiLanguage}
+                            onChange={(uiLanguage) =>
+                              void store.updateSettings({ uiLanguage })
+                            }
+                            options={[
+                              { value: "zh-CN", label: "简体中文" },
+                              { value: "en", label: "English" },
+                            ]}
+                          />
+                        </SettingRow>
 
+                        <SettingRow icon={Type} title="界面字体">
+                          <DarkSelect<UiFont>
+                            value={s.uiFont}
+                            onChange={(uiFont) =>
+                              void store.updateSettings({ uiFont })
+                            }
+                            className="min-w-[180px]"
+                            options={[
+                              { value: "noto", label: "思源黑体" },
+                              { value: "harmony", label: "鸿蒙 / MiSans" },
+                              { value: "wenkai", label: "霞鹜文楷" },
+                              {
+                                value: "system",
+                                label: "系统默认（微软雅黑）",
+                              },
+                            ]}
+                          />
+                        </SettingRow>
+
+                        <SettingRow icon={ZoomIn} title="界面缩放">
+                          <SegmentGroup<number>
+                            value={s.uiZoom}
+                            onChange={(uiZoom) =>
+                              void store.updateSettings({ uiZoom })
+                            }
+                            options={[
+                              { value: 0.9, label: "90%" },
+                              { value: 1.0, label: "100%" },
+                              { value: 1.1, label: "110%" },
+                              { value: 1.15, label: "115%" },
+                              { value: 1.25, label: "125%" },
+                            ]}
+                          />
+                        </SettingRow>
+                      </div>
+                    </div>
+                  )}
+
+                {activeTab === "appearance" && appearancePage === "gallery" && (
+                  <>
                     <SettingsSection
                       icon={LayoutGrid}
                       title="画廊网格与排序"
@@ -1284,7 +1307,7 @@ export const SettingsModal: React.FC = () => {
                     >
                       <SettingRow
                         icon={PanelRight}
-                        title="默认展开右侧 EXIF 参数与调色栏"
+                        title="大图和对比默认展开右侧参数栏"
                         desc="看图时常驻显示直方图、镜头参数与暗房调色滑块（随时可用 I 键切换）"
                       >
                         <ToggleSwitch

@@ -80,7 +80,10 @@ export const NAV_ITEMS: {
   },
 ];
 
+export type AppearancePage = "interface" | "cover" | "gallery";
+
 export const SEARCH_INDEX: {
+  page?: AppearancePage;
   tab: SettingsTab;
   title: string;
   desc: string;
@@ -89,9 +92,17 @@ export const SEARCH_INDEX: {
 }[] = [
   {
     tab: "appearance",
-    title: "工作区底色（石墨灰 / 中灰影棚 / 午夜深蓝 / 纯黑 / 浅色画廊）",
+    page: "cover",
+    title: "欢迎页封面与位置",
+    desc: "内置照片、本地封面与左右布局",
+    keywords: "封面 欢迎页 图片 照片 导入 换图 布局 左右 cover",
+    icon: Film,
+  },
+  {
+    tab: "appearance",
+    title: "工作区底色（相纸白 / 石墨灰 / 中灰影棚 / 午夜深蓝 / 纯黑 / 浅色画廊）",
     desc: "调整暗房或日间浅色画廊背景色调",
-    keywords: "底色 主题 黑色 浅色 亮色 暗房 午夜 背景 surface light dark",
+    keywords: "光学档案 推荐配色 恢复升级前配色 底色 主题 黑色 浅色 亮色 暗房 午夜 背景 surface light dark",
     icon: Monitor,
   },
   {
@@ -105,7 +116,7 @@ export const SEARCH_INDEX: {
     tab: "appearance",
     title: "动态强调色 / 自定义 HEX / 跟随 Windows",
     desc: "10 款暗房与相机品牌预设、取色器与系统主题色联动",
-    keywords: "强调色 配色 颜色 主题色 琥珀 青柠 索尼 尼康 银盐 hex windows accent nikon",
+    keywords: "信号绿 强调色 配色 颜色 主题色 琥珀 青柠 索尼 尼康 银盐 hex windows accent nikon",
     icon: Palette,
   },
   {
@@ -117,6 +128,7 @@ export const SEARCH_INDEX: {
   },
   {
     tab: "appearance",
+    page: "gallery",
     title: "画廊网格显示、列数与排序",
     desc: "缩略图比例、按日期分组、EXIF 角标与列数",
     keywords: "网格 缩略图 列数 排序 日期 角标",
@@ -124,6 +136,7 @@ export const SEARCH_INDEX: {
   },
   {
     tab: "appearance",
+    page: "gallery",
     title: "界面过渡动效与启动行为",
     desc: "切换动效与插卡自动打开策略",
     keywords: "动效 动画 启动 欢迎页 索尼卡 尼康卡 相机卡 存储卡",
@@ -325,7 +338,7 @@ export const SettingRow: React.FC<{
   desc?: string;
   children: React.ReactNode;
 }> = ({ icon: Icon, title, desc, children }) => (
-  <div className="group flex items-center justify-between gap-4 py-3 border-b border-white/[0.055] last:border-b-0">
+  <div className="oa-setting-row group flex items-center justify-between gap-4 py-3 border-b border-white/[0.055] last:border-b-0">
     <div className="flex items-start gap-3 min-w-0">
       {Icon && (
         <span className="mt-0.5 w-7 h-7 bg-white/[0.04] border border-white/[0.07] text-zinc-400 group-hover:text-amber-300 group-hover:border-amber-400/25 flex items-center justify-center shrink-0 transition">
@@ -359,12 +372,13 @@ export function SegmentGroup<T extends string | number>({
   compact?: boolean;
 }) {
   return (
-    <div className="inline-flex items-center p-0.5 bg-[var(--pv-input)] border border-white/[0.08]">
+    <div className="oa-settings-segment inline-flex items-center p-0.5 bg-[var(--pv-input)] border border-white/[0.08]">
       {options.map((opt) => {
         const active = opt.value === value;
         return (
           <button
             key={String(opt.value)}
+            aria-pressed={active}
             type="button"
             onClick={() => onChange(opt.value)}
             className={`${compact ? "px-2 py-0.5 text-[10.5px]" : "px-2.5 py-1 text-[11px]"} font-medium transition whitespace-nowrap ${

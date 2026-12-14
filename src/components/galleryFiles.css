@@ -1,0 +1,214 @@
+.gallery-file-rail {
+  width: 0;
+  flex: none;
+  overflow: hidden;
+  transition: width 235ms cubic-bezier(0.22, 0.76, 0.22, 1);
+}
+.gallery-file-rail[data-open="true"] {
+  width: var(--oa-side);
+}
+@media (max-width: 950px) {
+  .gallery-file-rail {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 32;
+  }
+}
+.gallery-files {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  width: var(--oa-side);
+  flex: none;
+  background: var(--pv-panel);
+  color: var(--pv-text);
+  font-size: 12px;
+  border-left: 1px solid var(--oa-rule);
+  --audit-inset: clamp(12px, 1.25vw, 20px);
+}
+.gallery-files > header,
+.gallery-files h3,
+.gallery-files h3 > div,
+.gallery-files > footer > div,
+.audit-file,
+.audit-jump,
+.audit-conflicts p {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.gallery-files > header {
+  padding: 0 var(--audit-inset);
+  min-height: 48px;
+  border-bottom: 1px solid var(--oa-rule);
+  font-size: 14px;
+}
+.gallery-files svg {
+  flex: none;
+}
+.gallery-files > header > svg,
+.audit-conflicts p svg,
+.audit-jump svg:first-child {
+  color: var(--oa-ink);
+}
+.gallery-files > header button {
+  margin-left: auto;
+}
+.audit-scroll {
+  overflow: auto;
+  flex: 1;
+  padding-inline: var(--audit-inset);
+}
+.audit-scroll section,
+.gallery-files .file-hash {
+  padding: 16px 0;
+  border: none;
+  border-bottom: 1px solid var(--oa-rule);
+  background: none;
+}
+.audit-scroll h3,
+.gallery-files > footer > div {
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.gallery-files small {
+  font: 11px var(--pv-font-mono);
+  color: var(--oa-quiet);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  max-width: 60%;
+}
+.gallery-files button:disabled {
+  opacity: 0.42;
+}
+.gallery-files :is(header, .audit-file, h3) button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+.audit-file {
+  gap: 2px;
+  min-height: 32px;
+}
+.audit-file > span {
+  margin-right: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 12px var(--pv-font-mono);
+  user-select: text;
+}
+.audit-path,
+.audit-name,
+.gallery-files button.audit-jump {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+  font: 12px/1.55 var(--pv-font-mono);
+}
+.audit-path {
+  user-select: text;
+  color: var(--oa-quiet);
+  margin-bottom: 6px;
+}
+.audit-folders {
+  max-height: 175px;
+  overflow-y: auto;
+}
+.gallery-files button.audit-jump {
+  width: 100%;
+  padding: 9px 5px;
+  background: var(--pv-bg);
+  margin-bottom: 3px;
+}
+.audit-jump span {
+  min-width: 0;
+  flex: 1;
+}
+.audit-jump[aria-current="true"] {
+  box-shadow: inset 3px 0 var(--pv-accent);
+}
+.audit-scroll p {
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--oa-quiet);
+  margin-top: 7px;
+}
+.audit-name {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.gallery-files .file-hash > div:first-child {
+  flex-wrap: wrap;
+}
+.gallery-files .file-hash > div:first-child > div:first-child {
+  color: var(--pv-text);
+  font-size: 13px;
+}
+.gallery-files .file-hash > div:first-child > div:last-child {
+  font: 10px var(--pv-font-mono);
+}
+.gallery-files .file-hash button.w-full {
+  border: 1px solid var(--oa-rule);
+  font-size: 12px;
+}
+.gallery-files .file-hash .font-mono.select-all {
+  background: var(--pv-bg);
+  font-size: 11px;
+}
+.gallery-files .file-hash input {
+  min-height: 32px;
+}
+.gallery-files > footer {
+  border-top: 1px solid var(--oa-rule);
+  padding: 14px var(--audit-inset);
+}
+.gallery-files > footer > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  height: 34px;
+  font-weight: 600;
+  background: var(--pv-text);
+  color: var(--pv-bg);
+}
+.oa-app .gallery-files > footer > button:enabled:hover {
+  background: var(--pv-accent);
+  color: var(--pv-accent-fg);
+}
+@media (max-height: 720px) {
+  .gallery-files > header {
+    min-height: 40px;
+  }
+  .audit-scroll section,
+  .gallery-files .file-hash,
+  .gallery-files > footer {
+    padding-block: 10px;
+  }
+}
+
+.audit-selection {
+  display: flex;
+  align-items: center;
+  padding: 6px var(--audit-inset);
+  background: var(--pv-text);
+  color: var(--pv-bg);
+  font-variant-numeric: tabular-nums;
+}
+.audit-selection b {
+  margin-right: auto;
+}
+.audit-selection button {
+  padding: 5px;
+}
+.oa-app .audit-selection button:enabled:hover {
+  color: var(--pv-accent-fg);
+  background: var(--pv-accent);
+}

@@ -325,6 +325,7 @@ mod tests {
             color_label: crate::models::ColorLabel::None,
             edit_recipe: None,
             exported_before: false,
+            offline: false,
         }
     }
 

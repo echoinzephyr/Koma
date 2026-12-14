@@ -49,8 +49,9 @@ impl AppPaths {
         let default_cache = data_root.join("cache");
         let webview2_dir = data_root.join("webview2");
         let profiles_dir = data_root.join("profiles");
+        let albums_dir = data_root.join("albums");
 
-        for dir in [&data_root, &db_dir, &webview2_dir, &profiles_dir] {
+        for dir in [&data_root, &db_dir, &webview2_dir, &profiles_dir, &albums_dir] {
             fs::create_dir_all(dir)
                 .map_err(|e| format!("Failed to create directory {}: {e}", dir.display()))?;
         }
@@ -116,6 +117,10 @@ impl AppPaths {
 
     pub fn profiles_dir(&self) -> PathBuf {
         self.data_root.join("profiles")
+    }
+
+    pub fn albums_dir(&self) -> PathBuf {
+        self.data_root.join("albums")
     }
 
     /// Resolves where EXIF framed photos should be saved on local storage.
