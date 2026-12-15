@@ -471,18 +471,21 @@ export function ArchiveSettings() {
         ))}
       </div>
       <div className="oa-palette-actions">
-        <button disabled={busy} onClick={() => void change()}>
+        <button
+          disabled={busy}
+          onClick={() => void change()}
+          title={
+            en
+              ? "A separate local copy stays outside settings backups"
+              : "本地保留独立封面副本，不随设置备份导出"
+          }
+        >
           {en ? "Choose image…" : "选择本地照片…"}
         </button>
         <button disabled={busy} onClick={() => void change(-1)}>
           {en ? "Reset cover" : "恢复默认封面"}
         </button>
       </div>
-      <p>
-        {en
-          ? "A separate local copy stays outside settings backups."
-          : "本地保留独立封面副本，不随设置备份导出。"}
-      </p>
     </section>
   );
 }

@@ -20,6 +20,7 @@ interface RecentFolderMeta {
 function formatRecentFolder(
   rawPath: string,
   drives: DriveInfo[],
+  isEn: boolean,
 ): RecentFolderMeta {
   const trimmed = rawPath.trim().replace(/[\\/]+$/, "");
   const driveMatch = /^([a-zA-Z]):$/.exec(trimmed);
@@ -36,7 +37,7 @@ function formatRecentFolder(
       };
     }
     return {
-      title: `磁盘 (${letter})`,
+      title: isEn ? `Drive (${letter})` : `磁盘 (${letter})`,
       subtitle: `${letter}\\`,
       isDrive: true,
       isSonyCard: false,
@@ -101,8 +102,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
     >
       <section className="oa-opening">
         <div className="oa-edition">
-          {en ? "PHOTO YEARBOOK" : "拾帧　/　影像年鉴"}　
-          {new Date().getFullYear()}
+          {en ? `PHOTO YEARBOOK / ${new Date().getFullYear()}` : `拾帧 / 影像年鉴 ${new Date().getFullYear()}`}
         </div>
         <KomaWordmark />
         <div className="oa-issue">Optical Archive</div>
@@ -200,7 +200,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                 </button>
               </div>
               {recentFolders.map((path, i) => {
-                const meta = formatRecentFolder(path, drives);
+                const meta = formatRecentFolder(path, drives, en);
                 return (
                   <div key={path} className="oa-entry">
                     <button title={path} onClick={() => void openFolder(path)}>

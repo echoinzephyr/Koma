@@ -654,6 +654,15 @@ pub fn get_system_accent_color() -> Option<String> {
     read_windows_system_accent_color()
 }
 
+#[tauri::command]
+pub fn get_system_prefers_dark() -> Option<bool> {
+    read_windows_system_prefers_dark()
+}
+
+fn parse_apps_use_light_theme(dword: u32) -> bool {
+    dword == 0
+}
+
 fn parse_dwm_abgr(dword: u32) -> String {
     let r = (dword & 0xff) as u8;
     let g = ((dword >> 8) & 0xff) as u8;
@@ -669,14 +678,14 @@ fn parse_dwm_argb(dword: u32) -> String {
 }
 
 #[cfg(windows)]
-fn read_dwm_dword(value_name: &str) -> Option<u32> {
+fn read_hkcu_dword(subkey_path: &str, value_name: &str) -> Option<u32> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::System::Registry::{
         RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
     };
 
-    let subkey: Vec<u16> = OsStr::new(r"Software\Microsoft\Windows\DWM")
+    let subkey: Vec<u16> = OsStr::new(subkey_path)
         .encode_wide()
         .chain([0])
         .collect();
@@ -702,14 +711,28 @@ fn read_dwm_dword(value_name: &str) -> Option<u32> {
 
 #[cfg(windows)]
 fn read_windows_system_accent_color() -> Option<String> {
-    if let Some(abgr) = read_dwm_dword("AccentColor") {
+    if let Some(abgr) = read_hkcu_dword(r"Software\Microsoft\Windows\DWM", "AccentColor") {
         return Some(parse_dwm_abgr(abgr));
     }
-    read_dwm_dword("ColorizationColor").map(parse_dwm_argb)
+    read_hkcu_dword(r"Software\Microsoft\Windows\DWM", "ColorizationColor").map(parse_dwm_argb)
 }
 
 #[cfg(not(windows))]
 fn read_windows_system_accent_color() -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+fn read_windows_system_prefers_dark() -> Option<bool> {
+    read_hkcu_dword(
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "AppsUseLightTheme",
+    )
+    .map(parse_apps_use_light_theme)
+}
+
+#[cfg(not(windows))]
+fn read_windows_system_prefers_dark() -> Option<bool> {
     None
 }
 
@@ -936,7 +959,7 @@ pub fn get_mcp_status(state: State<'_, AppState>) -> Result<McpStatusInfo, Strin
 }
 
 /// Minimal FIPS 180-4 streaming SHA-256 implementation (zero extra crate dependencies).
-struct Sha256Hasher {
+pub(crate) struct Sha256Hasher {
     state: [u32; 8],
     buf: [u8; 64],
     buf_len: usize,
@@ -955,7 +978,7 @@ impl Sha256Hasher {
         0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
     ];
 
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             state: [
                 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
@@ -1014,7 +1037,7 @@ impl Sha256Hasher {
         state[7] = state[7].wrapping_add(h);
     }
 
-    fn update(&mut self, mut data: &[u8]) {
+    pub(crate) fn update(&mut self, mut data: &[u8]) {
         self.total_bytes = self.total_bytes.wrapping_add(data.len() as u64);
         if self.buf_len > 0 {
             let take = (64 - self.buf_len).min(data.len());
@@ -1038,7 +1061,7 @@ impl Sha256Hasher {
         }
     }
 
-    fn finish_hex(mut self) -> String {
+    pub(crate) fn finish_hex(mut self) -> String {
         let bit_len = self.total_bytes.wrapping_mul(8);
         let mut pad = [0u8; 128];
         pad[0] = 0x80;
@@ -1791,8 +1814,12 @@ mod command_tests {
         assert_eq!(parse_dwm_abgr(0xff_f8_bd_38), "#38BDF8");
         // DWM ColorizationColor is 0xAARRGGBB
         assert_eq!(parse_dwm_argb(0xff_38_bd_f8), "#38BDF8");
+        // Windows Personalize AppsUseLightTheme: 0 = dark, 1 = light
+        assert!(parse_apps_use_light_theme(0));
+        assert!(!parse_apps_use_light_theme(1));
 
         let settings = AppSettings {
+            surface_tone: "system".into(),
             accent_theme: "custom".into(),
             custom_accent_color: "#FF5A26".into(),
             focus_peaking_color: "red".into(),

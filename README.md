@@ -1,61 +1,96 @@
 <div align="center">
-  <img src="src-tauri/icons/128x128@2x.png" width="84" height="84" alt="Koma" />
-  <h1>Koma (拾帧)</h1>
-  <p><strong>Ultra-fast photo culling, burst comparison, lightweight darkroom, and EXIF framing workstation for Sony cameras on Windows</strong></p>
+  <img src="src-tauri/icons/128x128@2x.png" width="72" height="72" alt="" />
+  <h1>Koma · 拾帧</h1>
+  <p><strong>Review a shoot, compare the close calls and keep the frames you love.</strong></p>
+  <p>Windows 10 / 11 · x64 · English &amp; 简体中文</p>
   <p>
-    <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
-  </p>
-  <p>
-    <code>ARW + JPG / HIF Grouping</code>
-    <code>Instant Embedded Preview</code>
-    <code>2-4x Burst Compare</code>
-    <code>EXIF Frame Studio</code>
-    <code>Read-Only MCP</code>
-    <code>Portable / Installed Dual Mode</code>
+    <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> ·
+    <a href="https://github.com/echoinzephyr/Koma/releases">Releases</a> ·
+    <a href="#build-from-source">Build from source</a>
   </p>
 </div>
 
----
+![Koma Loupe showing a bird over the sea at sunset, with the filmstrip, exposure settings and RGB histogram](docs/optical-archive.webp)
 
-Coming back from a shoot with a card full of `ARW + JPG` files, Windows Photos is too slow and Lightroom catalog imports are too heavy when you just want to cull quickly, frame a few picks with EXIF borders to share, and send the keepers to PhotoCraft, Lightroom, darktable, or Capture One. **Koma** focuses on the fast culling and handoff stage between inserting your memory card and heavy retouching.
+**Koma** is a photo culling and review app for Windows. Open a memory card or folder directly, pick the best shot from a burst, then send the RAW file to your editor or share a framed JPEG. Koma groups matching RAW and JPEG or HIF files so you can make one decision per shot.
 
-## Optical Archive
+## Get started
 
-![Koma photo review with a dark viewing area, filmstrip and RGB histogram](docs/optical-archive.webp)
+Choose a Windows x64 package on the [Releases page](https://github.com/echoinzephyr/Koma/releases). To run the latest code on `main`, [build from source](#build-from-source).
 
-The welcome page opens like a photo annual. Browse by date, use the frame number to find your place, and look for the swallow beside each pick. Review and comparison keep the photographs on a neutral dark background.
+| Package | How to use it |
+| --- | --- |
+| `*-setup.exe` | Run the installer for a guided setup. |
+| `*.msi` | Use Windows Installer for deployment. |
+| `*-portable.zip` | Extract the entire archive to a writable folder. Keep `portable.flag` beside `koma.exe` and launch the app. |
 
-New and upgraded profiles start with paper white and signal green. In **Settings → Appearance**, open **Interface & Colors** to restore your previous colors after upgrading. Open **Welcome** to preview either cover position, choose one of four images or import a local JPEG, PNG or WebP. Koma saves a separate cover copy in the profile, outside the settings backup.
+Koma uses the WebView2 Runtime. For video and HIF previews, install FFmpeg and ffprobe or configure the tools in Settings.
 
-Open [the interactive demo](preview/index.html) locally, or run `node preview/pack.mjs` to create a self-contained `.cache/koma-preview/Koma.html`. Press **4** for Optical Archive and **1–3** for the earlier designs. The demo uses AI-generated images, simulated camera data and a mock export screen.
+### Your first pass
 
-## Key Features
+1. **Open a shoot.** Press `Ctrl+O` to choose a folder, or select a detected camera card. Browse by date and expand a burst to see its individual frames.
+2. **Mark the keepers.** Press `Space` to open Loupe. Move with `←` and `→`. Press `P` to pick, `X` to reject or `U` to clear a flag. The swallow marks a pick. Rejecting a shot leaves the file in place.
+3. **Compare a close pair.** Go back with `G`, select two to four photos and press `C`. Link pan and zoom to check the same detail across frames. Use `A` for focus peaking and `H` to highlight clipping.
+4. **Save or share.** Filter to your picks and press `Ctrl+E` to export. Choose original files for editing, adjusted JPEGs for sharing, or both. You can also copy selected files with `Ctrl+C` or drag them into another app.
 
-### 1. Instant Memory Card Detection and Fast Browsing
-- **Automatic Sony Card Recognition**: Detects inserted SD / CFexpress cards (`DCIM` and `PRIVATE/M4ROOT/CLIP`), shows capacity usage, and supports safe drive ejection with blocker process diagnostics.
-- **Automatic Asset Grouping**: Pairs `.ARW` with `.JPG` / `.HIF` under the same stem into a single gallery card and quietly links Sony XAVC `.XML` sidecars for archival export.
-- **Zero-Flicker On-Demand RAW Decoding**: Browses embedded high-resolution previews instantly and triggers full-resolution pure-Rust [`rawler`](https://crates.io/crates/rawler) decoding on demand when zooming to 100% or exporting adjusted JPEGs.
+| Gallery · Browse by shooting date | Compare · Inspect two exposures |
+| --- | --- |
+| [![Gallery with a selected photo and its exposure data in the footer](docs/gallery-en.webp)](docs/gallery-en.webp) | [![Two photos of a bird in flight with synchronized zoom](docs/compare-en.webp)](docs/compare-en.webp) |
 
-### 2. High-Speed Culling and Burst Comparison
-- **Chronological Timeline Gallery**: Groups shots by date with per-day selection, year/month/day calendar and lens filters, marquee box selection, and automatic burst stacking (`1.5s`).
-- **2–4 Shot Synchronized Compare** supports linked pan and zoom, native focus peaking (`A`), clipping overlays (`H`) and a 1:1 view for inspecting individual pixels.
+*The screenshots use AI-generated sample photos and simulated EXIF data.*
 
-With one photo selected, open floating info (`I`) or inline details (`D`) to rate and color-label the shot in the bottom bar. Click the same rating or label again to clear it. Selecting multiple photos brings up batch actions.
+## Working with a selection
 
-### 3. Creative Studio and EXIF Frames
-- **Creative Studio** offers six layouts, camera matching and screen calibration, per-photo crops and undo, drafts and batch export. Sync styles across selected photos while keeping each composition. Cancel a batch and retry the unfinished photos.
-- **EXIF Frames** offers a white gallery border, darkroom frame, instant print margin and blurred backdrop. Both editors use Rust for layout, color conversion, rendering and saving.
-- **Windows GPU preview** uses Rust and wgpu on D3D12 for fully visible Studio pans and selected sliders. The CPU takes over when acceleration is unavailable. Set `KOMA_FORCE_CPU=1` before launching to disable native GPU processing. See the [test results and limits](docs/creative-studio-rust-migration.zh-CN.md).
-- **Save or copy** in JPG, PNG or WebP. Original EXIF is opt-in for JPG and independent of visible captions. The editors reject output to camera cards.
+The gallery keeps the same shortcuts as the selection changes. With multiple photos selected, the black footer switches to batch actions.
 
-### 4. Non-Destructive Adjustments, XMP Sync, and Batch Export
-- **Native adjustments** include exposure, temperature, tint, contrast, highlights, shadows, saturation, rotation, straighten and free crop. Hold `\` for a before/after comparison.
-- **Bidirectional XMP Sidecar Support**: Reads existing `.xmp` ratings/labels/edits on scan and merges updates safely without discarding third-party tags when exporting.
-- **Smart Batch Archive Export**: Organizes outputs by date (`YYYY-MM-DD`, `YYYY/YYYY-MM-DD`, or flat), tracks export history to skip duplicates, and hands off originals to PhotoCraft, Lightroom, Photoshop, Capture One, darktable, or RawTherapee.
+| Key | One photo | Multiple items |
+| --- | --- | --- |
+| `Tab` or `B` | Locate the source files and check SHA-256 or BLAKE3 hashes. | Step through the selection, check for filename conflicts and copy the path list. |
+| `I` | Inspect EXIF and the RGB histogram in a floating panel. | See total size, time range, cameras, lenses, ratings and picks. |
+| `E` | Adjust exposure, contrast and warmth. | Preview on one photo, then confirm how many photos to update. |
 
-### 5. Read-Only MCP Companion and Storage-Aware I/O
-- **`koma-mcp.exe`**: Read-only MCP server exposing `get_workspace_info`, `search_photos`, `get_photo_details`, `get_photo_preview`, and `get_gallery_selection` in either offline `directory` mode or live `gallery` mode via a user-scoped Windows named pipe.
-- **Adaptive Storage Scheduler**: Detects NVMe/SATA SSD, CFexpress, SD, and mechanical HDDs to throttle concurrency and prefetch depth on spinning disks.
+Batch adjustments copy the **values of the sliders you touched**. For example, setting exposure to +0.5 EV gives every selected photo that value while preserving its own crop and contrast. Videos are skipped. Press `Esc` to discard the preview or `Ctrl+Z` to undo the whole batch.
+
+Press `D` for inline details, `1`–`5` to rate a photo, `0` to clear its rating and `?` for the full shortcut list.
+
+## After the first pass
+
+- **Albums.** Add selected photos or all picks to a virtual album. Choose a cover and reopen the album from the Bookshelf welcome screen. Albums reference the originals, so archive files from a memory card before relying on an album for later access.
+- **Editing.** Crop, straighten, rotate and adjust color in Loupe. Hold `\` to check the original. Koma stores edits separately and supports XMP sidecars for exchange with other editors.
+- **Creative Studio.** Choose a layout, match a camera body and position your image. Sync the style across a set while keeping each crop. Save a draft or export the set together.
+- **EXIF frames.** Choose a light, dark, instant-print or blurred border. Save as JPEG, PNG or WebP. A visible caption and the metadata embedded in a JPEG are separate choices.
+
+## Cameras and files
+
+| Built-in profile | RAW extensions | Video extensions recognized during scanning |
+| --- | --- | --- |
+| [Sony](src-tauri/src/profiles/sony.toml) | `.arw` | `.mp4`, `.mov`, `.mts`, `.m2ts` |
+| [Nikon](src-tauri/src/profiles/nikon.toml) | `.nef`, `.nrw` | `.mov`, `.mp4`, `.nev` |
+
+Koma can browse an embedded RAW preview even when full-resolution decoding is unavailable. Full-size rendering and video playback depend on camera and codec support.
+
+<details>
+<summary>Add a camera profile</summary>
+
+In **Settings → Config & About**, export the [annotated TOML template](src-tauri/src/profiles/template.example.toml). Copy it to a new file such as `mycamera.toml` in the profiles folder. Set `enabled = true` and `template = false`, edit the detection rules and reload the profiles. Reuse a built-in brand ID to extend it, or give a new brand its own ID. A profile adds recognition rules and camera details. It cannot add a RAW decoder.
+
+</details>
+
+<details>
+<summary>Appearance, local data and update checks</summary>
+
+Under **Settings → Appearance**, choose **System** to follow Windows between paper white and graphite. In **Welcome**, choose a cover layout, use your own photo or display your albums on the Bookshelf.
+
+Release builds use the `data` folder next to the executable when writable and fall back to `%LOCALAPPDATA%\Koma`. Set `KOMA_DATA_DIR` to choose a different location. The data folder holds the database, albums, profiles and caches.
+
+Koma checks GitHub Releases at startup by default. In **Settings → Software Update**, you can disable startup checks, include prereleases or check manually. Downloads are checked against `SHA256SUMS.txt` when the release includes a matching entry.
+
+</details>
+
+<details>
+<summary>Connect a read-only MCP client</summary>
+
+The portable build includes `koma-mcp.exe`. Use `directory` to inspect a folder independently or `gallery` to query the running app and its selection. Replace these example paths with your own.
 
 ```json
 {
@@ -72,77 +107,32 @@ With one photo selected, open floating info (`I`) or inline details (`D`) to rat
 }
 ```
 
-## Keyboard Shortcuts
+</details>
 
-Press `?` inside Koma for the full shortcut overlay (physical key codes work even while a CJK IME is active).
+## Build from source
 
-| Group | Keys | Action |
-| :--- | :--- | :--- |
-| **Culling** | `P` / `X` / `U` | Pick / Reject / Clear flag |
-| | `1`–`5` / `0` | Rate 1–5 stars / Clear rating |
-| | `F` | Cycle filter (All / Picked / Hide Rejected) |
-| **Navigation** | `←` `→` / `J` `K` | Previous / Next item |
-| | `Space` / `Enter` | Toggle Grid ↔ Loupe |
-| | `G` / `Esc` | Return to Grid / Close modal or clear selection |
-| | `Z` / Double-Click | Toggle quick zoom. Use the 1:1 button for actual pixels. |
-| | `C` | Enter / Exit 2–4 shot Compare view |
-| | `A` / `H` | Toggle Focus Peaking / Clipping zebra |
-| | `Tab` | Toggle file audit in the gallery or focus mode in other views |
-| **Gallery** | `I` / `E` | Floating EXIF panel (drag or pin) / quick adjustments (double-click a slider to reset) |
-| | `D` / `B` | Inline details / file audit (source paths, filename conflicts and checksums). Press `Esc` to close and again to clear selection. |
-| **Gallery selection** | `Tab` / `I` / `E` | Audit selected files / view totals / preview edits. Confirm to copy only the slider values you touched to the selected photos. Videos are skipped. `Esc` cancels the preview and `Ctrl+Z` undoes an entire batch. |
-| **Loupe** | `I` / `E` | Toggle EXIF & Histogram / Adjustments panel |
-| | `[` `]` / `\` | Rotate 90° CCW / CW / Hold for Before-After |
-| | `Ctrl+C` | Copy selected files to OS clipboard (`CF_HDROP`) |
-| | `Ctrl+Shift+C` / `V` | Copy / Paste edit recipe across selection |
-| | `Ctrl+E` / `Ctrl+O` | Batch export / Open local folder |
-
-## Tech Stack
-
-- **Desktop Shell and Backend**: Tauri v2, Rust (`rayon`, `image`, `fast_image_resize`, `rawler`, `rusqlite`, `blake3`, `drag`, `rmcp`)
-- **Frontend** uses React 19, TypeScript, Tailwind CSS v4, Zustand and `@tanstack/react-virtual` for input, navigation and display.
-- **Image processing** runs in Rust using `image`, `fast_image_resize`, `tiny-skia`, `cosmic-text`, `moxcms` and `webp`. See the [migration and validation report](docs/creative-studio-rust-migration.zh-CN.md) and [third-party notices](THIRD-PARTY-STUDIO.txt).
-
-## Building from Source
-
-### Prerequisites
-- Windows 10 / 11 (64-bit)
-- Node.js 20+, Rust (MSVC toolchain), Visual Studio C++ Build Tools, WebView2 Runtime
-- Optional: `ffmpeg` and `ffprobe` in `PATH` (or configured in Settings for `.HIF` and video decoding)
-
-### Development and Testing
+On Windows x64, install Node.js 24, stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools, the Windows SDK and WebView2. Run these commands from the repository root.
 
 ```powershell
 npm ci
 .\dev.ps1
 ```
 
+To run the tests and build the portable app, use a second PowerShell window.
+
 ```powershell
-# Frontend typecheck, unit tests, and production bundle
-npm run typecheck
 npm test
 npm run build
-
-# Rust backend unit & integration tests
-. .\dev-env.ps1
-cargo test --manifest-path src-tauri\Cargo.toml
-```
-
-### Portable Release Build
-
-```powershell
+cargo test --locked --manifest-path src-tauri/Cargo.toml
 .\build-portable.ps1
 ```
 
-Binaries are written to `src-tauri/target/release/koma.exe` and `koma-mcp.exe`. In portable mode (when `portable.flag` exists or the executable folder is writable), all data stays beside `koma.exe` in `data/`. When installed into a read-only location such as `C:\Program Files`, Koma automatically falls back to `%LOCALAPPDATA%\Koma`.
+The build writes `koma.exe`, `koma-mcp.exe` and `portable.flag` to `src-tauri/target/release/`.
 
-## Community and Governance
+Koma uses Tauri 2, React and TypeScript for the desktop UI, Rust for image processing and SQLite for local state. Studio uses wgpu where supported. Set `KOMA_FORCE_CPU=1` to test the CPU path. See the [rendering and validation notes (Chinese)](docs/creative-studio-rust-migration.zh-CN.md).
 
-- Contributing Guide: [CONTRIBUTING.md](CONTRIBUTING.md)
-- Code of Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
-- Security Policy: [SECURITY.md](SECURITY.md)
-- Changelog: [CHANGELOG.md](CHANGELOG.md)
+## Project
 
-## License
+[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
-Koma's original source code is licensed under [GNU GPL v3.0](LICENSE) (`GPL-3.0-only`). Third-party dependencies retain their own licenses (for example, [`rawler 0.8.0`](https://crates.io/crates/rawler/0.8.0) is licensed under LGPL-2.1). See `Cargo.lock` and `package-lock.json` for complete dependency manifests.
+Koma is licensed under [GPL-3.0-only](LICENSE). See the [third-party notices](THIRD-PARTY-STUDIO.txt) and [camera asset credits](public/CAMERA-ASSET-CREDITS.txt).

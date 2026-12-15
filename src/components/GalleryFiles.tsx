@@ -16,6 +16,7 @@ import { fileIndex, fileName, sourcePaths } from "../lib/galleryFiles";
 import { usePhotoStore } from "../store/usePhotoStore";
 import type { MediaAsset } from "../types/media";
 import { FileHashCheck } from "./FileHashCheck";
+import { useI18n } from "../i18n/useI18n";
 import "./galleryFiles.css";
 
 interface Props {
@@ -70,7 +71,7 @@ function FilePanel({ visible, asset: active, selection, close }: Props) {
   const position = asset ? selection.indexOf(asset) : -1;
   const scope = multi ? selection : visible;
 
-  const en = usePhotoStore((s) => s.settings.uiLanguage === "en");
+  const { isEn: en, l } = useI18n();
   const select = usePhotoStore((s) => s.selectAsset);
   const selected = usePhotoStore((s) => s.selectedIds);
   useLayoutEffect(() => {
@@ -130,7 +131,7 @@ function FilePanel({ visible, asset: active, selection, close }: Props) {
       {multi && (
         <div className="audit-selection">
           <b>
-            {en ? "Selection" : "已选文件"}　{position + 1} / {selection.length}
+            {l(`已选文件　${position + 1} / ${selection.length}`, `Selection ${position + 1} / ${selection.length}`)}
           </b>
           <button
             title={en ? "Previous selected file" : "上一个选中项"}
@@ -295,7 +296,7 @@ function FilePanel({ visible, asset: active, selection, close }: Props) {
               ? "Files in view"
               : "当前筛选的路径清单"}
           <small>
-            {list.size} {en ? "files" : "个文件"}
+            {list.size} {en ? (list.size === 1 ? "file" : "files") : "个文件"}
           </small>
         </div>
         <button

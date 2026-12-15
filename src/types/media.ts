@@ -368,7 +368,14 @@ export type AccentTheme =
   | "silver"
   | "system"
   | "custom";
-export type SurfaceTone = "paper" | "graphite" | "studio" | "midnight" | "oled" | "light";
+export type SurfaceTone =
+  | "system"
+  | "paper"
+  | "graphite"
+  | "studio"
+  | "midnight"
+  | "oled"
+  | "light";
 export type UiLanguage = "zh-CN" | "en";
 export type UiFont = "noto" | "harmony" | "wenkai" | "system";
 export type StartupBehavior = "welcome" | "lastFolder" | "autoSonyCard";
@@ -461,6 +468,10 @@ export interface AppSettings {
   volumeProfileOverrides: Record<string, StorageOverrideMode>;
   cacheLimitMb: number;
   recentFolders: string[];
+  // 6. Software Updates
+  autoCheckUpdates: boolean;
+  includePrereleaseUpdates: boolean;
+  updateMirrorUrl: string;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -515,6 +526,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   volumeProfileOverrides: {},
   cacheLimitMb: 2048,
   recentFolders: [],
+  autoCheckUpdates: true,
+  includePrereleaseUpdates: false,
+  updateMirrorUrl: "",
 };
 
 export type StorageHardwareKind =
@@ -888,4 +902,53 @@ export function kindBadge(
         className: "bg-rose-500/25 text-rose-200 border-rose-500/40",
       };
   }
+}
+
+export type InstallMode = "installed" | "portable";
+export type UpdateAssetKind = "nsis" | "msi" | "portable" | "other";
+
+export interface UpdateAssetInfo {
+  name: string;
+  sizeBytes: number;
+  downloadUrl: string;
+  expectedSha256?: string | null;
+  kind: UpdateAssetKind;
+}
+
+export interface UpdateEnvironment {
+  currentVersion: string;
+  installMode: InstallMode;
+  updatesDir: string;
+  repoUrl: string;
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  installMode: InstallMode;
+  hasUpdate: boolean;
+  latestVersion: string;
+  releaseName: string;
+  publishedAt: string;
+  prerelease: boolean;
+  releaseNotes: string;
+  htmlUrl: string;
+  recommendedAsset?: UpdateAssetInfo | null;
+  allAssets: UpdateAssetInfo[];
+}
+
+export interface UpdateDownloadProgress {
+  fileName: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  speedBps: number;
+  phase: "downloading" | "verifying" | "ready" | "cancelled";
+}
+
+export interface DownloadedUpdateInfo {
+  fileName: string;
+  filePath: string;
+  sizeBytes: number;
+  sha256: string;
+  verified: boolean;
+  kind: UpdateAssetKind;
 }

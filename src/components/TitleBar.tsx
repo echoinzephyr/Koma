@@ -36,9 +36,11 @@ import {
 } from "../types/media";
 import { KomaWordmark, PickMark } from "./Archive";
 import { EjectIcon } from "./EjectIcon";
+import { useI18n } from "../i18n/useI18n";
 
 export const TitleBar: React.FC = () => {
   const store = usePhotoStore();
+  const { l, isEn } = useI18n();
   const { pickedCount } = assetCounts(store.assets);
   const filtered = selectFilteredAssets(store);
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
@@ -113,7 +115,8 @@ export const TitleBar: React.FC = () => {
     ? store.activeAlbum.title
     : store.rootPath
       ? store.rootPath.split(/[\\/]/).filter(Boolean).pop() || store.rootPath
-      : "选择存储卡 / 目录";
+      : l("选择存储卡 / 目录", "Select Card / Folder");
+  const hasAvailableUpdate = Boolean(store.updateCheck?.hasUpdate);
 
   return (
     <header
@@ -143,7 +146,7 @@ export const TitleBar: React.FC = () => {
               setSourceMenuOpen(false);
               store.closeFolder();
             }}
-            title="返回主页"
+            title={l("返回主页", "Return Home")}
             className="flex shrink-0 items-center gap-2 px-1.5 py-1 -ml-1.5 hover:bg-white/[0.06] text-zinc-100 transition active:scale-[0.98]"
           >
             <PickMark className="gallery-logo" />
@@ -177,7 +180,7 @@ export const TitleBar: React.FC = () => {
             <span className="font-medium truncate">{folderDisplay}</span>
             {store.activeAlbum ? (
               <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 shrink-0">
-                影集
+                {l("影集", "ALBUM")}
               </span>
             ) : (
               (store.cameraBadge || store.isSonyCard) && (
@@ -213,8 +216,14 @@ export const TitleBar: React.FC = () => {
                   setSourceMenuOpen(false);
                   void store.ejectDrive(activeDrive.mountPath);
                 }}
-                title={`安全弹出 ${activeDrive.label} (${activeDrive.letter})（会自动关闭当前浏览视图）`}
-                aria-label={`安全弹出 ${activeDrive.label} (${activeDrive.letter})`}
+                title={l(
+                  `安全弹出 ${activeDrive.label} (${activeDrive.letter})（会自动关闭当前浏览视图）`,
+                  `Safely eject ${activeDrive.label} (${activeDrive.letter}) (closes current view)`,
+                )}
+                aria-label={l(
+                  `安全弹出 ${activeDrive.label} (${activeDrive.letter})`,
+                  `Safely eject ${activeDrive.label} (${activeDrive.letter})`,
+                )}
                 className="p-1.5 bg-white/[0.04] hover:bg-amber-500/18 border border-white/[0.06] hover:border-amber-400/40 text-zinc-300 hover:text-amber-300 disabled:opacity-50 transition active:scale-95"
               >
                 {ejecting ? (
@@ -231,12 +240,12 @@ export const TitleBar: React.FC = () => {
             <div data-no-drag className="pv-popover-in absolute left-0 top-full mt-2 w-80 bg-[var(--pv-panel)] border border-white/[0.1] p-3 space-y-3 z-50">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-zinc-400">
-                  存储卡、移动设备与本地磁盘
+                  {l("存储卡、移动设备与本地磁盘", "Cards, Removable Media & Disks")}
                 </span>
                 <button
                   onClick={() => void store.refreshDrives()}
                   className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
-                  title="刷新磁盘与存储卡"
+                  title={l("刷新磁盘与存储卡", "Refresh drives and cards")}
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${store.loadingDrives ? "animate-spin text-amber-400" : ""}`}
@@ -300,7 +309,11 @@ export const TitleBar: React.FC = () => {
                           )}
                           <span className="text-xs font-medium text-zinc-100 truncate">
                             {d.label} ({d.letter})
-                            {d.probing ? " 检测中…" : d.probeTimedOut ? " 检测超时" : ""}
+                            {d.probing
+                              ? l(" 检测中…", " Scanning…")
+                              : d.probeTimedOut
+                                ? l(" 检测超时", " Timed out")
+                                : ""}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -326,10 +339,16 @@ export const TitleBar: React.FC = () => {
                               }}
                               title={
                                 d.canEject
-                                  ? `安全弹出 ${d.label} (${d.letter})`
-                                  : (d.ejectBlockReason ?? "当前不可弹出")
+                                  ? l(
+                                      `安全弹出 ${d.label} (${d.letter})`,
+                                      `Safely eject ${d.label} (${d.letter})`,
+                                    )
+                                  : (d.ejectBlockReason ?? l("当前不可弹出", "Cannot eject right now"))
                               }
-                              aria-label={`安全弹出 ${d.label} (${d.letter})`}
+                              aria-label={l(
+                                `安全弹出 ${d.label} (${d.letter})`,
+                                `Safely eject ${d.label} (${d.letter})`,
+                              )}
                               className={`p-1 transition ${
                                 d.canEject
                                   ? "text-zinc-400 hover:text-amber-300 hover:bg-amber-500/18"
@@ -358,10 +377,17 @@ export const TitleBar: React.FC = () => {
                         />
                       </div>
                       <div className="mt-1 flex justify-between text-[10px] text-zinc-500 tabular-nums">
-                        <span>可用 {formatBytes(d.freeBytes)}</span>
+                        <span>
+                          {l("可用 ", "Free ")}
+                          {formatBytes(d.freeBytes)}
+                        </span>
                         <span>
                           {d.hasDcim ? "DCIM" : ""}
-                          {d.hasSonyVideo ? (d.hasDcim ? " / 视频" : "视频") : ""}
+                          {d.hasSonyVideo
+                            ? d.hasDcim
+                              ? l(" / 视频", " / VIDEO")
+                              : l("视频", "VIDEO")
+                            : ""}
                         </span>
                       </div>
                     </div>
@@ -373,7 +399,7 @@ export const TitleBar: React.FC = () => {
                 <div className="pt-2 border-t border-white/[0.06]">
                   <div className="text-[10px] font-medium text-zinc-500 mb-1.5 flex items-center gap-1">
                     <BookOpen className="w-3 h-3" />
-                    我的影集
+                    {l("我的影集", "My Albums")}
                   </div>
                   <div className="space-y-0.5 max-h-32 overflow-y-auto">
                     {store.albums.map((alb) => (
@@ -387,7 +413,7 @@ export const TitleBar: React.FC = () => {
                       >
                         <span className="truncate">{alb.title}</span>
                         <span className="text-[10px] font-mono text-zinc-500 shrink-0 tabular-nums">
-                          {alb.itemCount} 张
+                          {alb.itemCount} {l("张", "frames")}
                         </span>
                       </button>
                     ))}
@@ -399,7 +425,7 @@ export const TitleBar: React.FC = () => {
                 <div className="pt-2 border-t border-white/[0.06]">
                   <div className="text-[10px] font-medium text-zinc-500 mb-1.5 flex items-center gap-1">
                     <Clock className="w-3 h-3" />
-                    最近打开
+                    {l("最近打开", "Recently Opened")}
                   </div>
                   <div className="space-y-0.5">
                     {store.settings.recentFolders.slice(0, 4).map((folder) => (
@@ -428,7 +454,7 @@ export const TitleBar: React.FC = () => {
                   className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold text-xs flex items-center justify-center gap-1.5 transition"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
-                  浏览本地文件夹 (Ctrl+O)
+                  {l("浏览本地文件夹 (Ctrl+O)", "Browse Local Folder (Ctrl+O)")}
                 </button>
               </div>
             </div>
@@ -440,18 +466,18 @@ export const TitleBar: React.FC = () => {
             data-tauri-drag-region
             className="hidden md:inline text-[11px] text-zinc-500 tabular-nums truncate"
           >
-            {filtered.length} / {store.scanStats.totalGroups} 张
+            {filtered.length} / {store.scanStats.totalGroups} {l("张", "frames")}
           </span>
         )}
       </div>
 
       {/* Center: Workspace navigation */}
       {store.assets.length > 0 && (
-        <div className="oa-nav" role="group" aria-label="浏览视图" data-no-drag>
+        <div className="oa-nav" role="group" aria-label={l("浏览视图", "Workspace Views")} data-no-drag>
           {([
-            ["grid", Grid3X3, "画廊", "画廊网格 (G)"],
-            ["loupe", Maximize2, "大图", "大图查对焦 (Space)"],
-            ["compare", Columns2, "对比", "连拍并排对比 (C)"],
+            ["grid", Grid3X3, l("画廊", "Gallery"), l("画廊网格 (G)", "Gallery Grid (G)")],
+            ["loupe", Maximize2, l("大图", "Loupe"), l("大图查对焦 (Space)", "Loupe View (Space)")],
+            ["compare", Columns2, l("对比", "Compare"), l("连拍并排对比 (C)", "Side-by-Side Compare (C)")],
           ] as const).map(([mode, Icon, label, title]) => (
             <button
               key={mode}
@@ -481,7 +507,7 @@ export const TitleBar: React.FC = () => {
                   onBlur={() => {
                     if (!store.searchQuery) setSearchOpen(false);
                   }}
-                  placeholder="搜索文件名/镜头..."
+                  placeholder={l("搜索文件名/镜头...", "Search filename / lens...")}
                   className="bg-transparent text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:outline-none w-full"
                 />
                 {store.searchQuery && (
@@ -499,7 +525,7 @@ export const TitleBar: React.FC = () => {
             ) : (
               <button
                 onClick={() => setSearchOpen(true)}
-                title="搜索文件名、镜头或日期"
+                title={l("搜索文件名、镜头或日期", "Search filename, lens, or date")}
                 className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
               >
                 <Search className="w-3.5 h-3.5" />
@@ -509,8 +535,8 @@ export const TitleBar: React.FC = () => {
             {store.viewMode === "grid" ? (
               <button
                 className="gallery-side-toggle p-1.5"
-                title={store.settings.uiLanguage === "en" ? "File audit (B)" : "文件核对 (B)"}
-                aria-label={store.settings.uiLanguage === "en" ? "File audit" : "文件核对"}
+                title={isEn ? "File audit (B)" : "文件核对 (B)"}
+                aria-label={isEn ? "File audit" : "文件核对"}
                 aria-controls="gallery-files"
                 aria-pressed={store.galleryPanel === "side"}
                 onClick={() => store.toggleGalleryPanel("side")}
@@ -527,7 +553,7 @@ export const TitleBar: React.FC = () => {
                       store.setRightPanelTab("exif");
                     }
                   }}
-                  title="EXIF 参数与直方图 (I)"
+                  title={l("EXIF 参数与直方图 (I)", "EXIF & Histogram (I)")}
                   className={`p-1.5 transition ${
                     store.rightPanelOpen && store.rightPanelTab === "exif"
                       ? "bg-white/[0.1] text-zinc-100"
@@ -542,15 +568,18 @@ export const TitleBar: React.FC = () => {
                     if (store.rightPanelOpen && store.rightPanelTab === "edit") {
                       store.setRightPanelOpen(false);
                     } else if (!hasSelectedPhoto) {
-                      store.pushToast("请先点击选中一张照片再进行轻量调整", "warn");
+                      store.pushToast(
+                        l("请先点击选中一张照片再进行轻量调整", "Select a photo before opening quick adjustments"),
+                        "warn",
+                      );
                     } else {
                       store.setRightPanelTab("edit");
                     }
                   }}
                   title={
                     hasSelectedPhoto
-                      ? "轻量调整面板 (E)"
-                      : "请先选中一张照片再打开轻量调整 (E)"
+                      ? l("轻量调整面板 (E)", "Quick Adjustments (E)")
+                      : l("请先选中一张照片再打开轻量调整 (E)", "Select a photo to open adjustments (E)")
                   }
                   className={`p-1.5 transition ${
                     store.rightPanelOpen && store.rightPanelTab === "edit"
@@ -567,20 +596,20 @@ export const TitleBar: React.FC = () => {
 
             <button
               onClick={() => store.openCreativeStudio()}
-              title="创意工坊 智能相机排版"
+              title={l("创意工坊 智能相机排版", "Creative Studio Camera Frame")}
               className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium bg-white/[0.06] hover:bg-amber-500/20 border border-white/[0.08] hover:border-amber-400/40 text-zinc-200 hover:text-amber-200 transition"
             >
               <Sparkles className="w-3 h-3 text-amber-400" />
-              <span className="hidden lg:inline">创意工坊</span>
+              <span className="hidden lg:inline">{l("创意工坊", "Studio")}</span>
             </button>
 
             <button
               onClick={() => store.setExportModalOpen(true)}
-              title="批量导出 (Ctrl+E)"
+              title={l("批量导出 (Ctrl+E)", "Batch Export (Ctrl+E)")}
               className="ml-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] transition"
             >
               <Download className="w-3 h-3" />
-              导出
+              {l("导出", "Export")}
               {exportBadgeCount > 0 && (
                 <span className="tabular-nums opacity-80">
                   {exportBadgeCount}
@@ -593,15 +622,15 @@ export const TitleBar: React.FC = () => {
         <details data-no-drag className="oa-more" onBlur={e=>{
           if(!e.currentTarget.contains(e.relatedTarget as Node|null)) e.currentTarget.open=false;
         }} onKeyDown={e=>{if(e.key==="Escape")e.currentTarget.open=false;}}>
-          <summary>{store.settings.uiLanguage==="en"?"More":"更多"} ▾</summary>
+          <summary>{l("更多", "More")} ▾</summary>
           <div onClick={e=>e.currentTarget.closest("details")?.removeAttribute("open")}>
-            <button onClick={()=>store.setShortcutsModalOpen(true)}>{store.settings.uiLanguage==="en"?"Shortcuts":"快捷键"}</button>
-            <button onClick={()=>store.setSettingsModalOpen(true)}>{store.settings.uiLanguage==="en"?"Settings":"设置"}</button>
+            <button onClick={()=>store.setShortcutsModalOpen(true)}>{l("快捷键", "Shortcuts")}</button>
+            <button onClick={()=>store.setSettingsModalOpen(true)}>{l("设置", "Settings")}</button>
           </div>
         </details>
         <button
           onClick={() => store.setShortcutsModalOpen(true)}
-          title="快捷键速查 (?)"
+          title={l("快捷键速查 (?)", "Keyboard Shortcuts (?)")}
           className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
         >
           <HelpCircle className="w-3.5 h-3.5" />
@@ -609,10 +638,23 @@ export const TitleBar: React.FC = () => {
 
         <button
           onClick={() => store.setSettingsModalOpen(true)}
-          title="设置与缓存"
-          className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
+          title={
+            hasAvailableUpdate
+              ? l(
+                  `设置与缓存（发现新版本 v${store.updateCheck?.latestVersion}）`,
+                  `Settings (Update available: v${store.updateCheck?.latestVersion})`,
+                )
+              : l("设置与缓存", "Settings & Cache")
+          }
+          className="relative p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition"
         >
           <Settings className="w-3.5 h-3.5" />
+          {hasAvailableUpdate && (
+            <span
+              aria-hidden="true"
+              className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--pv-accent)]"
+            />
+          )}
         </button>
 
         <div className="h-4 w-px bg-white/[0.08] mx-1.5 pointer-events-none" />
@@ -620,21 +662,21 @@ export const TitleBar: React.FC = () => {
         {/* Frameless Windows controls */}
         <button
           onClick={handleMinimize}
-          title="最小化"
+          title={l("最小化", "Minimize")}
           className="w-9 h-8 flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition"
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
         <button
           onClick={handleToggleMaximize}
-          title={isMaximized ? "还原" : "最大化"}
+          title={isMaximized ? l("还原", "Restore") : l("最大化", "Maximize")}
           className="w-9 h-8 flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition"
         >
           <Square className="w-3 h-3" />
         </button>
         <button
           onClick={handleClose}
-          title="关闭"
+          title={l("关闭", "Close")}
           className="w-9 h-8 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-rose-600/90 transition"
         >
           <X className="w-4 h-4" />

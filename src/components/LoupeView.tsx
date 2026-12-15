@@ -37,6 +37,7 @@ import {
 } from "../types/media";
 import { Filmstrip } from "./Filmstrip";
 import { NativePhoto, type HistogramData } from "./NativePhoto";
+import { useI18n } from "../i18n/useI18n";
 
 function formatVideoTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "0:00";
@@ -51,6 +52,7 @@ const LoupeVideo: React.FC<{
   poster: string;
   fallbackDuration?: number | null;
 }> = ({ src, poster, fallbackDuration }) => {
+  const { l } = useI18n();
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -151,7 +153,7 @@ const LoupeVideo: React.FC<{
             e.stopPropagation();
             togglePlay();
           }}
-          aria-label="播放视频"
+          aria-label={l("播放视频", "Play video")}
           className="absolute inset-0 m-auto w-12 h-12 flex items-center justify-center bg-black/65 hover:bg-[var(--pv-accent)] text-[#f6f6ef] hover:text-[var(--pv-accent-fg)] border border-white/25 transition-colors cursor-pointer"
         >
           <Play className="w-5 h-5 fill-current translate-x-[1px]" />
@@ -168,7 +170,7 @@ const LoupeVideo: React.FC<{
         <button
           type="button"
           onClick={togglePlay}
-          title={playing ? "暂停" : "播放"}
+          title={playing ? l("暂停", "Pause") : l("播放", "Play")}
           className="w-6 h-6 flex items-center justify-center text-[#eae9e2] hover:bg-white/10 transition-colors cursor-pointer shrink-0"
         >
           {playing ? (
@@ -213,7 +215,7 @@ const LoupeVideo: React.FC<{
         <button
           type="button"
           onClick={cycleRate}
-          title="切换播放倍速"
+          title={l("切换播放倍速", "Playback speed")}
           className="px-1.5 h-6 text-[10.5px] tabular-nums text-[#d6d8cf] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
         >
           {rate}×
@@ -222,7 +224,7 @@ const LoupeVideo: React.FC<{
         <button
           type="button"
           onClick={toggleMute}
-          title={muted ? "取消静音" : "静音"}
+          title={muted ? l("取消静音", "Unmute") : l("静音", "Mute")}
           className="w-6 h-6 flex items-center justify-center text-[#d6d8cf] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
         >
           {muted ? (
@@ -235,7 +237,7 @@ const LoupeVideo: React.FC<{
         <button
           type="button"
           onClick={toggleFullscreen}
-          title="全屏播放"
+          title={l("全屏播放", "Fullscreen")}
           className="w-6 h-6 flex items-center justify-center text-[#d6d8cf] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
         >
           <Maximize className="w-3.5 h-3.5" />
@@ -295,6 +297,7 @@ const LoupePhoto: React.FC<{
   assetId: string;
   stem: string;
 }> = ({ previewSrc, fullSrc, assetId, stem }) => {
+  const { l } = useI18n();
   const [previewLoaded, setPreviewLoaded] = useState<boolean>(() =>
     Boolean(previewImgCache.get(assetId)?.ready),
   );
@@ -328,7 +331,7 @@ const LoupePhoto: React.FC<{
         />
       )}
       {!previewLoaded && !fullReady && previewFailed && thumbFailed && (
-        <span className="text-sm text-zinc-400">无法载入 {stem}</span>
+        <span className="text-sm text-zinc-400">{l(`无法载入 ${stem}`, `Unable to load ${stem}`)}</span>
       )}
       {!previewFailed && (
         <img
@@ -368,6 +371,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
   cropMode,
   onHistogram,
 }) => {
+  const { l } = useI18n();
   const store = usePhotoStore();
   const filtered = selectFilteredAssets(store);
   const activeIdx = filtered.findIndex((a) => a.id === store.activeAssetId);
@@ -567,7 +571,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
   if (!asset || !renderAsset) {
     return (
       <div className="flex-1 h-full darkroom-canvas flex items-center justify-center text-sm text-zinc-500">
-        没有可显示的照片
+        {l("没有可显示的照片", "No photos to display")}
       </div>
     );
   }
@@ -683,26 +687,26 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
           <div className="absolute top-3 right-4 z-20 flex items-center gap-2 pointer-events-none">
             {store.showBeforeAfter && (
               <span className="pv-popover-in px-2.5 py-1 bg-amber-500 text-[var(--pv-accent-fg)] text-[11px] font-bold shadow">
-                原图对比 (Before)
+                {l("原图对比 (Before)", "Original (Before)")}
               </span>
             )}
             {loadingNextPreview && (
               <span className="pv-popover-in flex items-center gap-1.5 px-2.5 py-1 bg-black/65 border border-white/[0.12] text-zinc-300 text-[11px] ">
                 <Loader2 className="w-3 h-3 animate-spin text-amber-400" />
-                正在加载预览...
+                {l("正在加载预览...", "Loading preview...")}
               </span>
             )}
             {decodingFull && renderAsset.kind === "rawOnly" && (
               <span className="pv-popover-in flex items-center gap-1.5 px-2.5 py-1 bg-sky-500/20 border border-sky-400/35 text-sky-200 text-[11px] ">
                 <Loader2 className="w-3 h-3 animate-spin" />
-                正在全尺寸真解码 ARW...
+                {l("正在全尺寸真解码 ARW...", "Decoding full-res RAW...")}
               </span>
             )}
             {!decodingFull &&
               fullLoadedId === renderAsset.id &&
               zoom > 1.05 && (
                 <span className="pv-popover-in px-2.5 py-1 bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-[11px] ">
-                  已加载全尺寸
+                  {l("已加载全尺寸", "Full Resolution")}
                 </span>
               )}
           </div>
@@ -739,7 +743,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               ? "bg-white/[0.02] border-white/[0.04] text-zinc-700 cursor-default"
               : "bg-black/35 hover:bg-white/[0.14] border-white/[0.07] hover:border-white/[0.18] text-zinc-300 hover:text-white hover:scale-105 "
           }`}
-          title={isFirst ? "已是第一张" : "上一张 (←)"}
+          title={isFirst ? l("已是第一张", "First photo") : l("上一张 (←)", "Previous (←)")}
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
@@ -755,7 +759,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               ? "bg-white/[0.02] border-white/[0.04] text-zinc-700 cursor-default"
               : "bg-black/35 hover:bg-white/[0.14] border-white/[0.07] hover:border-white/[0.18] text-zinc-300 hover:text-white hover:scale-105 "
           }`}
-          title={isLast ? "已是最后一张" : "下一张 (→)"}
+          title={isLast ? l("已是最后一张", "Last photo") : l("下一张 (→)", "Next (→)")}
         >
           <ChevronRight className="w-5 h-5" />
         </button>
@@ -855,7 +859,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                 asset.exif.iso ? `ISO ${asset.exif.iso}` : null,
               ]
                 .filter(Boolean)
-                .join(" · ")}
+                .join(" / ")}
             </span>
           )}
         </div>
@@ -871,7 +875,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                 [asset.id],
               );
             }}
-            title="标为入选 (P)"
+            title={l("标为入选 (P)", "Mark as Picked (P)")}
             className={`flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium transition active:scale-95 ${
               asset.flag === "picked"
                 ? "bg-emerald-500 text-zinc-950"
@@ -879,7 +883,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             }`}
           >
             <PickMark/>
-            入选
+            {l("入选", "Pick")}
           </button>
           <button
             type="button"
@@ -890,7 +894,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                 [asset.id],
               );
             }}
-            title="标为淘汰 (X)"
+            title={l("标为淘汰 (X)", "Mark as Rejected (X)")}
             className={`flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium transition active:scale-95 ${
               asset.flag === "rejected"
                 ? "bg-rose-500 text-white"
@@ -898,7 +902,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             }`}
           >
             <X className="w-3.5 h-3.5" />
-            淘汰
+            {l("淘汰", "Reject")}
           </button>
 
           <div className="h-3.5 w-px bg-white/[0.08] mx-1" />
@@ -916,7 +920,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   );
                 }}
                 className="p-0.5 hover:scale-115 active:scale-90 transition-transform"
-                title={`评 ${star} 星`}
+                title={l(`评 ${star} 星`, `Rate ${star} ${star === 1 ? "star" : "stars"}`)}
               >
                 <Star
                   className={`w-3.5 h-3.5 transition-colors ${
@@ -943,7 +947,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   if (next <= 1.02) setPan({ x: 0, y: 0 });
                 }}
                 className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
-                title="缩小"
+                title={l("缩小", "Zoom out")}
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
@@ -960,9 +964,12 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   }
                 }}
                 className="px-2 py-0.5 text-[11px] font-medium tabular-nums text-zinc-200 hover:bg-white/[0.07] active:scale-95 transition"
-                title={`切换 ${Math.round(preferredZoomScale * 100)}% 查对焦 (Z)`}
+                title={l(
+                  `切换 ${Math.round(preferredZoomScale * 100)}% 查对焦 (Z)`,
+                  `Toggle ${Math.round(preferredZoomScale * 100)}% focus zoom (Z)`,
+                )}
               >
-                {pixelView ? "100%" : zoom <= 1.02 ? "适应" : `${Math.round(zoom * 100)}%`}
+                {pixelView ? "100%" : zoom <= 1.02 ? l("适应", "Fit") : `${Math.round(zoom * 100)}%`}
               </button>
               <button
                 type="button"
@@ -972,12 +979,12 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   setZoom(Math.min(5, zoom * 1.3));
                 }}
                 className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
-                title="放大"
+                title={l("放大", "Zoom in")}
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
               <button
-                title="按原始像素查焦 (1:1)"
+                title={l("按原始像素查焦 (1:1)", "Inspect at 1:1 native pixels")}
                 aria-pressed={pixelView}
                 onClick={() => {
                   setZoom(1);
@@ -996,7 +1003,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   void store.rotateActive(-90);
                 }}
                 className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
-                title="逆时针旋转 90° ([)"
+                title={l("逆时针旋转 90° ([)", "Rotate 90° CCW ([)")}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -1007,7 +1014,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   void store.rotateActive(90);
                 }}
                 className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
-                title="顺时针旋转 90° (])"
+                title={l("顺时针旋转 90° (])", "Rotate 90° CW (])")}
               >
                 <RotateCw className="w-3.5 h-3.5" />
               </button>
@@ -1030,7 +1037,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                     ? ""
                     : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
                 }`}
-                title="峰值对焦轮廓 (A)"
+                title={l("峰值对焦轮廓 (A)", "Focus peaking overlay (A)")}
               >
                 <Focus className="w-3.5 h-3.5" />
               </button>
@@ -1045,7 +1052,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                     ? "bg-rose-500/20 text-rose-300"
                     : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
                 }`}
-                title="高光过曝 / 暗部死黑提示 (H)"
+                title={l("高光过曝 / 暗部死黑提示 (H)", "Highlight / shadow clipping warning (H)")}
               >
                 <Sun className="w-3.5 h-3.5" />
               </button>
@@ -1056,7 +1063,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   onMouseUp={() => store.setShowBeforeAfter(false)}
                   onMouseLeave={() => store.setShowBeforeAfter(false)}
                   className="p-1 text-sky-300 hover:bg-sky-500/20 active:scale-90 transition"
-                  title="按住对比原图 (\)"
+                  title={l("按住对比原图 (\\)", "Hold to compare original (\\)")}
                 >
                   <Eye className="w-3.5 h-3.5" />
                 </button>
@@ -1076,10 +1083,13 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   store.openCreativeStudio(asset.id);
                 }}
                 className="flex items-center gap-1 px-2.5 py-1 bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
-                title="在创意工坊中自动匹配相机机身排版"
+                title={l(
+                  "在创意工坊中自动匹配相机机身排版",
+                  "Open in Creative Studio with automatic camera frame layout",
+                )}
               >
                 <Sparkles className="w-3 h-3 text-amber-400" />
-                创意工坊
+                {l("创意工坊", "Studio")}
               </button>
               <button
                 type="button"
@@ -1088,10 +1098,10 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
                   store.openExifFrame([asset.id]);
                 }}
                 className="flex items-center gap-1 px-2.5 py-1 bg-white/[0.06] hover:bg-amber-500/18 text-zinc-200 hover:text-amber-300 text-[11px] font-medium transition active:scale-95"
-                title="打开 EXIF 参数相框并保存或复制发微信"
+                title={l("打开 EXIF 参数相框并保存或复制发微信", "Open EXIF Frame to save or copy")}
               >
                 <Frame className="w-3 h-3 text-amber-400" />
-                相框
+                {l("相框", "Frame")}
               </button>
             </>
           )}
@@ -1102,10 +1112,13 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               void store.copySelectionToOsClipboard(undefined, [asset.id]);
             }}
             className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-medium transition active:scale-95"
-            title="复制文件到系统剪贴板，去微信/QQ/文件夹直接 Ctrl+V (Ctrl+C)"
+            title={l(
+              "复制文件到系统剪贴板，去微信/QQ/文件夹直接 Ctrl+V (Ctrl+C)",
+              "Copy file to clipboard to paste into apps or folders (Ctrl+C)",
+            )}
           >
             <ClipboardCopy className="w-3 h-3" />
-            复制
+            {l("复制", "Copy")}
           </button>
           <div
             onMouseDown={(e) => {
@@ -1113,10 +1126,13 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               void store.dragSelectionOut([asset.id]);
             }}
             className="flex items-center gap-0.5 px-2.5 py-1 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-[11px] cursor-grab active:cursor-grabbing transition"
-            title="按住拖出窗口，直接扔进微信/QQ/桌面/文件夹"
+            title={l(
+              "按住拖出窗口，直接扔进微信/QQ/桌面/文件夹",
+              "Drag out of the window into apps, desktop, or folders",
+            )}
           >
             <GripVertical className="w-3 h-3 text-amber-400" />
-            拖出
+            {l("拖出", "Drag")}
           </div>
 
           <button
@@ -1126,7 +1142,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               void store.openSelectionInExternalEditor([asset.id]);
             }}
             className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
-            title="用外部修图软件打开原片"
+            title={l("用外部修图软件打开原片", "Open original in external editor")}
           >
             <ExternalLink className="w-3.5 h-3.5" />
           </button>
@@ -1146,7 +1162,7 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
               }
             }}
             className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] active:scale-90 transition"
-            title="在资源管理器中定位"
+            title={l("在资源管理器中定位", "Show in Explorer")}
           >
             <FolderSearch className="w-3.5 h-3.5" />
           </button>
@@ -1163,8 +1179,8 @@ export const LoupeView: React.FC<LoupeViewProps> = ({
             }`}
             title={
               store.filmstripOpen
-                ? "收起底部胶片带（更大画面）"
-                : "展开底部胶片带"
+                ? l("收起底部胶片带（更大画面）", "Hide filmstrip for larger canvas")
+                : l("展开底部胶片带", "Show filmstrip")
             }
           >
             <Film className="w-3.5 h-3.5" />

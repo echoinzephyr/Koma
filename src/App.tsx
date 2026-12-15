@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FolderOpen, Loader2 } from "lucide-react";
 import { AlbumPickerModal } from "./components/AlbumPickerModal";
 import { CompareView } from "./components/CompareView";
@@ -34,6 +35,20 @@ export default function App() {
 
   useEffect(() => {
     void store.init();
+  }, []);
+
+  // Silent background update check 5s after startup when enabled
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const st = usePhotoStore.getState();
+      if (st.settings.autoCheckUpdates) {
+        void st.checkForUpdates(true);
+      }
+    }, 5000);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Automatically rescan active local folder when external files are added, deleted, or renamed
@@ -81,16 +96,45 @@ export default function App() {
     });
   }, [store.settings.mcpGalleryEnabled]);
 
-  // Re-sync Windows system accent color whenever the user returns to Koma
+  // Re-sync Windows system accent color & light/dark theme whenever OS theme changes or window regains focus
   useEffect(() => {
     const onFocus = () => {
       const st = usePhotoStore.getState();
       if (st.settings.accentTheme === "system") {
         void st.refreshSystemAccentColor();
       }
+      if (st.settings.surfaceTone === "system") {
+        void st.refreshSystemTheme();
+      }
     };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+
+    const media =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    const onMediaChange = (e: MediaQueryListEvent) => {
+      usePhotoStore.getState().setSystemPrefersDark(e.matches);
+    };
+    media?.addEventListener("change", onMediaChange);
+
+    let unlistenTheme: (() => void) | null = null;
+    if ("__TAURI_INTERNALS__" in window) {
+      void getCurrentWindow()
+        .onThemeChanged(({ payload }) => {
+          usePhotoStore.getState().setSystemPrefersDark(payload === "dark");
+        })
+        .then((fn) => {
+          unlistenTheme = fn;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      media?.removeEventListener("change", onMediaChange);
+      unlistenTheme?.();
+    };
   }, []);
 
   // Completely disable default WebView2/Edge browser context menu outside text inputs

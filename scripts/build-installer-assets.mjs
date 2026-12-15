@@ -353,18 +353,23 @@ for (const spec of specs) {
   const bmpPath = path.join(outDir, `${spec.name}.bmp`);
   writeFileSync(htmlPath, spec.html, "utf8");
 
+  const profileDir = path.join(workDir, `edge-profile-${spec.name}`);
+  mkdirSync(profileDir, { recursive: true });
   execFileSync(
     edgeExe,
     [
       "--headless=new",
       "--disable-gpu",
+      "--no-first-run",
+      "--no-default-browser-check",
+      `--user-data-dir=${profileDir}`,
       "--hide-scrollbars",
       "--force-device-scale-factor=1",
       `--window-size=${spec.w},${spec.h}`,
       `--screenshot=${pngPath}`,
       pathToFileURL(htmlPath).href,
     ],
-    { stdio: "pipe" },
+    { stdio: "pipe", timeout: 25000 },
   );
 
   // Convert PNG -> strict 24-bit uncompressed RGB Windows BMP for NSIS & WiX compatibility

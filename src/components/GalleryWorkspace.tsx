@@ -47,6 +47,7 @@ import {
 import { GalleryFiles } from "./GalleryFiles";
 import { HistogramChart } from "./RightInspector";
 import { SelectionActions } from "./SelectionActions";
+import { useI18n } from "../i18n/useI18n";
 import "./gallery.css";
 
 // Sample a cached thumbnail only after navigation settles. The adjustment
@@ -145,14 +146,14 @@ function SelectionMarks({
   const flag = usePhotoStore((s) => s.flagTargetAssets);
   const rate = usePhotoStore((s) => s.rateTargetAssets);
   const label = usePhotoStore((s) => s.colorLabelTargetAssets);
-  const en = usePhotoStore((s) => s.settings.uiLanguage === "en");
+  const { isEn: en, l } = useI18n();
   const picked = asset.flag === "picked";
   const rejected = asset.flag === "rejected";
   return (
     <>
       <button
         className="gallery-pick"
-        title={en ? "Pick / Clear (P)" : "入选 / 清除 (P)"}
+        title={l("入选 / 清除 (P)", "Pick / Clear (P)")}
         aria-pressed={picked}
         onClick={() => void flag(picked ? "none" : "picked", [asset.id])}
       >
@@ -162,18 +163,18 @@ function SelectionMarks({
         <div className="gallery-marks">
           <button
             className="gallery-reject"
-            title={en ? "Reject / Clear (X)" : "淘汰 / 清除 (X)"}
+            title={l("淘汰 / 清除 (X)", "Reject / Clear (X)")}
             aria-pressed={rejected}
             onClick={() =>
               void flag(rejected ? "none" : "rejected", [asset.id])
             }
           >
             <X size={16} />
-            <span>{en ? "Reject" : "淘汰"}</span>
+            <span>{l("淘汰", "Reject")}</span>
           </button>
           <div
             role="group"
-            aria-label={en ? "Rating" : "星级"}
+            aria-label={l("星级", "Rating")}
             className="gallery-rating"
           >
             {[1, 2, 3, 4, 5].map((star) => {
@@ -183,10 +184,8 @@ function SelectionMarks({
                   key={star}
                   title={
                     active
-                      ? en
-                        ? "Clear rating"
-                        : "清除星级"
-                      : star + (en ? " stars" : " 星")
+                      ? l("清除星级", "Clear rating")
+                      : l(star + " 星", star + (star === 1 ? " star" : " stars"))
                   }
                   aria-pressed={active}
                   onClick={() => void rate(active ? 0 : star, [asset.id])}
@@ -202,7 +201,7 @@ function SelectionMarks({
           </div>
           <div
             role="group"
-            aria-label={en ? "Color label" : "颜色标签"}
+            aria-label={l("颜色标签", "Color label")}
             className="gallery-colors"
           >
             {(["red", "yellow", "green", "blue", "purple"] as const).map(
@@ -214,9 +213,7 @@ function SelectionMarks({
                     key={color}
                     title={
                       active
-                        ? en
-                          ? "Clear " + name
-                          : "清除" + name + "标签"
+                        ? l("清除" + name + "标签", "Clear " + name)
                         : name
                     }
                     aria-pressed={active}
@@ -254,7 +251,7 @@ function FloatingInfo({
   });
   const panel = useRef<HTMLElement>(null);
   const origin = useRef<{ x: number; y: number } | null>(null);
-  const en = usePhotoStore((s) => s.settings.uiLanguage === "en");
+  const { l } = useI18n();
   useEffect(() => {
     if (pinned) return;
     const dismiss = (e: PointerEvent) => {
@@ -324,21 +321,17 @@ function FloatingInfo({
       >
         <GripVertical size={16} />
         {multi
-          ? en
-            ? "Selection info"
-            : "选区汇总"
-          : en
-            ? "Image info"
-            : "照片信息"}{" "}
+          ? l("选区汇总", "Selection info")
+          : l("照片信息", "Image info")}{" "}
         <small>{multi ? "SET" : "EXIF"}</small>
         <button
-          title={pinned ? "取消固定" : "固定位置"}
+          title={pinned ? l("取消固定", "Unpin") : l("固定位置", "Pin panel")}
           aria-pressed={pinned}
           onClick={() => pin(!pinned)}
         >
           {pinned ? <PinOff size={15} /> : <Pin size={15} />}
         </button>
-        <button title="关闭 (Esc)" onClick={close}>
+        <button title={l("关闭 (Esc)", "Close (Esc)")} onClick={close}>
           <X size={16} />
         </button>
       </header>
@@ -409,7 +402,7 @@ function QuickEdit({
   selection: MediaAsset[];
 }) {
   const update = usePhotoStore((s) => s.updateActiveEditRecipe);
-  const en = usePhotoStore((s) => s.settings.uiLanguage === "en");
+  const { isEn: en, l } = useI18n();
   const ids = usePhotoStore((s) => s.selectedIds);
   const apply = usePhotoStore((s) => s.applyQuickChanges);
   const [busy, setBusy] = useState(false);
@@ -448,21 +441,22 @@ function QuickEdit({
         />
       </div>
       <div className="gallery-wave">
-        <small>RGB　/　{asset.stem}</small>
+        <small>RGB / {asset.stem}</small>
         <HistogramChart data={hist} />
       </div>
       <div className="gallery-sliders">
         {batch && (
           <div className="batch-hint">
             <b>
-              {en ? "Preview" : "预览"}　{asset.stem}
+              {l(`预览　${asset.stem}`, `Preview ${asset.stem}`)}
             </b>{" "}
             <span>
-              {en ? "Only changed sliders apply" : "仅同步改动的参数"}
+              {l("仅同步改动的参数", "Only changed sliders apply")}
               {skipped > 0 &&
-                (en
-                  ? " · Skip " + skipped + " videos"
-                  : " · 跳过 " + skipped + " 条视频")}
+                l(
+                  " / 跳过 " + skipped + " 条视频",
+                  " / Skip " + skipped + (skipped === 1 ? " video" : " videos"),
+                )}
             </span>
           </div>
         )}
@@ -539,7 +533,7 @@ export function GalleryWorkspace() {
     selectedIds,
     assets,
   } = store;
-  const en = store.settings.uiLanguage === "en";
+  const { isEn: en, l } = useI18n();
   const visible = selectFilteredAssets(store);
   const index = selectedIds.length
     ? visible.findIndex((a) => a.id === store.activeAssetId)
@@ -618,7 +612,7 @@ export function GalleryWorkspace() {
         )}
         {formatBytes(asset.totalSizeBytes)}
       </div>
-      <button title="关闭 (Esc)" onClick={close}>
+      <button title={l("关闭 (Esc)", "Close (Esc)")} onClick={close}>
         <X size={16} />
       </button>
     </div>
@@ -727,25 +721,25 @@ export function GalleryWorkspace() {
               </>
             )}
             <div className="gallery-nav">
-              <button title="上一张 (←)" onClick={() => store.navigate(-1)}>
+              <button title={l("上一张 (←)", "Previous (←)")} onClick={() => store.navigate(-1)}>
                 <ChevronLeft size={16} />
               </button>
-              <button title="下一张 (→)" onClick={() => store.navigate(1)}>
+              <button title={l("下一张 (→)", "Next (→)")} onClick={() => store.navigate(1)}>
                 <ChevronRight size={16} />
               </button>
             </div>
           </div>
         ) : (
           <div className="gallery-totals">
-            <strong>{visible.length}</strong> {en ? "Frames" : "张"}
+            <strong>{visible.length}</strong> {en ? (visible.length === 1 ? "Frame" : "Frames") : "张"}
             {visible.length !== assets.length ? " / " + assets.length : ""}
             <span>{formatBytes(size)}</span>
             <span>
               <PickMark />
-              {en ? "Picked" : "入选"}　{pickedCount}
+              {en ? `Picked ${pickedCount}` : `入选　${pickedCount}`}
             </span>
             <span>
-              {en ? "Rejected" : "淘汰"}　{rejectedCount}
+              {en ? `Rejected ${rejectedCount}` : `淘汰　${rejectedCount}`}
             </span>
           </div>
         )}
@@ -753,7 +747,7 @@ export function GalleryWorkspace() {
           {selectedIds.length === 1 && actions && <SelectionActions />}
           {selectedIds.length === 1 && (
             <button
-              title="已选照片操作"
+              title={l("已选照片操作", "Actions for selected photo")}
               className="gallery-selected"
               aria-expanded={actions}
               aria-controls="gallery-actions"

@@ -1,0 +1,141 @@
+# ==============================================================================
+# Koma 拾帧 相机品牌与机型完整配置模板（全字段参考版）
+# ==============================================================================
+# 安全提示：
+#   1. 本文件默认命名为 _template.example.toml，且内置了 enabled = false / template = true，
+#      程序加载配置时会自动跳过，绝不会被误识别为真实相机品牌，也不会触发解析警告。
+#   2. 如需新增或覆盖品牌，请：
+#        a) 复制本文件并重命名为 <品牌名>.toml（不要以 _ 开头，也不要以 .example.toml 结尾）
+#        b) 将下方 enabled 改为 true，并将 template 改为 false（或直接删除这两行）
+#        c) 按需修改字段，保存后在 Koma 设置中点击「重新加载配置」即可即时生效。
+#
+# 合并规则说明：
+#   - 与内置品牌（sony / nikon）相同 id 时，触发“合并覆写”：
+#     * 标量字段（name / badge / accent / badge_sd / badge_cfx / max_preview_mb 等）直接覆盖
+#     * 列表字段（root_files / root_dirs / dcim_globs / extra_scan_dirs / raw_exts / video_exts / xml_sidecar_suffixes）去重追加
+#     * [[cameras]] 按 id 匹配：相同 id 替换该机型，新 id 追加为新机型
+#   - 使用全新 id（如 canon / fujifilm / lumix / leica）时，直接注册为新品牌。
+# ==============================================================================
+
+# [控制开关] 模板保护开关：启用配置时请改为 enabled = true 与 template = false（或删除两行）
+enabled = false
+template = true
+
+# [必填] 品牌唯一标识（自动转小写，例如 "canon" / "fujifilm" / "sony" / "nikon"）
+id = "canon"
+
+# [必填] 品牌显示名称（用于设置页、创意工坊列表与机型展示前缀）
+name = "CANON"
+
+# [可选] 顶部与存储卡徽章短名；省略时回退为 name
+badge = "CANON"
+
+# [可选] 品牌主题色（#RRGGBB）；省略时回退为 "#F59E0B"
+accent = "#E11D48"
+
+
+# ------------------------------------------------------------------------------
+# [card] 存储卡识别、写保护与附加扫描规则（整段可选，缺省全部为空）
+# 满足 root_files / root_dirs / dcim_globs 任意一条即判定为该品牌相机存储卡
+# ------------------------------------------------------------------------------
+[card]
+# 卡根目录特征文件（相对卡根路径，命中其一即识别，例如尼康的 "NIKON001.DSC"）
+root_files = ["EOSMISC/M0001.CTG"]
+
+# 卡根目录特征文件夹（相对卡根路径，命中其一即识别，例如索尼的 "PRIVATE/SONY"）
+root_dirs = ["MISC", "CANONMSC"]
+
+# DCIM 下子目录名通配符（忽略大小写，支持 * 与 ?，例如 "*MSDCF" / "*NCZ_*" / "*CANON"）
+dcim_globs = ["*CANON", "*EOS*"]
+
+# 除 DCIM 外需要一并扫描的相对子目录（例如索尼视频目录 "PRIVATE/M4ROOT/CLIP"）
+extra_scan_dirs = []
+
+# SD 卡识别徽章；省略时回退为 "<badge> SD"
+badge_sd = "CANON SD"
+
+# CFexpress 卡识别徽章；省略时回退为 "<badge> CFx"
+badge_cfx = "CANON CFx"
+
+
+# ------------------------------------------------------------------------------
+# [media] 媒体扩展名、边车与内嵌预览策略（整段可选）
+# ------------------------------------------------------------------------------
+[media]
+# 额外注册的 RAW 扩展名（忽略大小写，带不带点号均可）
+raw_exts = ["cr3", "cr2"]
+
+# 额外注册的视频扩展名（忽略大小写）
+video_exts = ["mp4", "mov", "crm"]
+
+# 同名 XML 边车文件后缀（忽略大小写，例如索尼视频的 "m01" 匹配 C0001M01.XML）
+xml_sidecar_suffixes = []
+
+# [可选 / 预留声明字段] 预览解析策略标识（内置参考值："tiff_standard" / "tiff_nikon_makernote"）
+preview_strategy = "tiff_standard"
+
+# [可选] 单个 RAW 内嵌 JPEG 预览允许读取的最大体积（MB），生效范围 4..=64，默认 24
+max_preview_mb = 24
+
+
+# ------------------------------------------------------------------------------
+# [[cameras]] 创意工坊扩展机型列表（可写多个 [[cameras]]，整段可选）
+# ------------------------------------------------------------------------------
+[[cameras]]
+# [必填] 机型唯一 ID；同品牌内相同 id 替换旧定义，新 id 追加
+id = "canon-r5-mk2"
+
+# [必填] 机型短名（最终展示名自动拼接为 "<brand.name> <label>"）
+label = "EOS R5 Mark II"
+
+# [可选] 系列分组名，默认 "Custom"
+series = "EOS R"
+
+# [可选] EXIF Model 匹配别名列表；省略时默认使用 ["<brand.name> <label>", "<label>"]
+aliases = ["Canon EOS R5 Mark II", "Canon EOS R5m2", "EOS R5 Mark II"]
+
+# [可选] 机身点缀标识字样（如索尼 "α"、尼康 "Z" / "FX" / "DX"、佳能 "R"）
+accent = "R"
+
+# [可选] 程序化机身外观风格，默认 "evf_slr"
+# 支持的值：
+#   "evf_slr"     居中军舰部单反/无反（默认）
+#   "rangefinder" 旁轴平顶机身（左角取景器）
+#   "compact"     无军舰部便携/卡片机身
+#   "cinema"      电影机机身（如 FX3 / FX30）
+#   "waist_level" 翻折/腰平取景风格
+#   "custom"      通用自定义机身（常配合 body_image 使用）
+style = "evf_slr"
+
+# [可选] 机身宽高比（宽 / 高），默认 1.36，生效范围 0.8..=2.2
+aspect_ratio = 1.33
+
+# [可选] 机身背面 LCD 屏幕四点归一化坐标（0.0..1.0），顺序：[左上, 右上, 右下, 左下]
+# 支持梯形透视投影；默认值如下
+screen = [
+  [0.10, 0.34],
+  [0.67, 0.34],
+  [0.67, 0.89],
+  [0.10, 0.89],
+]
+
+# [可选] 自定义机身实拍 PNG 路径（必须是相对于 data/profiles/ 的相对路径，禁止绝对路径与 ..）
+# 文件存在时自动替换程序化机身渲染；留空或注释掉则使用上方 style 程序化机身
+# body_image = "assets/canon-r5-mk2.png"
+
+# [可选] 机身配色方案（可写多个 [[cameras.colorways]]）；省略时自动使用默认“纯黑”配色
+[[cameras.colorways]]
+id = "black"
+name = "纯黑"
+body_hex = "#242529"
+top_plate_hex = "#303137"
+grip_hex = "#16171A"
+accent_hex = "#E11D48"
+
+[[cameras.colorways]]
+id = "silver"
+name = "复古银"
+body_hex = "#26282C"
+top_plate_hex = "#D4D7DC"
+grip_hex = "#191B1F"
+accent_hex = "#E11D48"

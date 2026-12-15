@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Koma 拾帧",
+  "productName": "Koma",
   "version": "0.1.0",
   "identifier": "com.photoview.sony",
   "build": {
@@ -43,8 +43,8 @@
       },
       "wix": {
         "language": "zh-CN",
-        "dialogImagePath": "installer/wix-dialog.bmp",
-        "bannerPath": "installer/wix-banner.bmp"
+        "bannerPath": "installer/wix-banner.bmp",
+        "dialogImagePath": "installer/wix-dialog.bmp"
       }
     }
   }

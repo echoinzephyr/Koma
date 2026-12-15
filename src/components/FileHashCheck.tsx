@@ -12,8 +12,10 @@ import {
 import * as api from "../lib/api";
 import { usePhotoStore } from "../store/usePhotoStore";
 import type { AssetHashResult, MediaAsset } from "../types/media";
+import { useI18n } from "../i18n/useI18n";
 
 export function FileHashCheck({ asset }: { asset: MediaAsset }) {
+  const { l } = useI18n();
   const pushToast = usePhotoStore((s) => s.pushToast);
   // On-demand file hash verification state (cached by asset id and file version)
   const [hashAlgo, setHashAlgo] = useState<"sha256" | "blake3">("sha256");
@@ -48,7 +50,7 @@ export function FileHashCheck({ asset }: { asset: MediaAsset }) {
         return next;
       });
     } catch (err) {
-      pushToast(`计算哈希失败: ${String(err)}`, "error");
+      pushToast(l(`计算哈希失败: ${String(err)}`, `Failed to compute hashes: ${String(err)}`), "error");
     } finally {
       setHashingAssetId((cur) => (cur === targetId ? null : cur));
     }
@@ -58,12 +60,15 @@ export function FileHashCheck({ asset }: { asset: MediaAsset }) {
     try {
       await navigator.clipboard.writeText(digest);
       setCopiedHashKey(key);
-      pushToast(`已复制 ${label} (${hashAlgo.toUpperCase()})`, "success");
+      pushToast(
+        l(`已复制 ${label} (${hashAlgo.toUpperCase()})`, `Copied ${label} (${hashAlgo.toUpperCase()})`),
+        "success",
+      );
       window.setTimeout(() => {
         setCopiedHashKey((cur) => (cur === key ? null : cur));
       }, 1600);
     } catch (err) {
-      pushToast(`复制失败: ${String(err)}`, "error");
+      pushToast(l(`复制失败: ${String(err)}`, `Copy failed: ${String(err)}`), "error");
     }
   };
 
@@ -88,7 +93,7 @@ export function FileHashCheck({ asset }: { asset: MediaAsset }) {
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
           <Hash className="w-3.5 h-3.5 text-amber-400" />
-          文件哈希校验
+          {l("文件哈希校验", "File Hash Check")}
         </div>
         <div className="inline-flex items-center p-0.5 bg-[var(--pv-input)] border border-white/[0.08] text-[9.5px]">
           {(
@@ -116,7 +121,7 @@ export function FileHashCheck({ asset }: { asset: MediaAsset }) {
       {!currentHashResult ? (
         <div className="space-y-2">
           <p className="text-[10.5px] text-zinc-500 leading-relaxed">
-            一次读取同时计算 SHA-256 与 BLAKE3。
+            {l("一次读取同时计算 SHA-256 与 BLAKE3。", "Computes SHA-256 and BLAKE3 in a single streaming pass.")}
           </p>
           <button
             type="button"
@@ -129,7 +134,7 @@ export function FileHashCheck({ asset }: { asset: MediaAsset }) {
             ) : (
               <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
             )}
-            {isHashingCurrent ? "正在流式计算哈希…" : "计算文件哈希"}
+            {isHashingCurrent ? l("正在流式计算哈希…", "Computing hashes…") : l("计算文件哈希", "Compute File Hashes")}
           </button>
         </div>
       ) : (
@@ -165,14 +170,14 @@ export function FileHashCheck({ asset }: { asset: MediaAsset }) {
                       void handleCopyHash(copyKey, entry.label, digest)
                     }
                     className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.05] hover:bg-white/[0.12] text-[10px] text-zinc-300 transition"
-                    title={`复制完整 ${hashAlgo.toUpperCase()}`}
+                    title={l(`复制完整 ${hashAlgo.toUpperCase()}`, `Copy full ${hashAlgo.toUpperCase()}`)}
                   >
                     {copied ? (
                       <Check className="w-3 h-3 text-emerald-400" />
                     ) : (
                       <Copy className="w-3 h-3 text-zinc-400" />
                     )}
-                    {copied ? "已复制" : "复制"}
+                    {copied ? l("已复制", "Copied") : l("复制", "Copy")}
                   </button>
                 </div>
                 <div
@@ -192,7 +197,7 @@ export function FileHashCheck({ asset }: { asset: MediaAsset }) {
               value={verifyInput}
               onChange={(e) => setVerifyInput(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()}
-              placeholder="粘贴哈希值自动比对校验…"
+              placeholder={l("粘贴哈希值自动比对校验…", "Paste a hash to verify…")}
               className="w-full px-2 py-1 bg-[var(--pv-input)] border border-white/[0.09] text-[10.5px] font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
             />
             {verifyQuery.length > 0 && (
@@ -207,32 +212,40 @@ export function FileHashCheck({ asset }: { asset: MediaAsset }) {
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      校验通过，匹配 {verifyMatch.label} ({verifyMatch.algo})
+                      {l(
+                        `校验通过，匹配 ${verifyMatch.label} (${verifyMatch.algo})`,
+                        `Verified — matches ${verifyMatch.label} (${verifyMatch.algo})`,
+                      )}
                     </span>
                   </>
                 ) : (
                   <>
                     <XCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>未匹配当前成组文件的 SHA-256 / BLAKE3</span>
+                    <span>
+                      {l(
+                        "未匹配当前成组文件的 SHA-256 / BLAKE3",
+                        "Does not match SHA-256 / BLAKE3 of files in this group",
+                      )}
+                    </span>
                   </>
                 )}
               </div>
             )}
             <div className="flex items-center justify-between text-[10px] text-zinc-500">
               <span className="tabular-nums">
-                耗时 {currentHashResult.elapsedMs} ms
+                {l(`耗时 ${currentHashResult.elapsedMs} ms`, `Elapsed ${currentHashResult.elapsedMs} ms`)}
               </span>
               <button
                 type="button"
                 disabled={isHashingCurrent}
                 onClick={() => void handleComputeHashes()}
                 className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200 transition"
-                title="重新读取文件计算哈希"
+                title={l("重新读取文件计算哈希", "Re-read files and recompute hashes")}
               >
                 <RefreshCw
                   className={`w-3 h-3 ${isHashingCurrent ? "animate-spin" : ""}`}
                 />
-                重新计算
+                {l("重新计算", "Recompute")}
               </button>
             </div>
           </div>

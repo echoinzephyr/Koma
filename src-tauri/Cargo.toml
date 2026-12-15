@@ -47,6 +47,8 @@ same-file = "1"
 lru = "0.12"
 percent-encoding = "2"
 drag = "2.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "native-tls"] }
+futures-util = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "24", default-features = false, features = ["dx12", "wgsl"] }

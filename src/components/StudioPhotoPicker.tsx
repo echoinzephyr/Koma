@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useI18n } from "../i18n/useI18n";
 import { mediaUrl, type MediaAsset } from "../types/media";
 
 const PAGE_SIZE = 60;
@@ -12,6 +13,7 @@ export function StudioPhotoPicker({
   activeId?: string;
   onSelect: (id: string) => void;
 }) {
+  const { l } = useI18n();
   const [query, setQuery] = useState("");
   const [pageIndex, setPageIndex] = useState(() =>
     Math.floor(
@@ -36,8 +38,8 @@ export function StudioPhotoPicker({
       <div className="flex items-center gap-2 mb-2 text-xs">
         <input
           type="search"
-          placeholder="搜索文件名"
-          aria-label="搜索文件名"
+          placeholder={l("搜索文件名", "Search filename")}
+          aria-label={l("搜索文件名", "Search filename")}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -50,7 +52,7 @@ export function StudioPhotoPicker({
           className="disabled:opacity-30"
           onClick={() => setPageIndex(page - 1)}
         >
-          上一页
+          {l("上一页", "Prev")}
         </button>
         <span>
           {page + 1}/{pages}
@@ -60,10 +62,12 @@ export function StudioPhotoPicker({
           className="disabled:opacity-30"
           onClick={() => setPageIndex(page + 1)}
         >
-          下一页
+          {l("下一页", "Next")}
         </button>
       </div>
-      {!filtered.length && <p className="p-3 text-center text-xs">没有匹配的照片</p>}
+      {!filtered.length && (
+        <p className="p-3 text-center text-xs">{l("没有匹配的照片", "No matching photos")}</p>
+      )}
       <div key={page +":" + query} className="grid grid-cols-4 gap-1.5 max-h-72 overflow-y-auto">
         {filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((asset) => (
           <button

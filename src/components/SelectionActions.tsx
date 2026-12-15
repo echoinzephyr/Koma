@@ -15,12 +15,13 @@ import {
 import { usePhotoStore } from "../store/usePhotoStore";
 import { externalEditorLabel } from "../types/media";
 import { PickMark } from "./Archive";
+import { useI18n } from "../i18n/useI18n";
 
 export function SelectionActions() {
   const store = usePhotoStore();
   const count = store.selectedIds.length;
   const multi = count > 1;
-  const en = store.settings.uiLanguage === "en";
+  const { isEn: en, l } = useI18n();
   const editor = externalEditorLabel(store.settings.externalEditorPath);
   return (
     <div
@@ -34,12 +35,15 @@ export function SelectionActions() {
       {multi && (
         <div className="gallery-count">
           <strong>{String(count).padStart(2, "0")}</strong>
-          {en ? "Selected" : "已选"}
+          {l("已选", "Selected")}
         </div>
       )}
       <button
         onClick={store.toggleMultiSelectMode}
-        title="开启后直接点任意整张照片卡片即可累加/取消选中，不会清空已选"
+        title={l(
+          "开启后直接点任意整张照片卡片即可累加/取消选中，不会清空已选",
+          "Click any photo card to add or toggle selection without clearing",
+        )}
         aria-pressed={store.multiSelectMode}
       >
         <CheckSquare />{" "}
@@ -48,9 +52,12 @@ export function SelectionActions() {
       <button
         className="gallery-copy"
         onClick={() => void store.copySelectionToOsClipboard()}
-        title="复制到系统剪贴板，去微信/QQ/文件夹直接 Ctrl+V (Ctrl+C)"
+        title={l(
+          "复制到系统剪贴板，去微信/QQ/文件夹直接 Ctrl+V (Ctrl+C)",
+          "Copy files to clipboard to paste into apps or folders (Ctrl+C)",
+        )}
       >
-        <ClipboardCopy /> <span>{en ? "Copy" : "复制文件"}</span>
+        <ClipboardCopy /> <span>{l("复制文件", "Copy")}</span>
       </button>
       <button
         data-drag-handle
@@ -59,78 +66,90 @@ export function SelectionActions() {
           e.stopPropagation();
           void store.dragSelectionOut();
         }}
-        title="按住直接拖出窗口，扔进微信、QQ、桌面或文件夹"
+        title={l(
+          "按住直接拖出窗口，扔进微信、QQ、桌面或文件夹",
+          "Press and drag out to drop directly into apps, desktop, or folders",
+        )}
       >
-        <GripVertical /> <span>{en ? "Drag out" : "按住拖出"}</span>
+        <GripVertical /> <span>{l("按住拖出", "Drag out")}</span>
       </button>
       {multi && (
-        <button title="对比 (C)" onClick={store.openCompareWithSelection}>
-          <Columns2 /> <span>{en ? "Compare" : "对比"}</span>
+        <button title={l("对比 (C)", "Compare (C)")} onClick={store.openCompareWithSelection}>
+          <Columns2 /> <span>{l("对比", "Compare")}</span>
         </button>
       )}
       <i />
       <button
-        title="在创意工坊中自动匹配相机机身排版"
+        title={l(
+          "在创意工坊中自动匹配相机机身排版",
+          "Open in Creative Studio with automatic camera frame layout",
+        )}
         onClick={() => store.openCreativeStudio()}
       >
-        <Sparkles /> <span>{en ? "Studio" : "创意工坊"}</span>
+        <Sparkles /> <span>{l("创意工坊", "Studio")}</span>
       </button>
       <button
-        title="为选中照片添加 EXIF 参数相框并保存或复制发微信"
+        title={l(
+          "为选中照片添加 EXIF 参数相框并保存或复制发微信",
+          "Add an EXIF frame to selected photos to save or copy",
+        )}
         onClick={() => store.openExifFrame()}
       >
-        <Frame /> <span>{en ? "EXIF Frame" : "EXIF 相框"}</span>
+        <Frame /> <span>{l("EXIF 相框", "EXIF Frame")}</span>
       </button>
       <button
-        title={`将选中的 ${count} 张照片送入 ${editor} 打开`}
+        title={l(
+          `将选中的 ${count} 张照片送入 ${editor} 打开`,
+          `Open ${count} selected ${count === 1 ? "photo" : "photos"} in ${editor}`,
+        )}
         onClick={() => void store.openSelectionInExternalEditor()}
       >
         <ExternalLink /> <span>{editor}</span>
       </button>
       <button
-        title={en ? "Add selected photos to an album" : "将选中照片编入虚拟影集（零拷贝）"}
+        title={l("将选中照片编入虚拟影集（零拷贝）", "Add selected photos to an album")}
         onClick={() => store.openAlbumPicker()}
       >
-        <BookMarked /> <span>{en ? "Album" : "加入影集"}</span>
+        <BookMarked /> <span>{l("加入影集", "Album")}</span>
       </button>
       {store.activeAlbum && count === 1 && (
         <button
-          title={en ? "Use this photo as album cover" : "将当前照片设为本影集书封"}
+          title={l("将当前照片设为本影集书封", "Use this photo as album cover")}
           onClick={() => void store.setActiveAlbumCover(store.selectedIds[0])}
         >
-          <ImageIcon /> <span>{en ? "Set cover" : "设为封面"}</span>
+          <ImageIcon /> <span>{l("设为封面", "Set cover")}</span>
         </button>
       )}
       {store.activeAlbum && (
         <button
-          title={en ? "Remove from album (keeps original files)" : "仅从当前影集移出，不动硬盘原片"}
+          title={l("仅从当前影集移出，不动硬盘原片", "Remove from album (keeps original files)")}
           onClick={() => void store.removeAssetsFromActiveAlbum()}
         >
-          <BookX /> <span>{en ? "Remove" : "移出影集"}</span>
+          <BookX /> <span>{l("移出影集", "Remove")}</span>
         </button>
       )}
       <i />
       <button
-        title="入选 (P)"
+        title={l("入选 (P)", "Pick (P)")}
         onClick={() => void store.flagTargetAssets("picked")}
       >
-        <PickMark /> <span>{en ? "Pick" : "入选"}</span>
+        <PickMark /> <span>{l("入选", "Pick")}</span>
       </button>
       <button
-        title="淘汰 (X)"
+        title={l("淘汰 (X)", "Reject (X)")}
         onClick={() => void store.flagTargetAssets("rejected")}
       >
-        <X /> <span>{en ? "Reject" : "淘汰"}</span>
+        <X /> <span>{l("淘汰", "Reject")}</span>
       </button>
       {store.copiedRecipe && (
         <button
-          title="粘贴调色 (Ctrl+Shift+V)"
+          title={l("粘贴调色 (Ctrl+Shift+V)", "Paste edits (Ctrl+Shift+V)")}
           onClick={() => void store.pasteRecipeToSelection()}
         >
-          <SlidersHorizontal /> <span>{en ? "Paste" : "粘贴调色"}</span>
+          <SlidersHorizontal /> <span>{l("粘贴调色", "Paste")}</span>
         </button>
       )}
-      <button title="取消选中 (Esc)" onClick={store.clearSelection}>
+      <button title={l("取消选中 (Esc)", "Clear selection (Esc)")} onClick={store.clearSelection}>
         <X />
       </button>
     </div>

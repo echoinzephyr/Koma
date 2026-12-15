@@ -92,10 +92,13 @@ interface MonthAnchor {
 
 import { displayStacks, type Stack } from "./grid/burstGrouping";
 import { invoke } from "@tauri-apps/api/core";
+import { useI18n } from "../i18n/useI18n";
 
-const WEEKDAY_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const WEEKDAY_NAMES_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const WEEKDAY_NAMES_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_SHORT_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function formatDateMeta(dateStr: string): {
+function formatDateMeta(dateStr: string, isEn: boolean): {
   year: string;
   monthNum: number;
   monthKey: string;
@@ -109,8 +112,8 @@ function formatDateMeta(dateStr: string): {
       year: "",
       monthNum: 0,
       monthKey: dateStr || "unknown",
-      label: dateStr || "未知日期",
-      shortLabel: dateStr || "未知日期",
+      label: dateStr || (isEn ? "Unknown Date" : "未知日期"),
+      shortLabel: dateStr || (isEn ? "Unknown" : "未知日期"),
       weekday: "",
     };
   }
@@ -118,13 +121,13 @@ function formatDateMeta(dateStr: string): {
   const mo = Number(m[2]);
   const d = Number(m[3]);
   const dt = new Date(y, mo - 1, d);
-  const weekday = WEEKDAY_NAMES[dt.getDay()] ?? "";
+  const weekday = (isEn ? WEEKDAY_NAMES_EN : WEEKDAY_NAMES_ZH)[dt.getDay()] ?? "";
   return {
     year: m[1],
     monthNum: mo,
     monthKey: `${m[1]}-${m[2]}`,
-    label: `${y} 年 ${mo} 月 ${d} 日`,
-    shortLabel: `${mo}月${d}日`,
+    label: isEn ? `${MONTH_SHORT_EN[mo - 1]} ${d}, ${y}` : `${y} 年 ${mo} 月 ${d} 日`,
+    shortLabel: isEn ? `${MONTH_SHORT_EN[mo - 1]} ${d}` : `${mo}月${d}日`,
     weekday,
   };
 }
@@ -223,6 +226,7 @@ interface GridProps {
 }
 
 export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
+  const { isEn, l } = useI18n();
   const store = usePhotoStore();
   const filtered = selectFilteredAssets(store);
   const parentRef = useRef<HTMLDivElement | null>(null);
@@ -326,16 +330,16 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
     let prevYear = "";
     let sectionSeq = 0;
     while (i < visibleAssets.length) {
-      const dateStr = visibleAssets[i].dateGroup || "未知日期";
+      const dateStr = visibleAssets[i].dateGroup || "";
       let j = i + 1;
       while (
         j < visibleAssets.length &&
-        (visibleAssets[j].dateGroup || "未知日期") === dateStr
+        (visibleAssets[j].dateGroup || "") === dateStr
       ) {
         j += 1;
       }
       const groupItems = visibleAssets.slice(i, j);
-      const meta = formatDateMeta(dateStr);
+      const meta = formatDateMeta(dateStr, isEn);
       const headerRowIndex = rows.length;
       const isNewYear = Boolean(meta.year && meta.year !== prevYear);
       if (meta.year) prevYear = meta.year;
@@ -349,7 +353,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
 
       rows.push({
         type: "header",
-        key: `hdr-${sectionSeq}-${dateStr}`,
+        key: `hdr-${sectionSeq}-${dateStr || "unknown"}`,
         date: dateStr,
         label: meta.label,
         shortLabel: meta.shortLabel,
@@ -371,7 +375,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
             monthKey: meta.monthKey,
             year: meta.year,
             monthNum: meta.monthNum,
-            shortLabel: `${meta.monthNum}月`,
+            shortLabel: isEn ? MONTH_SHORT_EN[meta.monthNum - 1] : `${meta.monthNum}月`,
             rowIndex: headerRowIndex,
             count: groupItems.length,
           };
@@ -385,7 +389,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
         const photoRowIndex = rows.length;
         rows.push({
           type: "photos",
-          key: `row-${sectionSeq}-${dateStr}-${k}`,
+          key: `row-${sectionSeq}-${dateStr || "unknown"}-${k}`,
           date: dateStr,
           label: meta.label,
           monthKey: meta.monthKey,
@@ -405,7 +409,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
       assetRowIndexMap: rowMap,
       monthAnchors: anchors,
     };
-  }, [visibleAssets, cols, showDateGroups]);
+  }, [visibleAssets, cols, showDateGroups, isEn]);
 
   const showMonthScrubber = showDateGroups && monthAnchors.length >= 2;
   const estPhotoRowHeight = Math.max(1, ((gridWidth || 1080)-2*grid.x-(cols-1)*grid.gap)/cols*2/3)+grid.caption+grid.gap;
@@ -925,13 +929,13 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
     return (
       <div className="flex-1 h-full bg-[var(--pv-bg)] flex flex-col items-center justify-center text-center p-8">
         <div className="text-sm font-medium text-zinc-300">
-          当前筛选条件下没有匹配的照片或视频
+          {l("当前筛选条件下没有匹配的照片或视频", "No photos or videos match the current filters")}
         </div>
         <button
           onClick={() => store.resetFilters()}
           className="mt-3 px-4 py-1.5 text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition"
         >
-          清除筛选条件
+          {l("清除筛选条件", "Clear Filters")}
         </button>
       </div>
     );
@@ -979,7 +983,12 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
       store.setSelectedIds(remaining);
     } else {
       store.setSelectedIds(dayIds, dayIds[0]);
-      store.pushToast(`已选中当天全部 ${dayIds.length} 张`);
+      store.pushToast(
+        l(
+          `已选中当天全部 ${dayIds.length} 张`,
+          `Selected all ${dayIds.length} ${dayIds.length === 1 ? "item" : "items"} from this day`,
+        ),
+      );
     }
   };
 
@@ -1025,7 +1034,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
               jumpToRow(stickyDateInfo.headerIndex);
             }
           }}
-          title="点击回到当天起始位置"
+          title={l("点击回到当天起始位置", "Click to jump to the start of this day")}
           className="pv-popover-in absolute top-3 left-5 z-20 flex items-center gap-1.5 px-3 py-1 bg-[var(--pv-panel)] hover:bg-[var(--pv-panel)] border border-white/[0.12] text-[11px] text-zinc-200 transition active:scale-95"
         >
           <Calendar className="w-3 h-3 text-amber-400" />
@@ -1033,7 +1042,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
             {stickyDateInfo.label}
           </span>
           <span className="text-zinc-400 tabular-nums">
-            · {stickyDateInfo.count} 张
+            / {l(`${stickyDateInfo.count} 张`, `${stickyDateInfo.count} ${stickyDateInfo.count === 1 ? "item" : "items"}`)}
           </span>
         </button>
       )}
@@ -1045,7 +1054,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
           data-expanded={timelineMonthFlash ? "true" : "false"}
           onMouseDown={(e) => e.stopPropagation()}
           className="pv-timeline-wrap absolute right-3.5 top-1/2 -translate-y-1/2 z-20 pl-5 py-3 max-h-[72%] flex items-center"
-          title="指针靠近展开，点击快速跳转到对应月份"
+          title={l("指针靠近展开，点击快速跳转到对应月份", "Hover to expand, click to jump to a month")}
         >
           <div className="pv-timeline-rail flex flex-col items-end gap-0.5 py-2 px-1 border border-transparent max-h-full overflow-y-auto no-scrollbar">
             {monthAnchors.map((anchor, idx) => {
@@ -1062,7 +1071,10 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                     e.currentTarget.blur();
                     jumpToRow(anchor.rowIndex);
                   }}
-                  title={`${anchor.year} 年 ${anchor.monthNum} 月 · ${anchor.count} 张`}
+                  title={l(
+                    `${anchor.year} 年 ${anchor.monthNum} 月 / ${anchor.count} 张`,
+                    `${MONTH_SHORT_EN[anchor.monthNum - 1]} ${anchor.year} / ${anchor.count} ${anchor.count === 1 ? "item" : "items"}`,
+                  )}
                   className={`group/tick flex items-center justify-end h-5 px-1.5 transition whitespace-nowrap ${
                     active
                       ? "pv-timeline-active"
@@ -1145,11 +1157,11 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                       </span>
                     )}
                     <span className="px-2 py-0.5 bg-white/[0.05] text-[10.5px] text-zinc-400 tabular-nums">
-                      {row.count} 张
+                      {l(`${row.count} 张`, `${row.count} ${row.count === 1 ? "item" : "items"}`)}
                     </span>
                     {row.pickedCount > 0 && (
                       <span className="px-2 py-0.5 bg-emerald-500/12 text-[10.5px] text-emerald-300 tabular-nums">
-                        {row.pickedCount} 入选
+                        {l(`${row.pickedCount} 入选`, `${row.pickedCount} picked`)}
                       </span>
                     )}
                   </div>
@@ -1170,7 +1182,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                         : "bg-white/[0.04] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-100 border border-transparent"
                     }`}
                   >
-                    {allDaySelected ? "取消当天" : "全选当天"}
+                    {allDaySelected ? l("取消当天", "Deselect Day") : l("全选当天", "Select Day")}
                   </button>
                 </div>
               );
@@ -1221,11 +1233,11 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                         {asset.offline ? (
                           <div
                             className="w-full h-full flex flex-col items-center justify-center gap-1.5 px-3 text-center text-zinc-400"
-                            title={`原片位置：${asset.folder}`}
+                            title={l(`原片位置：${asset.folder}`, `Original folder: ${asset.folder}`)}
                           >
                             <WifiOff className="w-5 h-5 text-zinc-500" />
                             <span className="text-[11px] font-medium text-zinc-300">
-                              原片离线
+                              {l("原片离线", "Offline")}
                             </span>
                             <span className="text-[9.5px] font-mono text-zinc-500 truncate max-w-full">
                               {asset.folder}
@@ -1254,8 +1266,8 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                               }}
                               title={
                                 burst.expanded
-                                  ? "收起这组连拍"
-                                  : `展开这组 ${burst.count} 张连拍`
+                                  ? l("收起这组连拍", "Collapse burst stack")
+                                  : l(`展开这组 ${burst.count} 张连拍`, `Expand ${burst.count}-shot burst`)
                               }
                               className={`px-2 py-0.5 text-[10px] font-semibold flex items-center gap-1 border transition active:scale-95 ${
                                 burst.expanded
@@ -1265,8 +1277,8 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                             >
                               <Layers className="w-2.5 h-2.5" />
                               {burst.expanded
-                                ? `收起 (${burst.count})`
-                                : `${burst.count} 连拍`}
+                                ? l(`收起 (${burst.count})`, `Fold (${burst.count})`)
+                                : l(`${burst.count} 连拍`, `${burst.count} burst`)}
                             </button>
                             {!burst.expanded && (
                               <button
@@ -1276,11 +1288,11 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                                   e.stopPropagation();
                                   store.openCompareWithIds(burst.ids);
                                 }}
-                                title="直接把这组连拍送入并排对比拾帧"
+                                title={l("直接把这组连拍送入并排对比拾帧", "Open this burst directly in side-by-side Compare")}
                                 className="px-1.5 py-0.5 bg-black/75 hover:bg-white/20 text-zinc-200 border border-white/15 text-[10px] flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition active:scale-95"
                               >
                                 <Columns2 className="w-2.5 h-2.5 text-amber-400" />
-                                对比
+                                {l("对比", "Compare")}
                               </button>
                             )}
                           </div>
@@ -1322,16 +1334,16 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                                 : [asset.id];
                               void cur.dragSelectionOut(dragIds);
                             }}
-                            title="按住拖出窗口，直接扔进微信 / QQ / 桌面 / 文件夹"
+                            title={l("按住拖出窗口，直接扔进微信 / QQ / 桌面 / 文件夹", "Drag out of the window into apps, desktop, or folders")}
                             className="h-5 px-1.5 bg-black/65 hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/15 flex items-center gap-0.5 text-[9px] font-semibold cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition "
                           >
                             <GripVertical className="w-2.5 h-2.5" />
-                            拖出
+                            {l("拖出", "Drag")}
                           </div>
 
                           {asset.editRecipe && (
                             <span
-                              title="已应用非破坏性调整"
+                              title={l("已应用非破坏性调整", "Non-destructive edits applied")}
                               className="w-5 h-5 bg-sky-500/25 border border-sky-400/40 text-sky-300 flex items-center justify-center "
                             >
                               <SlidersHorizontal className="w-2.5 h-2.5" />
@@ -1339,7 +1351,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                           )}
                           {asset.exportedBefore && (
                             <span
-                              title="曾经导出过"
+                              title={l("曾经导出过", "Previously exported")}
                               className="w-5 h-5 bg-violet-500/25 border border-violet-400/40 text-violet-300 flex items-center justify-center "
                             >
                               <CheckCircle2 className="w-3 h-3" />
@@ -1363,7 +1375,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                                   [asset.id],
                                 );
                               }}
-                              title="标为入选 (P)"
+                              title={l("标为入选 (P)", "Mark as Picked (P)")}
                               className={`p-1 transition ${
                                 isPicked
                                   ? "bg-emerald-500 text-zinc-950"
@@ -1380,7 +1392,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                                   [asset.id],
                                 );
                               }}
-                              title="标为淘汰 (X)"
+                              title={l("标为淘汰 (X)", "Mark as Rejected (X)")}
                               className={`p-1 transition ${
                                 isRejected
                                   ? "bg-rose-500 text-white"
@@ -1426,9 +1438,9 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                           {store.settings.showCardExif && (
                             <div className="text-[10px] text-zinc-500 tabular-nums truncate">
                               {asset.exif.focalLength && asset.exif.aperture
-                                ? `${asset.exif.focalLength} · ${asset.exif.aperture}${
+                                ? `${asset.exif.focalLength} / ${asset.exif.aperture}${
                                     asset.exif.shutterSpeed
-                                      ? ` · ${asset.exif.shutterSpeed}`
+                                      ? ` / ${asset.exif.shutterSpeed}`
                                       : ""
                                   }`
                                 : formatBytes(asset.totalSizeBytes)}
@@ -1507,11 +1519,11 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                     behavior: "smooth",
                   });
                 }}
-                title={`定位到当前照片 (${activeAsset?.stem ?? ""})`}
+                title={l(`定位到当前照片 (${activeAsset?.stem ?? ""})`, `Locate active photo (${activeAsset?.stem ?? ""})`)}
                 className="flex items-center gap-1.5 px-3 py-2 bg-[var(--pv-panel)] hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.12] hover:border-amber-400 text-xs font-medium transition-all"
               >
                 <Crosshair className="w-3.5 h-3.5" />
-                回到当前
+                {l("回到当前", "Locate")}
               </button>
             )}
             {showBackToTop && (
@@ -1524,11 +1536,11 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                   // cannot interrupt a separate browser scroll animation.
                   rowVirtualizer.scrollToOffset(0);
                 }}
-                title="一键回到顶部 (Home)"
+                title={l("一键回到顶部 (Home)", "Back to top (Home)")}
                 className="flex items-center gap-1.5 px-3 py-2 bg-[var(--pv-panel)] hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.12] hover:border-amber-400 text-xs font-medium transition-all"
               >
                 <ArrowUpToLine className="w-3.5 h-3.5" />
-                置顶
+                {l("置顶", "Top")}
               </button>
             )}
           </div>
@@ -1553,7 +1565,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
           >
             <span className="flex items-center gap-2">
               <ClipboardCopy className="w-3.5 h-3.5" />
-              复制 JPG 发图 ({store.selectedIds.length})
+              {l(`复制 JPG 发图 (${store.selectedIds.length})`, `Copy JPG (${store.selectedIds.length})`)}
             </span>
             <span className="text-[10px] text-zinc-500">Ctrl+C</span>
           </button>
@@ -1562,14 +1574,14 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2"
           >
             <Copy className="w-3.5 h-3.5 text-zinc-400" />
-            复制 RAW + JPG 全套文件
+            {l("复制 RAW + JPG 全套文件", "Copy RAW + JPG Pair")}
           </button>
           <button
             onClick={() => void store.copySelectionToOsClipboard("rawOnly")}
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2"
           >
             <Copy className="w-3.5 h-3.5 text-sky-400" />
-            仅复制 RAW 原片文件
+            {l("仅复制 RAW 原片文件", "Copy RAW Only")}
           </button>
 
           <div className="my-1 border-t border-white/[0.07]" />
@@ -1584,7 +1596,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2 text-amber-300"
           >
             <BookMarked className="w-3.5 h-3.5" />
-            编入影集…
+            {l("编入影集…", "Add to Album…")}
           </button>
           {store.activeAlbum && (
             <>
@@ -1593,7 +1605,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                 className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2"
               >
                 <ImageIcon className="w-3.5 h-3.5 text-zinc-400" />
-                设为影集封面
+                {l("设为影集封面", "Set as Album Cover")}
               </button>
               <button
                 onClick={() => {
@@ -1605,7 +1617,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
                 className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2 text-rose-300"
               >
                 <BookX className="w-3.5 h-3.5" />
-                从影集移出（不删原片）
+                {l("从影集移出（不删原片）", "Remove from Album (Keep Files)")}
               </button>
             </>
           )}
@@ -1619,7 +1631,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
             }}
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center justify-between"
           >
-            <span>打开大图检视</span>
+            <span>{l("打开大图检视", "Open in Loupe")}</span>
             <span className="text-[10px] text-zinc-500">Space</span>
           </button>
           <button
@@ -1628,7 +1640,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
           >
             <span className="flex items-center gap-2">
               <Columns2 className="w-3.5 h-3.5 text-amber-400" />
-              并排对比选片
+              {l("并排对比选片", "Compare Side by Side")}
             </span>
             <span className="text-[10px] text-zinc-500">C</span>
           </button>
@@ -1638,9 +1650,9 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
           >
             <span className="flex items-center gap-2">
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              进入创意工坊排版
+              {l("进入创意工坊排版", "Open in Creative Studio")}
             </span>
-            <span className="text-[10px] text-zinc-500">镜中景</span>
+            <span className="text-[10px] text-zinc-500">{l("镜中景", "Studio")}</span>
           </button>
           <button
             onClick={() => store.openExifFrame()}
@@ -1648,9 +1660,9 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
           >
             <span className="flex items-center gap-2">
               <Frame className="w-3.5 h-3.5 shrink-0" />
-              添加 EXIF 参数相框
+              {l("添加 EXIF 参数相框", "Add EXIF Frame")}
             </span>
-            <span className="text-[10px] text-zinc-500">发图边框</span>
+            <span className="text-[10px] text-zinc-500">{l("发图边框", "Frame")}</span>
           </button>
           <button
             onClick={() => store.setExportModalOpen(true)}
@@ -1658,7 +1670,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
           >
             <span className="flex items-center gap-2">
               <Download className="w-3.5 h-3.5 text-zinc-400" />
-              批量归档导出...
+              {l("批量归档导出...", "Batch Export...")}
             </span>
             <span className="text-[10px] text-zinc-500">Ctrl+E</span>
           </button>
@@ -1671,7 +1683,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
           >
             <span className="flex items-center gap-2">
               <Check className="w-3.5 h-3.5" />
-              标为入选
+              {l("标为入选", "Mark as Picked")}
             </span>
             <span className="text-[10px] text-zinc-500">P</span>
           </button>
@@ -1681,7 +1693,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
           >
             <span className="flex items-center gap-2">
               <X className="w-3.5 h-3.5" />
-              标为淘汰
+              {l("标为淘汰", "Mark as Rejected")}
             </span>
             <span className="text-[10px] text-zinc-500">X</span>
           </button>
@@ -1693,7 +1705,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2"
           >
             <Copy className="w-3.5 h-3.5 text-zinc-400" />
-            复制调色参数
+            {l("复制调色参数", "Copy Edit Settings")}
           </button>
           {store.copiedRecipe && (
             <button
@@ -1701,7 +1713,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
               className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2 text-sky-300"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              粘贴调色到选中项
+              {l("粘贴调色到选中项", "Paste Edit Settings")}
             </button>
           )}
 
@@ -1717,11 +1729,20 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2"
           >
             <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
-            用 {externalEditorLabel(store.settings.externalEditorPath)} 打开
-            {store.selectedIds.includes(contextMenu.asset.id) &&
-            store.selectedIds.length > 1
-              ? ` (${store.selectedIds.length} 张)`
-              : ""}
+            {l(
+              `用 ${externalEditorLabel(store.settings.externalEditorPath)} 打开${
+                store.selectedIds.includes(contextMenu.asset.id) &&
+                store.selectedIds.length > 1
+                  ? ` (${store.selectedIds.length} 张)`
+                  : ""
+              }`,
+              `Open in ${externalEditorLabel(store.settings.externalEditorPath)}${
+                store.selectedIds.includes(contextMenu.asset.id) &&
+                store.selectedIds.length > 1
+                  ? ` (${store.selectedIds.length})`
+                  : ""
+              }`,
+            )}
           </button>
           <button
             onClick={() => {
@@ -1739,7 +1760,7 @@ export const PhotoGrid: React.FC<GridProps> = ({ inlineInfo }) => {
             className="w-full px-3 py-1.5 text-left hover:bg-white/[0.07] flex items-center gap-2"
           >
             <FolderSearch className="w-3.5 h-3.5 text-zinc-400" />
-            在资源管理器中定位
+            {l("在资源管理器中定位", "Show in Explorer")}
           </button>
           </div>,
           document.body,

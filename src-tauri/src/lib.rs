@@ -27,6 +27,7 @@ pub mod protocol;
 pub mod raw_decode;
 pub mod scanner;
 mod storage_device;
+pub mod updater;
 pub mod watcher;
 pub mod xmp;
 
@@ -99,6 +100,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(state)
+        .manage(Arc::new(updater::UpdaterState::default()))
         .manage(camera_studio::commands::Service::default())
         .manage(camera_studio::frame::Frames::default())
         .manage(camera_studio::inspect::Inspector::default())
@@ -188,6 +190,12 @@ pub fn run() {
             commands::remove_assets_from_album,
             commands::open_album,
             commands::get_system_accent_color,
+            commands::get_system_prefers_dark,
+            updater::get_update_environment,
+            updater::check_for_updates,
+            updater::download_update_asset,
+            updater::cancel_update_download,
+            updater::install_downloaded_update,
             commands::export_settings_to_file,
             commands::import_settings_from_file,
             commands::clear_recent_folders,

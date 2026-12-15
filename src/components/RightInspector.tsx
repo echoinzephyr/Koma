@@ -29,6 +29,7 @@ import {
 } from "../types/media";
 import { EditableNumber } from "./EditableNumber";
 import type { HistogramData } from "./NativePhoto";
+import { useI18n } from "../i18n/useI18n";
 
 interface RightInspectorProps {
   histogram: HistogramData | null;
@@ -37,6 +38,7 @@ interface RightInspectorProps {
 }
 
 export const HistogramChart: React.FC<{ data: HistogramData | null }> = ({ data }) => {
+  const { l } = useI18n();
   const buildPath = (bins: number[], max: number) => {
     const w = 240;
     const h = 64;
@@ -55,9 +57,9 @@ export const HistogramChart: React.FC<{ data: HistogramData | null }> = ({ data 
     <div className="oa-hist p-3 border-b border-white/[0.06]">
       <div className="flex items-center justify-between mb-1.5">
         <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-          RGB 直方图
+          {l("RGB 直方图", "RGB Histogram")}
         </span>
-        <span className="text-[10px] text-zinc-600">实时联动</span>
+        <span className="text-[10px] text-zinc-600">{l("实时联动", "Live")}</span>
       </div>
       <div className="oa-dark h-16 w-full bg-[#181818] border border-white/[0.06] overflow-hidden relative">
         {data ? (
@@ -97,7 +99,7 @@ export const HistogramChart: React.FC<{ data: HistogramData | null }> = ({ data 
           </svg>
         ) : (
           <div className="w-full h-full flex items-center justify-center text-[10px] text-zinc-600">
-            进入大图查看实时直方图
+            {l("进入大图查看实时直方图", "Open Loupe for live histogram")}
           </div>
         )}
       </div>
@@ -127,53 +129,57 @@ const SliderRow: React.FC<SliderRowProps> = ({
   extraClass = "",
   onChange,
   onReset,
-}) => (
-  <div className="space-y-1">
-    <div className="flex items-center justify-between text-[11px]">
-      <button
-        type="button"
+}) => {
+  const { l } = useI18n();
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-[11px]">
+        <button
+          type="button"
+          onDoubleClick={onReset}
+          title={l("双击标签重置为 0", "Double-click label to reset to 0")}
+          className="text-zinc-300 hover:text-amber-300 transition cursor-pointer"
+        >
+          {label}
+        </button>
+        <EditableNumber
+          value={value}
+          min={min}
+          max={max}
+          step={step}
+          format={() => display}
+          onCommit={onChange}
+          className={`text-[11px] font-medium ${
+            Math.abs(value) > 0.001 ? "text-amber-300" : "text-zinc-500"
+          }`}
+          inputClassName="w-14 text-[11px]"
+          title={l(`点击直接输入「${label}」数值`, `Click to type a value for ${label}`)}
+          ariaLabel={label}
+        />
+      </div>
+      <input
+        type="range"
+        aria-label={label}
         onDoubleClick={onReset}
-        title="双击标签重置为 0"
-        className="text-zinc-300 hover:text-amber-300 transition cursor-pointer"
-      >
-        {label}
-      </button>
-      <EditableNumber
-        value={value}
         min={min}
         max={max}
         step={step}
-        format={() => display}
-        onCommit={onChange}
-        className={`text-[11px] font-medium ${
-          Math.abs(value) > 0.001 ? "text-amber-300" : "text-zinc-500"
-        }`}
-        inputClassName="w-14 text-[11px]"
-        title={`点击直接输入「${label}」数值`}
-        ariaLabel={label}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onMouseUp={(e) => e.currentTarget.blur()}
+        onPointerUp={(e) => e.currentTarget.blur()}
+        className={`oa-scale pro-slider w-full ${extraClass}`}
       />
     </div>
-    <input
-      type="range"
-      aria-label={label}
-      onDoubleClick={onReset}
-      min={min}
-      max={max}
-      step={step}
-      value={value}
-      onChange={(e) => onChange(Number(e.target.value))}
-      onMouseUp={(e) => e.currentTarget.blur()}
-      onPointerUp={(e) => e.currentTarget.blur()}
-      className={`oa-scale pro-slider w-full ${extraClass}`}
-    />
-  </div>
-);
+  );
+};
 
 export const RightInspector: React.FC<RightInspectorProps> = ({
   histogram,
   cropMode,
   setCropMode,
 }) => {
+  const { l } = useI18n();
   const store = usePhotoStore(
     useShallow((s) => ({
       activeAssetId: s.activeAssetId,
@@ -271,12 +277,15 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             }`}
           >
             <Info className="w-3.5 h-3.5" />
-            信息 EXIF
+            {l("信息 EXIF", "EXIF Info")}
           </button>
           <button
             onClick={() => {
               if (!asset) {
-                store.pushToast("请先点击选中一张照片再进行轻量调整", "warn");
+                store.pushToast(
+                  l("请先点击选中一张照片再进行轻量调整", "Select a photo first to make adjustments"),
+                  "warn",
+                );
                 return;
               }
               store.setRightPanelTab("edit");
@@ -290,7 +299,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            轻量调整
+            {l("轻量调整", "Adjust")}
             {hasEdits && (
               <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
             )}
@@ -307,10 +316,13 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           >
             <div className="p-3 bg-white/[0.03] border border-white/[0.07] space-y-1.5">
               <div className="text-[11px] font-semibold text-zinc-200">
-                当前图库概览（未选中照片）
+                {l("当前图库概览（未选中照片）", "Library Overview (No Selection)")}
               </div>
               <div className="text-[11px] text-zinc-400 leading-relaxed">
-                点击任意照片即可查看单张 EXIF 拍摄参数、直方图与轻量调整。
+                {l(
+                  "点击任意照片即可查看单张 EXIF 拍摄参数、直方图与轻量调整。",
+                  "Click any photo to view its EXIF details, histogram, and quick adjustments.",
+                )}
               </div>
             </div>
 
@@ -319,15 +331,21 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     {
-                      label: "素材总数",
-                      val: `${store.scanStats.totalGroups} 张`,
+                      label: l("素材总数", "Total Items"),
+                      val: l(`${store.scanStats.totalGroups} 张`, `${store.scanStats.totalGroups}`),
                     },
                     {
-                      label: "合计容量",
+                      label: l("合计容量", "Total Size"),
                       val: formatBytes(store.scanStats.totalBytes),
                     },
-                    { label: "已标入选", val: `${pickedCount} 张` },
-                    { label: "已标淘汰", val: `${rejectedCount} 张` },
+                    {
+                      label: l("已标入选", "Picked"),
+                      val: l(`${pickedCount} 张`, `${pickedCount}`),
+                    },
+                    {
+                      label: l("已标淘汰", "Rejected"),
+                      val: l(`${rejectedCount} 张`, `${rejectedCount}`),
+                    },
                   ].map((cell) => (
                     <div
                       key={cell.label}
@@ -345,39 +363,40 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
                 <div className="space-y-1.5 bg-white/[0.025] p-3 border border-white/[0.06] text-[11px]">
                   <div className="font-semibold text-zinc-300 mb-1">
-                    格式分布
+                    {l("格式分布", "Format Breakdown")}
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-zinc-400">RAW + JPG/HIF 合并</span>
+                    <span className="text-zinc-400">{l("RAW + JPG/HIF 合并", "RAW + JPG/HIF Pairs")}</span>
                     <span className="text-zinc-200 tabular-nums">
-                      {store.scanStats.pairedCount} 张
+                      {l(`${store.scanStats.pairedCount} 张`, `${store.scanStats.pairedCount}`)}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-zinc-400">纯 RAW</span>
+                    <span className="text-zinc-400">{l("纯 RAW", "RAW Only")}</span>
                     <span className="text-zinc-200 tabular-nums">
-                      {store.scanStats.rawOnlyCount} 张
+                      {l(`${store.scanStats.rawOnlyCount} 张`, `${store.scanStats.rawOnlyCount}`)}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-zinc-400">纯 JPG / HIF</span>
+                    <span className="text-zinc-400">{l("纯 JPG / HIF", "JPG / HIF Only")}</span>
                     <span className="text-zinc-200 tabular-nums">
-                      {store.scanStats.jpgOnlyCount +
-                        store.scanStats.hifOnlyCount}{" "}
-                      张
+                      {l(
+                        `${store.scanStats.jpgOnlyCount + store.scanStats.hifOnlyCount} 张`,
+                        `${store.scanStats.jpgOnlyCount + store.scanStats.hifOnlyCount}`,
+                      )}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-zinc-400">视频文件</span>
+                    <span className="text-zinc-400">{l("视频文件", "Videos")}</span>
                     <span className="text-zinc-200 tabular-nums">
-                      {store.scanStats.videoCount} 条
+                      {l(`${store.scanStats.videoCount} 条`, `${store.scanStats.videoCount}`)}
                     </span>
                   </div>
                   {editedCount > 0 && (
                     <div className="flex justify-between pt-1 border-t border-white/[0.06]">
-                      <span className="text-sky-300">已非破坏性调色</span>
+                      <span className="text-sky-300">{l("已非破坏性调色", "Edited (Non-Destructive)")}</span>
                       <span className="text-sky-200 tabular-nums">
-                        {editedCount} 张
+                        {l(`${editedCount} 张`, `${editedCount}`)}
                       </span>
                     </div>
                   )}
@@ -395,9 +414,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             {asset.kind !== "video" && (
               <div className="oa-stats grid grid-cols-2 gap-2">
                 {[
-                  { label:"焦距", val: asset.exif.focalLength || "—" },
-                  { label: "光圈", val: asset.exif.aperture || "—" },
-                  { label: "快门", val: asset.exif.shutterSpeed || "—" },
+                  { label: l("焦距", "Focal Length"), val: asset.exif.focalLength || "—" },
+                  { label: l("光圈", "Aperture"), val: asset.exif.aperture || "—" },
+                  { label: l("快门", "Shutter"), val: asset.exif.shutterSpeed || "—" },
                   {
                     label: "ISO",
                     val: asset.exif.iso ? `ISO ${asset.exif.iso}` : "—",
@@ -423,18 +442,18 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             <div className="space-y-2 bg-[var(--pv-panel)] p-3 border border-white/[0.06]">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
                 <Camera className="w-3.5 h-3.5 text-amber-400" />
-                器材与拍摄参数
+                {l("器材与拍摄参数", "Camera & Shooting Info")}
               </div>
               <div className="space-y-1.5 text-[11px]">
                 <div className="flex justify-between gap-2">
-                  <span className="text-zinc-500 shrink-0">文件名</span>
+                  <span className="text-zinc-500 shrink-0">{l("文件名", "Filename")}</span>
                   <span className="text-zinc-200 font-medium truncate">
                     {asset.stem}
                   </span>
                 </div>
                 {asset.exif.cameraModel && (
                   <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500 shrink-0">机身</span>
+                    <span className="text-zinc-500 shrink-0">{l("机身", "Camera")}</span>
                     <span className="text-zinc-200 truncate">
                       {asset.exif.cameraModel}
                     </span>
@@ -442,21 +461,21 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 )}
                 {asset.exif.lensModel && (
                   <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500 shrink-0">镜头</span>
+                    <span className="text-zinc-500 shrink-0">{l("镜头", "Lens")}</span>
                     <span className="text-zinc-200 text-right">
                       {asset.exif.lensModel}
                     </span>
                   </div>
                 )}
                 <div className="flex justify-between gap-2">
-                  <span className="text-zinc-500 shrink-0">拍摄时间</span>
+                  <span className="text-zinc-500 shrink-0">{l("拍摄时间", "Captured")}</span>
                   <span className="text-zinc-300 tabular-nums">
                     {asset.capturedAt.replace("T"," ")}
                   </span>
                 </div>
                 {asset.exif.width && asset.exif.height && (
                   <div className="flex justify-between gap-2">
-                    <span className="text-zinc-500 shrink-0">分辨率</span>
+                    <span className="text-zinc-500 shrink-0">{l("分辨率", "Resolution")}</span>
                     <span className="text-zinc-300 tabular-nums">
                       {asset.exif.width} × {asset.exif.height}
                     </span>
@@ -465,15 +484,15 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 {asset.kind === "video" && (
                   <>
                     <div className="flex justify-between gap-2">
-                      <span className="text-zinc-500">时长 / 帧率</span>
+                      <span className="text-zinc-500">{l("时长 / 帧率", "Duration / FPS")}</span>
                       <span className="text-zinc-200 tabular-nums">
-                        {formatDuration(asset.exif.durationSecs)} ·{" "}
+                        {formatDuration(asset.exif.durationSecs)} /{" "}
                         {asset.exif.fps || "—"}
                       </span>
                     </div>
                     {asset.exif.videoCodec && (
                       <div className="flex justify-between gap-2">
-                        <span className="text-zinc-500">编码</span>
+                        <span className="text-zinc-500">{l("编码", "Codec")}</span>
                         <span className="text-zinc-200">
                           {asset.exif.videoCodec}
                         </span>
@@ -487,13 +506,13 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             {/* Paired files breakdown */}
             <div className="space-y-2 bg-[var(--pv-panel)] p-3 border border-white/[0.06]">
               <div className="text-[11px] font-semibold text-zinc-300">
-                成组文件构成
+                {l("成组文件构成", "Grouped Files")}
               </div>
               <div className="space-y-1.5 text-[11px]">
                 {asset.rawPath && (
                   <div className="flex items-center justify-between bg-sky-500/10 border border-sky-500/20 px-2.5 py-1.5">
                     <span className="text-sky-300 font-semibold">
-                      {rawExtensionLabel(asset.rawPath)} 原片
+                      {l(`${rawExtensionLabel(asset.rawPath)} 原片`, `${rawExtensionLabel(asset.rawPath)} Original`)}
                     </span>
                     <span className="text-zinc-300 tabular-nums">
                       {formatBytes(asset.rawSizeBytes)}
@@ -503,7 +522,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 {asset.jpgPath && (
                   <div className="flex items-center justify-between bg-amber-500/10 border border-amber-500/20 px-2.5 py-1.5">
                     <span className="text-amber-300 font-semibold">
-                      JPG 直出
+                      {l("JPG 直出", "Camera JPG")}
                     </span>
                     <span className="text-zinc-300 tabular-nums">
                       {formatBytes(asset.jpgSizeBytes)}
@@ -523,7 +542,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 {asset.videoPath && (
                   <div className="flex items-center justify-between bg-rose-500/10 border border-rose-500/20 px-2.5 py-1.5">
                     <span className="text-rose-300 font-semibold">
-                      视频原片
+                      {l("视频原片", "Original Video")}
                     </span>
                     <span className="text-zinc-300 tabular-nums">
                       {formatBytes(asset.totalSizeBytes)}
@@ -532,7 +551,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 )}
                 {asset.sidecarXml && (
                   <div className="text-[10px] text-zinc-500 px-1">
-                    已关联视频伴随元数据 XML（导出时可选同步拷贝）
+                    {l(
+                      "已关联视频伴随元数据 XML（导出时可选同步拷贝）",
+                      "Linked video sidecar XML (optional copy on export)",
+                    )}
                   </div>
                 )}
               </div>
@@ -543,7 +565,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-white/[0.06] hover:bg-white/[0.11] text-zinc-200 transition"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
-                  外部修图打开
+                  {l("外部修图打开", "Open in Editor")}
                 </button>
                 <button
                   onClick={() => {
@@ -558,7 +580,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         .catch((err) => store.pushToast(String(err), "error"));
                     }
                   }}
-                  title="在 Windows 资源管理器中定位"
+                  title={l("在 Windows 资源管理器中定位", "Show in Explorer")}
                   className="p-1.5 bg-white/[0.06] hover:bg-white/[0.11] text-zinc-200 transition"
                 >
                   <FolderSearch className="w-3.5 h-3.5" />
@@ -570,7 +592,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           </div>
         ) : asset.kind === "video" ? (
           <div className="flex-1 flex items-center justify-center p-6 text-center text-xs text-zinc-500">
-            视频素材暂不支持画面调色，可直接标入选后批量导出。
+            {l(
+              "视频素材暂不支持画面调色，可直接标入选后批量导出。",
+              "Color adjustments are not available for videos yet. You can still pick and batch export them.",
+            )}
           </div>
         ) : (
           /* Quick Non-Destructive Edit Tab */
@@ -582,10 +607,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             <div className="space-y-2.5 pb-3 border-b border-white/[0.06]">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-zinc-300">
-                  旋转与裁剪
+                  {l("旋转与裁剪", "Rotate & Crop")}
                 </span>
                 <span className="text-[10px] text-zinc-500">
-                  无损配方 · 不改原卡
+                  {l("无损配方 / 不改原卡", "Non-destructive / Original untouched")}
                 </span>
               </div>
 
@@ -593,7 +618,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 <button
                   onClick={() => void store.rotateActive(-90)}
                   className="flex items-center justify-center gap-1 py-1.5 bg-white/[0.05] hover:bg-white/[0.1] text-xs text-zinc-200 transition"
-                  title="左转 90° ([)"
+                  title={l("左转 90° ([)", "Rotate 90° CCW ([)")}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   -90°
@@ -601,7 +626,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 <button
                   onClick={() => void store.rotateActive(90)}
                   className="flex items-center justify-center gap-1 py-1.5 bg-white/[0.05] hover:bg-white/[0.1] text-xs text-zinc-200 transition"
-                  title="右转 90° (])"
+                  title={l("右转 90° (])", "Rotate 90° CW (])")}
                 >
                   <RotateCw className="w-3.5 h-3.5" />
                   +90°
@@ -615,14 +640,14 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   }`}
                 >
                   <Crop className="w-3.5 h-3.5" />
-                  {cropMode ?"完成裁剪" :"裁剪框"}
+                  {cropMode ? l("完成裁剪", "Done") : l("裁剪框", "Crop")}
                 </button>
               </div>
 
               {/* Aspect ratio presets */}
               <div className="flex flex-wrap gap-1">
                 {[
-                  { label:"无裁剪", ratio: null },
+                  { label: l("无裁剪", "Original"), ratio: null },
                   { label: "3:2", ratio: 3 / 2 },
                   { label: "4:3", ratio: 4 / 3 },
                   { label: "16:9", ratio: 16 / 9 },
@@ -641,7 +666,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               </div>
 
               <SliderRow
-                label="水平矫正"
+                label={l("水平矫正", "Straighten")}
                 value={recipe.straighten}
                 min={-25}
                 max={25}
@@ -655,10 +680,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             {/* Exposure & White Balance */}
             <div className="space-y-3 pb-3 border-b border-white/[0.06]">
               <div className="text-[11px] font-semibold text-zinc-300">
-                曝光与白平衡
+                {l("曝光与白平衡", "Exposure & White Balance")}
               </div>
               <SliderRow
-                label="曝光 (EV)"
+                label={l("曝光 (EV)", "Exposure (EV)")}
                 value={recipe.exposure}
                 min={-2.5}
                 max={2.5}
@@ -668,7 +693,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 onReset={() => patchRecipe({ exposure: 0 }, true)}
               />
               <SliderRow
-                label="色温 (冷 ↔ 暖)"
+                label={l("色温 (冷 ↔ 暖)", "Temp (Cool ↔ Warm)")}
                 value={recipe.temperature}
                 min={-100}
                 max={100}
@@ -679,7 +704,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 onReset={() => patchRecipe({ temperature: 0 }, true)}
               />
               <SliderRow
-                label="色调 (绿 ↔ 品红)"
+                label={l("色调 (绿 ↔ 品红)", "Tint (Green ↔ Magenta)")}
                 value={recipe.tint}
                 min={-100}
                 max={100}
@@ -694,10 +719,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             {/* Tone & Color */}
             <div className="space-y-3">
               <div className="text-[11px] font-semibold text-zinc-300">
-                光影与色彩
+                {l("光影与色彩", "Tone & Color")}
               </div>
               <SliderRow
-                label="高光"
+                label={l("高光", "Highlights")}
                 value={recipe.highlights}
                 min={-100}
                 max={100}
@@ -707,7 +732,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 onReset={() => patchRecipe({ highlights: 0 }, true)}
               />
               <SliderRow
-                label="阴影"
+                label={l("阴影", "Shadows")}
                 value={recipe.shadows}
                 min={-100}
                 max={100}
@@ -717,7 +742,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 onReset={() => patchRecipe({ shadows: 0 }, true)}
               />
               <SliderRow
-                label="对比度"
+                label={l("对比度", "Contrast")}
                 value={recipe.contrast}
                 min={-100}
                 max={100}
@@ -727,7 +752,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 onReset={() => patchRecipe({ contrast: 0 }, true)}
               />
               <SliderRow
-                label="饱和度"
+                label={l("饱和度", "Saturation")}
                 value={recipe.saturation}
                 min={-100}
                 max={100}
@@ -745,7 +770,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 className="flex items-center justify-center gap-1 py-1.5 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 transition"
               >
                 <Copy className="w-3 h-3" />
-                复制参数
+                {l("复制参数", "Copy Edits")}
               </button>
               <button
                 onClick={() => void store.pasteRecipeToSelection()}
@@ -753,7 +778,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 className="flex items-center justify-center gap-1 py-1.5 bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-40 text-zinc-300 transition"
               >
                 <ClipboardPaste className="w-3 h-3" />
-                粘贴参数
+                {l("粘贴参数", "Paste Edits")}
               </button>
               <button
                 onMouseDown={() => store.setShowBeforeAfter(true)}
@@ -763,19 +788,19 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 className="flex items-center justify-center gap-1 py-1.5 bg-white/[0.05] hover:bg-sky-500/20 disabled:opacity-40 text-sky-300 transition"
               >
                 <Eye className="w-3 h-3" />
-                按住看原图 (\)
+                {l("按住看原图 (\\)", "Hold Original (\\)")}
               </button>
               <button
                 onClick={() => {
                   setCropMode(false);
                   store.updateActiveEditRecipe(null, true);
-                  store.pushToast("已重置该照片的所有调整");
+                  store.pushToast(l("已重置该照片的所有调整", "Reset all adjustments for this photo"));
                 }}
                 disabled={!hasEdits}
                 className="flex items-center justify-center gap-1 py-1.5 bg-white/[0.05] hover:bg-rose-500/20 disabled:opacity-40 text-rose-300 transition"
               >
                 <Undo2 className="w-3 h-3" />
-                重置全部
+                {l("重置全部", "Reset All")}
               </button>
             </div>
           </div>

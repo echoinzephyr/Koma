@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { BookOpen, BookPlus, Check, Loader2, Plus, X } from "lucide-react";
+import { useI18n } from "../i18n/useI18n";
 import { usePhotoStore } from "../store/usePhotoStore";
 import { albumCoverUrl } from "../types/media";
 
 export const AlbumPickerModal: React.FC = () => {
   const store = usePhotoStore();
-  const en = store.settings.uiLanguage === "en";
+  const { isEn, l } = useI18n();
 
   const pickedIds = useMemo(
     () => store.assets.filter((a) => a.flag === "picked").map((a) => a.id),
@@ -23,8 +24,9 @@ export const AlbumPickerModal: React.FC = () => {
       if (seg && !/^[A-Z]:$/i.test(seg)) return seg;
     }
     const firstDate = store.dateBuckets[0]?.date;
-    return firstDate || `${new Date().getFullYear()} 影集`;
-  }, [store.rootPath, store.dateBuckets]);
+    const year = new Date().getFullYear();
+    return firstDate || l(`${year} 影集`, `${year} Album`);
+  }, [store.rootPath, store.dateBuckets, isEn]);
 
   useEffect(() => {
     if (!store.albumPickerOpen) return;
@@ -61,11 +63,11 @@ export const AlbumPickerModal: React.FC = () => {
     e.preventDefault();
     const clean = title.trim();
     if (!clean) {
-      store.pushToast(en ? "Enter an album title" : "请输入影集名称", "warn");
+      store.pushToast(l("请输入影集名称", "Enter an album title"), "warn");
       return;
     }
     if (targetIds.length === 0) {
-      store.pushToast(en ? "No photos selected" : "请先选择要编入的照片", "warn");
+      store.pushToast(l("请先选择要编入的照片", "No photos selected"), "warn");
       return;
     }
     setBusy(true);
@@ -81,7 +83,7 @@ export const AlbumPickerModal: React.FC = () => {
 
   const handleAddToExisting = async (albumId: string) => {
     if (targetIds.length === 0) {
-      store.pushToast(en ? "No photos selected" : "请先选择要编入的照片", "warn");
+      store.pushToast(l("请先选择要编入的照片", "No photos selected"), "warn");
       return;
     }
     setBusy(true);
@@ -101,7 +103,7 @@ export const AlbumPickerModal: React.FC = () => {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={en ? "Add to album" : "编入影集"}
+        aria-label={l("编入影集", "Add to album")}
         onClick={(e) => e.stopPropagation()}
         className="pv-modal-in w-full max-w-md bg-[var(--pv-panel)] border border-white/[0.12] flex flex-col max-h-[85vh] overflow-hidden"
       >
@@ -109,13 +111,14 @@ export const AlbumPickerModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <BookPlus className="w-4 h-4 text-amber-400" />
             <h2 className="text-sm font-semibold text-zinc-100">
-              {en ? "Add to Album" : "编入虚拟影集"}
+              {l("编入虚拟影集", "Add to Album")}
             </h2>
           </div>
           <button
             type="button"
             disabled={busy}
             onClick={() => store.closeAlbumPicker()}
+            aria-label={l("关闭", "Close")}
             className="p-1 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition"
           >
             <X className="w-4 h-4" />
@@ -127,7 +130,7 @@ export const AlbumPickerModal: React.FC = () => {
           {store.assets.length > 0 && (
             <div className="flex items-center justify-between gap-2">
               <span className="text-zinc-400">
-                {en ? "Photos to add" : "编入范围"}
+                {l("编入范围", "Photos to add")}
               </span>
               <div className="inline-flex border border-white/[0.1] bg-[var(--pv-input)]">
                 <button
@@ -139,7 +142,7 @@ export const AlbumPickerModal: React.FC = () => {
                       : "text-zinc-400 hover:text-zinc-100"
                   }`}
                 >
-                  {en ? "Selected" : "当前选中"} ({store.albumPickerAssetIds.length})
+                  {l("当前选中", "Selected")} ({store.albumPickerAssetIds.length})
                 </button>
                 {pickedIds.length > 0 && (
                   <button
@@ -151,7 +154,7 @@ export const AlbumPickerModal: React.FC = () => {
                         : "text-zinc-400 hover:text-zinc-100"
                     }`}
                   >
-                    {en ? "All Picked" : "全部入选"} ({pickedIds.length})
+                    {l("全部入选", "All Picked")} ({pickedIds.length})
                   </button>
                 )}
               </div>
@@ -161,7 +164,7 @@ export const AlbumPickerModal: React.FC = () => {
           {/* Create new album */}
           <form onSubmit={(e) => void handleCreate(e)} className="space-y-2.5 pb-3 border-b border-white/[0.08]">
             <div className="text-[11px] font-semibold text-zinc-300">
-              {en ? "Create new album" : "新建影集"}
+              {l("新建影集", "Create new album")}
             </div>
             <div className="grid grid-cols-1 gap-2">
               <input
@@ -170,7 +173,7 @@ export const AlbumPickerModal: React.FC = () => {
                 disabled={busy}
                 onChange={(e) => setTitle(e.target.value)}
                 onKeyDown={(e) => e.stopPropagation()}
-                placeholder={en ? "Album title" : "影集名称（如 湘南海岸）"}
+                placeholder={l("影集名称（如 湘南海岸）", "Album title")}
                 className="w-full px-3 py-2 bg-[var(--pv-input)] border border-white/[0.1] text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400/70"
                 autoFocus
               />
@@ -180,7 +183,7 @@ export const AlbumPickerModal: React.FC = () => {
                 disabled={busy}
                 onChange={(e) => setSubtitle(e.target.value)}
                 onKeyDown={(e) => e.stopPropagation()}
-                placeholder={en ? "Subtitle / Date (optional)" : "副标题或日期（选填，如 2026-12）"}
+                placeholder={l("副标题或日期（选填，如 2026-12）", "Subtitle / Date (optional)")}
                 className="w-full px-3 py-1.5 bg-[var(--pv-input)] border border-white/[0.1] text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400/70"
               />
             </div>
@@ -194,24 +197,25 @@ export const AlbumPickerModal: React.FC = () => {
               ) : (
                 <Plus className="w-3.5 h-3.5" />
               )}
-              {en
-                ? `Create & add ${targetIds.length} photo(s)`
-                : `新建并编入 ${targetIds.length} 张（不复制原片）`}
+              {l(
+                `新建并编入 ${targetIds.length} 张（不复制原片）`,
+                `Create & add ${targetIds.length} photo(s)`,
+              )}
             </button>
           </form>
 
           {/* Existing albums */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-300">
-              <span>{en ? "Add to existing album" : "加入已有影集"}</span>
+              <span>{l("加入已有影集", "Add to existing album")}</span>
               <span className="text-zinc-500 font-normal tabular-nums">
-                {store.albums.length} {en ? "albums" : "本"}
+                {store.albums.length} {l("本", "albums")}
               </span>
             </div>
 
             {store.albums.length === 0 ? (
               <div className="py-4 text-center text-zinc-500 border border-dashed border-white/[0.08]">
-                {en ? "No albums yet" : "还没有已创建的影集"}
+                {l("还没有已创建的影集", "No albums yet")}
               </div>
             ) : (
               <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
@@ -240,7 +244,7 @@ export const AlbumPickerModal: React.FC = () => {
                       </div>
                       <div className="text-[10.5px] text-zinc-400 flex items-center gap-2 mt-0.5 tabular-nums">
                         <span className="font-mono">{alb.serialCode}</span>
-                        <span>{alb.itemCount} {en ? "frames" : "张"}</span>
+                        <span>{alb.itemCount} {l("张", "frames")}</span>
                         {alb.subtitle && (
                           <span className="truncate">{alb.subtitle}</span>
                         )}

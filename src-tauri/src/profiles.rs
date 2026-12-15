@@ -14,6 +14,7 @@ use crate::storage_device::HardwareKind;
 
 const BUILTIN_SONY_TOML: &str = include_str!("profiles/sony.toml");
 const BUILTIN_NIKON_TOML: &str = include_str!("profiles/nikon.toml");
+const BUILTIN_TEMPLATE_TOML: &str = include_str!("profiles/template.example.toml");
 
 const DEFAULT_MAX_PREVIEW_MB: u64 = 24;
 
@@ -81,8 +82,16 @@ fn default_screen() -> [[f32; 2]; 4] {
     [[0.10, 0.34], [0.67, 0.34], [0.67, 0.89], [0.10, 0.89]]
 }
 
+fn default_enabled() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct BrandProfile {
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub template: bool,
     pub id: String,
     pub name: String,
     pub badge: Option<String>,
@@ -207,11 +216,17 @@ impl LoadedProfiles {
                         .file_name()
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_else(|| path.display().to_string());
+                    if is_ignored_profile_filename(&fname) {
+                        continue;
+                    }
                     match fs::read_to_string(&path)
                         .map_err(|e| e.to_string())
                         .and_then(|text| toml::from_str::<BrandProfile>(&text).map_err(|e| e.to_string()))
                     {
                         Ok(profile) => {
+                            if !profile.enabled || profile.template {
+                                continue;
+                            }
                             let id = normalize_id(&profile.id);
                             if id.is_empty() {
                                 warnings.push(ProfileWarning {
@@ -247,6 +262,16 @@ impl LoadedProfiles {
 
 fn normalize_id(raw: &str) -> String {
     raw.trim().to_ascii_lowercase()
+}
+
+/// Template / draft filenames skipped silently so reference files never load as brands or emit warnings.
+pub fn is_ignored_profile_filename(filename: &str) -> bool {
+    let lower = filename.trim().to_ascii_lowercase();
+    lower.starts_with('_')
+        || lower.starts_with('.')
+        || lower.ends_with(".example.toml")
+        || lower.ends_with(".template.toml")
+        || lower.ends_with(".sample.toml")
 }
 
 fn merge_unique_ci(dst: &mut Vec<String>, src: Vec<String>) {
@@ -402,9 +427,10 @@ pub fn export_sample_profile(profiles_dir: &Path, brand_id: &str) -> Result<Path
     fs::create_dir_all(profiles_dir)
         .map_err(|e| format!("无法创建配置目录 {}: {e}", profiles_dir.display()))?;
     let (filename, content) = match brand_id.trim().to_ascii_lowercase().as_str() {
+        "template" | "full" | "example" => ("_template.example.toml", BUILTIN_TEMPLATE_TOML),
         "nikon" => ("nikon.toml", BUILTIN_NIKON_TOML),
         "sony" => ("sony.toml", BUILTIN_SONY_TOML),
-        other => return Err(format!("未知的内置模板品牌: {other}")),
+        other => return Err(format!("未知的内置模板类型: {other}")),
     };
     let dst = profiles_dir.join(filename);
     fs::write(&dst, content).map_err(|e| format!("写入示例配置失败: {e}"))?;
@@ -689,5 +715,45 @@ aliases = ["Canon EOS R5m2"]
         let probe2 = probe_camera_card(tmp2.path());
         assert_eq!(probe2.brand_id.as_deref(), Some("nikon"));
         assert!(probe2.has_dcim);
+    }
+
+    #[test]
+    fn full_template_parses_cleanly_and_is_never_loaded_as_active_brand() {
+        let parsed: BrandProfile =
+            toml::from_str(BUILTIN_TEMPLATE_TOML).expect("built-in full template must be valid TOML");
+        assert!(!parsed.enabled);
+        assert!(parsed.template);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let profiles = tmp.path().join("profiles");
+        let exported = export_sample_profile(&profiles, "template").unwrap();
+        assert_eq!(
+            exported.file_name().and_then(|s| s.to_str()),
+            Some("_template.example.toml")
+        );
+
+        // 1) Exported _template.example.toml must be ignored cleanly (0 warnings, 0 external overrides)
+        let loaded = LoadedProfiles::load(Some(profiles.clone()));
+        assert_eq!(loaded.external_file_count, 0);
+        assert!(loaded.warnings.is_empty());
+        assert!(!loaded.brands.iter().any(|b| b.id == "canon"));
+
+        // 2) Even if copied/renamed to canon.toml without flipping enabled/template, it must still be skipped
+        let renamed = profiles.join("canon.toml");
+        fs::copy(&exported, &renamed).unwrap();
+        let loaded_still_disabled = LoadedProfiles::load(Some(profiles.clone()));
+        assert_eq!(loaded_still_disabled.external_file_count, 0);
+        assert!(loaded_still_disabled.warnings.is_empty());
+        assert!(!loaded_still_disabled.brands.iter().any(|b| b.id == "canon"));
+
+        // 3) Once user flips enabled = true and template = false, canon loads cleanly
+        let activated = BUILTIN_TEMPLATE_TOML
+            .replace("enabled = false", "enabled = true")
+            .replace("template = true", "template = false");
+        fs::write(&renamed, activated).unwrap();
+        let loaded_active = LoadedProfiles::load(Some(profiles));
+        assert_eq!(loaded_active.external_file_count, 1);
+        assert!(loaded_active.warnings.is_empty());
+        assert!(loaded_active.brands.iter().any(|b| b.id == "canon"));
     }
 }

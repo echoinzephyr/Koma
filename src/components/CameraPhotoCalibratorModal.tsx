@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Loader2, RotateCcw, Sparkles, Upload, Wand2, X } from "lucide-react";
 import * as api from "../lib/api";
+import { useI18n } from "../i18n/useI18n";
 import type { CameraModelSpec, PreparedCameraPhotoMeta, ScreenQuad } from "../types/media";
 
 interface CameraPhotoCalibratorModalProps {
@@ -19,7 +20,8 @@ const DEFAULT_QUAD: ScreenQuad = [
   [0.12, 0.88],
 ];
 
-const CORNER_LABELS = ["左上 TL", "右上 TR", "右下 BR", "左下 BL"] as const;
+const CORNER_LABELS_ZH = ["左上 TL", "右上 TR", "右下 BR", "左下 BL"] as const;
+const CORNER_LABELS_EN = ["Top-Left (TL)", "Top-Right (TR)", "Bottom-Right (BR)", "Bottom-Left (BL)"] as const;
 
 export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProps> = ({
   open,
@@ -29,6 +31,8 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
   onSaved,
   onNotify,
 }) => {
+  const { isEn, l } = useI18n();
+  const cornerLabels = isEn ? CORNER_LABELS_EN : CORNER_LABELS_ZH;
   const isAttachMode = Boolean(targetCamera);
 
   const [sourcePath, setSourcePath] = useState("");
@@ -90,7 +94,13 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
       setPreparedMeta(meta);
       setQuad(meta.detectedScreenQuad);
     } catch (err) {
-      onNotify(`自动抠图预处理失败: ${String(err)}`, "error");
+      onNotify(
+        l(
+          `自动抠图预处理失败: ${String(err)}`,
+          `Auto cutout preprocessing failed: ${String(err)}`,
+        ),
+        "error",
+      );
     } finally {
       if (id === requestId.current) setPreparing(false);
     }
@@ -105,7 +115,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
         selected
           .split(/[\\/]/)
           .pop()
-          ?.replace(/\.(png|jpe?g|webp)$/i, "") ?? "自定义机身";
+          ?.replace(/\.(png|jpe?g|webp)$/i, "") ?? l("自定义机身", "Custom Camera");
       setDisplayName(stem);
     }
     await runPrepare(selected, autoRemoveBg);
@@ -169,11 +179,17 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
 
   const handleSave = async () => {
     if (!sourcePath.trim()) {
-      onNotify("请先选择相机机背产品图（支持白底 JPG / PNG / WebP）", "warn");
+      onNotify(
+        l(
+          "请先选择相机机背产品图（支持白底 JPG / PNG / WebP）",
+          "Please select a rear camera photo first (white-background JPG / PNG / WebP supported)",
+        ),
+        "warn",
+      );
       return;
     }
     if (!isAttachMode && !displayName.trim()) {
-      onNotify("请填写机型名称", "warn");
+      onNotify(l("请填写机型名称", "Please enter a camera model name"), "warn");
       return;
     }
     setSaving(true);
@@ -186,7 +202,13 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
           screenQuad: quad,
           autoRemoveBg,
         });
-        onNotify(`已为 ${updated.displayName} 绑定实机透明素材`, "success");
+        onNotify(
+          l(
+            `已为 ${updated.displayName} 绑定实机透明素材`,
+            `Attached real body photo for ${updated.displayName}`,
+          ),
+          "success",
+        );
       } else {
         const aliasList = aliases
           .split(/[,，\n]/)
@@ -199,12 +221,21 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
           screenQuad: quad,
           exifAliases: aliasList,
         });
-        onNotify(`已导入自定义机身 ${updated.displayName}`, "success");
+        onNotify(
+          l(
+            `已导入自定义机身 ${updated.displayName}`,
+            `Imported custom camera ${updated.displayName}`,
+          ),
+          "success",
+        );
       }
       onSaved(updated);
       onClose();
     } catch (err) {
-      onNotify(`保存机身素材失败: ${String(err)}`, "error");
+      onNotify(
+        l(`保存机身素材失败: ${String(err)}`, `Failed to save camera asset: ${String(err)}`),
+        "error",
+      );
     } finally {
       setSaving(false);
     }
@@ -219,13 +250,17 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
             <Sparkles className="w-4 h-4 text-amber-400" />
             <span className="text-sm font-semibold text-zinc-100">
               {targetCamera
-                ? `为 ${targetCamera.displayName} 绑定实机背面图`
-                : "导入自定义相机机身素材"}
+                ? l(
+                    `为 ${targetCamera.displayName} 绑定实机背面图`,
+                    `Attach Rear Photo for ${targetCamera.displayName}`,
+                  )
+                : l("导入自定义相机机身素材", "Import Custom Camera Body")}
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={l("关闭", "Close")}
             className="p-1 text-zinc-400 hover:text-white hover:bg-white/[0.08]"
           >
             <X className="w-4 h-4" />
@@ -246,7 +281,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
               ) : (
                 <Upload className="w-3.5 h-3.5" />
               )}
-              选择机背产品图
+              {l("选择机背产品图", "Choose Rear Camera Photo")}
             </button>
 
             <label className="flex items-center gap-2 px-3 py-1.5 bg-white/[0.04] border border-white/[0.08] cursor-pointer">
@@ -256,23 +291,26 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                 onChange={(e) => void handleToggleAutoBg(e.target.checked)}
                 className="accent-amber-400"
               />
-              <span className="text-zinc-200">自动去除白底并紧致裁切</span>
+              <span className="text-zinc-200">
+                {l("自动去除白底并紧致裁切", "Auto-remove white background & trim")}
+              </span>
             </label>
 
             {preparedMeta && (
               <span className="ml-auto text-[11px] text-emerald-300 flex items-center gap-1">
                 <Wand2 className="w-3.5 h-3.5" />
                 {preparedMeta.removedBackground
-                  ? "已自动去底并定位屏幕"
-                  : "已保留透明通道并定位屏幕"}
+                  ? l("已自动去底并定位屏幕", "Background removed & screen detected")
+                  : l("已保留透明通道并定位屏幕", "Transparency kept & screen detected")}
               </span>
             )}
           </div>
 
           <p className="text-[11px] text-zinc-400 leading-relaxed">
-            直接从索尼、富士、松下、尼康、佳能、哈苏官网保存机背白底 JPG / PNG / WebP 即可，Koma
-            会自动去除白底并识别屏幕区域；你也可以直接拖动下方 4
-            个琥珀色角点精准贴合翻转屏或斜角屏。
+            {l(
+              "直接从索尼、富士、松下、尼康、佳能、哈苏官网保存机背白底 JPG / PNG / WebP 即可，Koma 会自动去除白底并识别屏幕区域；你也可以直接拖动下方 4 个琥珀色角点精准贴合翻转屏或斜角屏。",
+              "Save a white-background rear product photo (JPG / PNG / WebP) from Sony, Fujifilm, Lumix, Nikon, Canon, or Hasselblad. Koma automatically removes the background and detects the LCD screen; you can also drag the 4 amber corner handles below for tilted or articulated screens.",
+            )}
           </p>
 
           {/* Interactive 4-Corner Visual Drag Calibrator */}
@@ -280,7 +318,12 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
             {preparing ? (
               <div className="flex flex-col items-center gap-2 text-zinc-400 py-14">
                 <Loader2 className="w-6 h-6 animate-spin text-amber-400" />
-                <span>正在自动去除白底并识别屏幕四角...</span>
+                <span>
+                  {l(
+                    "正在自动去除白底并识别屏幕四角...",
+                    "Removing background and detecting screen corners...",
+                  )}
+                </span>
               </div>
             ) : previewImg ? (
               <div className="space-y-3 w-full flex flex-col items-center">
@@ -295,7 +338,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                   }}
                 >
                   <img
-                    alt="屏幕校准预览"
+                    alt={l("屏幕校准预览", "Screen calibration preview")}
                     src={previewImg}
                     draggable={false}
                     className="block max-w-full max-h-[300px] w-auto h-auto"
@@ -303,14 +346,17 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
 
                   {!valid && (
                     <p className="absolute top-1 left-2 text-rose-300 bg-black/80 text-xs">
-                      请按顺时针排列四角
+                      {l("请按顺时针排列四角", "Arrange the 4 corners clockwise")}
                     </p>
                   )}
                   {quad.map(([nx, ny], idx) => (
                     <button
-                      key={CORNER_LABELS[idx]}
+                      key={CORNER_LABELS_ZH[idx]}
                       type="button"
-                      title={`拖动调整 ${CORNER_LABELS[idx]}`}
+                      title={l(
+                        `拖动调整 ${cornerLabels[idx]}`,
+                        `Drag to adjust ${cornerLabels[idx]}`,
+                      )}
                       onPointerDown={(e) => {
                         e.preventDefault();
                         setDraggingCorner(idx);
@@ -332,7 +378,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
 
                 <div className="flex items-center gap-3 text-[11px] text-zinc-400">
                   <span>
-                    尺寸 {preparedMeta?.width} × {preparedMeta?.height}
+                    {l("尺寸", "Size")} {preparedMeta?.width} × {preparedMeta?.height}
                   </span>
                   <button
                     type="button"
@@ -342,7 +388,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                     className="flex items-center gap-1 px-2 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    恢复自动识别位置
+                    {l("恢复自动识别位置", "Reset to Auto-Detected")}
                   </button>
                   <button
                     type="button"
@@ -354,7 +400,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                     }}
                     className="px-2 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200"
                   >
-                    拉直为矩形
+                    {l("拉直为矩形", "Straighten Rectangle")}
                   </button>
                 </div>
               </div>
@@ -365,9 +411,17 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
                 className="flex flex-col items-center gap-2.5 py-12 px-8 border border-dashed border-white/[0.15] hover:border-amber-400/50 text-zinc-400 hover:text-zinc-200 transition"
               >
                 <Upload className="w-7 h-7 text-amber-400/80" />
-                <span className="font-medium">点击选择机背产品图开始自动抠图与校准</span>
+                <span className="font-medium">
+                  {l(
+                    "点击选择机背产品图开始自动抠图与校准",
+                    "Click to select a rear camera photo for auto-cutout & calibration",
+                  )}
+                </span>
                 <span className="text-[10px] text-zinc-500">
-                  支持官网白底 JPG / PNG / WebP 或已抠好的透明 PNG
+                  {l(
+                    "支持官网白底 JPG / PNG / WebP 或已抠好的透明 PNG",
+                    "Supports white-background JPG / PNG / WebP or transparent PNG",
+                  )}
                 </span>
               </button>
             )}
@@ -377,34 +431,37 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
           {!isAttachMode && (
             <div className="grid grid-cols-2 gap-3">
               <label className="space-y-1">
-                <span className="text-[11px] text-zinc-400">机型名称</span>
+                <span className="text-[11px] text-zinc-400">{l("机型名称", "Camera Model")}</span>
                 <input
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="例如 SIGMA fp L"
+                  placeholder={l("例如 SIGMA fp L", "e.g. SIGMA fp L")}
                   className="w-full px-2.5 py-1.5 bg-white/[0.05] border border-white/[0.1] text-zinc-100"
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[11px] text-zinc-400">品牌标识</span>
+                <span className="text-[11px] text-zinc-400">{l("品牌标识", "Brand")}</span>
                 <input
                   type="text"
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
-                  placeholder="例如 SIGMA"
+                  placeholder={l("例如 SIGMA", "e.g. SIGMA")}
                   className="w-full px-2.5 py-1.5 bg-white/[0.05] border border-white/[0.1] text-zinc-100"
                 />
               </label>
               <label className="col-span-2 space-y-1">
                 <span className="text-[11px] text-zinc-400">
-                  EXIF 自动匹配别名（逗号分隔，可选）
+                  {l(
+                    "EXIF 自动匹配别名（逗号分隔，可选）",
+                    "EXIF Auto-Match Aliases (comma-separated, optional)",
+                  )}
                 </span>
                 <input
                   type="text"
                   value={aliases}
                   onChange={(e) => setAliases(e.target.value)}
-                  placeholder="例如 SIGMA fp L, FP L"
+                  placeholder={l("例如 SIGMA fp L, FP L", "e.g. SIGMA fp L, FP L")}
                   className="w-full px-2.5 py-1.5 bg-white/[0.05] border border-white/[0.1] text-zinc-100"
                 />
               </label>
@@ -419,7 +476,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
             onClick={onClose}
             className="px-4 py-1.5 bg-white/[0.06] hover:bg-white/[0.1] text-xs text-zinc-300"
           >
-            取消
+            {l("取消", "Cancel")}
           </button>
           <button
             type="button"
@@ -432,7 +489,7 @@ export const CameraPhotoCalibratorModal: React.FC<CameraPhotoCalibratorModalProp
             ) : (
               <Check className="w-3.5 h-3.5" />
             )}
-            保存并应用到画布
+            {l("保存并应用到画布", "Save & Apply to Canvas")}
           </button>
         </div>
       </div>

@@ -15,8 +15,10 @@ import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
 import { kindBadge, mediaUrl } from "../types/media";
 import { Filmstrip } from "./Filmstrip";
 import { NativePhoto } from "./NativePhoto";
+import { useI18n } from "../i18n/useI18n";
 
 export const CompareView: React.FC = () => {
+  const { l } = useI18n();
   const store = usePhotoStore();
   const filtered = selectFilteredAssets(store);
 
@@ -112,12 +114,14 @@ export const CompareView: React.FC = () => {
   if (compareAssets.length < 2) {
     return (
       <div className="flex-1 h-full darkroom-canvas flex flex-col items-center justify-center p-8 text-center">
-        <div className="text-sm text-zinc-300">请在网格中至少选择 2 张照片进行并排对比</div>
+        <div className="text-sm text-zinc-300">
+          {l("请在网格中至少选择 2 张照片进行并排对比", "Select at least 2 photos in the gallery to compare side by side")}
+        </div>
         <button
           onClick={() => store.setViewMode("grid")}
           className="mt-3 px-3.5 py-1.5 bg-amber-500 text-[var(--pv-accent-fg)] text-xs font-semibold"
         >
-          返回网格
+          {l("返回网格", "Back to Gallery")}
         </button>
       </div>
     );
@@ -132,17 +136,17 @@ export const CompareView: React.FC = () => {
       <div className="oa-controls h-10 shrink-0 px-4 bg-[var(--pv-topbar)] border-b border-white/[0.06] flex items-center justify-between text-xs">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-zinc-200">
-            连拍并排对比 ({compareAssets.length} 张)
+            {l(`连拍并排对比 (${compareAssets.length} 张)`, `Side-by-Side Compare (${compareAssets.length})`)}
           </span>
           <span className="text-[11px] text-zinc-500">
-            按 Z 快速放大，按 1:1 查看原始像素
+            {l("按 Z 快速放大，按 1:1 查看原始像素", "Press Z to zoom, or 1:1 for native pixels")}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             onClick={() => store.toggleFocusPeaking()}
-            title="实时峰值对焦轮廓 (A) — 快速看出哪张最锐"
+            title={l("实时峰值对焦轮廓 (A) — 快速看出哪张最锐", "Real-time focus peaking (A) — spot the sharpest frame")}
             style={
               store.focusPeaking
                 ? {
@@ -159,12 +163,12 @@ export const CompareView: React.FC = () => {
             }`}
           >
             <Focus className="w-3.5 h-3.5" />
-            峰值对焦
+            {l("峰值对焦", "Peaking")}
           </button>
 
           <button
             onClick={() => store.toggleShowClipping()}
-            title="过曝/死黑斑马纹提示 (H)"
+            title={l("过曝/死黑斑马纹提示 (H)", "Highlight/shadow clipping zebra (H)")}
             className={`flex items-center gap-1 px-2.5 py-1 border text-xs transition ${
               store.showClipping
                 ? "bg-rose-500/20 border-rose-500/45 text-rose-300 font-medium"
@@ -172,7 +176,7 @@ export const CompareView: React.FC = () => {
             }`}
           >
             <Sun className="w-3.5 h-3.5" />
-            过曝
+            {l("过曝", "Clipping")}
           </button>
 
           <button
@@ -188,11 +192,11 @@ export const CompareView: React.FC = () => {
             ) : (
               <Link2Off className="w-3.5 h-3.5" />
             )}
-            {store.compareSyncLocked ?"联动缩放已锁定" : "独立缩放"}
+            {store.compareSyncLocked ? l("联动缩放已锁定", "Sync Zoom Locked") : l("独立缩放", "Independent Zoom")}
           </button>
 
           <button
-            title="按原始像素查焦 (1:1)"
+            title={l("按原始像素查焦 (1:1)", "Inspect at 1:1 native pixels")}
             aria-pressed={pixelView}
             onClick={() => {
               setSharedPan({ x: 0, y: 0 });
@@ -223,7 +227,7 @@ export const CompareView: React.FC = () => {
               }}
               className="px-1.5 text-[11px] tabular-nums text-zinc-200"
             >
-              {pixelView ? "100%" : sharedZoom <= 1.02 ? "适应" : `${Math.round(sharedZoom * 100)}%`}
+              {pixelView ? "100%" : sharedZoom <= 1.02 ? l("适应", "Fit") : `${Math.round(sharedZoom * 100)}%`}
             </button>
             <button
               onClick={() => applyZoom(compareAssets[0].id, sharedZoom * 1.3)}
@@ -275,7 +279,7 @@ export const CompareView: React.FC = () => {
                       asset.exif.iso ? `ISO ${asset.exif.iso}` : null,
                     ]
                       .filter(Boolean)
-                      .join(" · ")}
+                      .join(" / ")}
                   </span>
                 </div>
 
@@ -313,7 +317,7 @@ export const CompareView: React.FC = () => {
                         ? "bg-emerald-500 text-zinc-950"
                         : "bg-white/[0.06] text-zinc-300 hover:bg-emerald-500/30"
                     }`}
-                    title="入选"
+                    title={l("入选", "Pick")}
                   >
                     <PickMark/>
                   </button>
@@ -330,7 +334,7 @@ export const CompareView: React.FC = () => {
                         ? "bg-rose-500 text-white"
                         : "bg-white/[0.06] text-zinc-300 hover:bg-rose-500/30"
                     }`}
-                    title="淘汰"
+                    title={l("淘汰", "Reject")}
                   >
                     <X className="w-3 h-3" />
                   </button>

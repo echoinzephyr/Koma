@@ -39,12 +39,13 @@ const ZH_CN = {
   "settings.languageDesc": "切换简体中文或英文界面（即时生效）",
   "settings.surfaceLight": "浅色画廊",
   "settings.surfaceLightDesc": "高对比度明亮画廊界面，适合日间检视",
-  "settings.tab.appearance": "外观与画廊",
-  "settings.tab.culling": "选片与操控",
-  "settings.tab.transfer": "发图与导出",
-  "settings.tab.tools": "外部工具与 MCP",
+  "settings.tab.appearance": "浏览与外观",
+  "settings.tab.culling": "选片与交互",
+  "settings.tab.transfer": "发图与归档",
+  "settings.tab.tools": "工具与 MCP",
   "settings.tab.storage": "缓存与存储",
-  "settings.tab.about": "关于 Koma",
+  "settings.tab.update": "软件更新",
+  "settings.tab.about": "配置与关于",
 } as const;
 
 export type I18nKey = keyof typeof ZH_CN;
@@ -88,12 +89,13 @@ const EN: Record<I18nKey, string> = {
   "settings.languageDesc": "Switch between Simplified Chinese and English immediately",
   "settings.surfaceLight": "Light Gallery",
   "settings.surfaceLightDesc": "High-contrast bright gallery palette for daylight review",
-  "settings.tab.appearance": "Appearance & Gallery",
+  "settings.tab.appearance": "Appearance",
   "settings.tab.culling": "Culling & Controls",
-  "settings.tab.transfer": "Share & Export",
-  "settings.tab.tools": "External Tools & MCP",
+  "settings.tab.transfer": "Share & Archive",
+  "settings.tab.tools": "Tools & MCP",
   "settings.tab.storage": "Cache & Storage",
-  "settings.tab.about": "About Koma",
+  "settings.tab.update": "Software Update",
+  "settings.tab.about": "Config & About",
 };
 
 const DICTIONARIES: Record<UiLanguage, Record<I18nKey, string>> = {
@@ -118,4 +120,8 @@ export function translate(
     }
   }
   return text;
+}
+
+export function pickText(lang: UiLanguage | string | undefined, zh: string, en: string): string {
+  return normalizeUiLanguage(lang) === "en" ? en : zh;
 }

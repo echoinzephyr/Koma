@@ -4,12 +4,14 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronLeft, ChevronRight, Crosshair, Film, X } from "lucide-react";
 import { selectFilteredAssets, usePhotoStore } from "../store/usePhotoStore";
 import { mediaUrl } from "../types/media";
+import { useI18n } from "../i18n/useI18n";
 
 const ITEM_WIDTH = 84;
 const ITEM_GAP = 8;
 const ITEM_STRIDE = ITEM_WIDTH + ITEM_GAP;
 
 export const Filmstrip: React.FC = () => {
+  const { l } = useI18n();
   const store = usePhotoStore();
   const filtered = selectFilteredAssets(store);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -270,7 +272,7 @@ export const Filmstrip: React.FC = () => {
             e.currentTarget.blur();
             pageScroll(-1);
           }}
-          title="向左快速滚动胶片带"
+          title={l("向左快速滚动胶片带", "Scroll filmstrip left")}
           className={`w-7 h-full shrink-0 flex items-center justify-center transition-all active:scale-90 ${
             scrollState.canLeft
               ? "bg-white/[0.04] hover:bg-white/[0.11] text-zinc-300 hover:text-white"
@@ -304,11 +306,11 @@ export const Filmstrip: React.FC = () => {
                 e.currentTarget.blur();
                 locateActiveInStrip();
               }}
-              title="胶片带快速回到当前正在查看的照片"
+              title={l("胶片带快速回到当前正在查看的照片", "Jump to active photo in filmstrip")}
               className="pv-dock-in absolute right-2 top-1/2 -translate-y-1/2 z-30 flex items-center gap-1 px-2.5 py-1 bg-[var(--pv-panel)] hover:bg-amber-500 text-zinc-200 hover:text-[var(--pv-accent-fg)] border border-white/[0.14] hover:border-amber-400 text-[11px] font-medium transition active:scale-95"
             >
               <Crosshair className="w-3 h-3" />
-              回到当前
+              {l("回到当前", "Locate")}
             </button>
           )}
 
@@ -407,7 +409,7 @@ export const Filmstrip: React.FC = () => {
             e.currentTarget.blur();
             pageScroll(1);
           }}
-          title="向右快速滚动胶片带"
+          title={l("向右快速滚动胶片带", "Scroll filmstrip right")}
           className={`w-7 h-full shrink-0 flex items-center justify-center transition-all active:scale-90 ${
             scrollState.canRight
               ? "bg-white/[0.04] hover:bg-white/[0.11] text-zinc-300 hover:text-white"

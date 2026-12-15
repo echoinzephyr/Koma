@@ -40,6 +40,8 @@ export class ErrorBoundary extends React.Component<
       return this.props.children;
     }
 
+    const isEn = usePhotoStore.getState().settings.uiLanguage === "en";
+
     return (
       <div className="h-screen w-screen bg-[var(--pv-bg)] text-[var(--pv-text)] flex items-center justify-center p-6 select-none">
         <div className="max-w-md w-full rounded-2xl bg-[var(--pv-panel)] border border-white/[0.1] p-6 space-y-4 shadow-2xl">
@@ -49,10 +51,12 @@ export class ErrorBoundary extends React.Component<
             </div>
             <div>
               <div className="text-sm font-semibold text-zinc-100">
-                界面渲染遇到异常
+                {isEn ? "Interface Rendering Error" : "界面渲染遇到异常"}
               </div>
               <div className="text-[11px] text-zinc-400 mt-0.5">
-                你的照片与本地记录完全安全，可以安全恢复视图
+                {isEn
+                  ? "Your photos and local records are safe. You can safely recover."
+                  : "你的照片与本地记录完全安全，可以安全恢复视图"}
               </div>
             </div>
           </div>
@@ -68,7 +72,7 @@ export class ErrorBoundary extends React.Component<
               className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold text-xs transition"
             >
               <Home className="w-3.5 h-3.5" />
-              返回主页继续使用
+              {isEn ? "Return Home" : "返回主页继续使用"}
             </button>
             <button
               type="button"
@@ -76,7 +80,7 @@ export class ErrorBoundary extends React.Component<
               className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200 text-xs transition"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              重载界面
+              {isEn ? "Reload UI" : "重载界面"}
             </button>
           </div>
         </div>

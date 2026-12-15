@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
+import { useI18n } from "../i18n/useI18n";
 import { type FramePadding, type FrameStyle } from "../lib/creativeFrame";
 import { invoke } from "@tauri-apps/api/core";
 import { usePhotoStore } from "../store/usePhotoStore";
@@ -32,11 +33,41 @@ const OUTPUT_FORMATS: { id: ExifFrameFormat; label: string }[] = [
   { id: "webp", label: "WebP" },
 ];
 
-const FRAME_STYLES: { id: FrameStyle; label: string; hint: string }[] = [
-  { id: "galleryWhite", label: "极简画廊白边", hint: "经典策展白框 + 底部清爽参数" },
-  { id: "darkroomBlack", label: "暗房黑胶边框", hint: "哑光深黑底边 + 银灰/琥珀字标" },
-  { id: "polaroid", label: "拍立得留白", hint: "加宽下巴留白 + 居中机型署名" },
-  { id: "blurBackdrop", label: "柔焦毛玻璃画框", hint: "原图柔焦背景 + 悬浮阴影主图" },
+const FRAME_STYLES: {
+  id: FrameStyle;
+  label: string;
+  labelEn: string;
+  hint: string;
+  hintEn: string;
+}[] = [
+  {
+    id: "galleryWhite",
+    label: "极简画廊白边",
+    labelEn: "Minimal Gallery White",
+    hint: "经典策展白框 + 底部清爽参数",
+    hintEn: "Classic archival white mat with crisp bottom EXIF",
+  },
+  {
+    id: "darkroomBlack",
+    label: "暗房黑胶边框",
+    labelEn: "Darkroom Matte Black",
+    hint: "哑光深黑底边 + 银灰/琥珀字标",
+    hintEn: "Matte deep black border with silver/amber typography",
+  },
+  {
+    id: "polaroid",
+    label: "拍立得留白",
+    labelEn: "Polaroid Margin",
+    hint: "加宽下巴留白 + 居中机型署名",
+    hintEn: "Wide bottom chin with centered camera signature",
+  },
+  {
+    id: "blurBackdrop",
+    label: "柔焦毛玻璃画框",
+    labelEn: "Frosted Blur Frame",
+    hint: "原图柔焦背景 + 悬浮阴影主图",
+    hintEn: "Soft-blurred photo backdrop with floating drop shadow",
+  },
 ];
 
 function formatLabel(fmt: ExifFrameFormat): string {
@@ -53,6 +84,7 @@ interface Preview {
 }
 export const ExifFrameModal: React.FC = () => {
   const store = usePhotoStore();
+  const { isEn, l } = useI18n();
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [frameStyle, setFrameStyle] = useState<FrameStyle>("galleryWhite");
@@ -223,15 +255,20 @@ export const ExifFrameModal: React.FC = () => {
     outputDirOverride.trim() ||
     store.settings.frameOutputDir.trim() ||
     store.frameOutputDirResolved ||
-    "本地相框目录";
+    l("本地相框目录", "Local Frames Folder");
 
   const pickOutputDir = async () => {
-    const dir = await api.pickFolderDialog("选择 EXIF 相框默认保存目录（绝不写卡）");
+    const dir = await api.pickFolderDialog(
+      l(
+        "选择 EXIF 相框默认保存目录（绝不写卡）",
+        "Choose Default EXIF Frame Output Folder (Never writes to card)",
+      ),
+    );
     if (dir) {
       setOutputDirOverride(dir);
       await store.updateSettings({ frameOutputDir: dir });
       await store.refreshFrameOutputDir();
-      store.pushToast("已更新相框保存目录", "success");
+      store.pushToast(l("已更新相框保存目录", "Frame output folder updated"), "success");
     }
   };
 
@@ -247,18 +284,30 @@ export const ExifFrameModal: React.FC = () => {
       if (!frame) return;
       if (
         !frame.full &&
-        !(await ask("只能读取 RAW 内嵌预览，仍要生成相框吗？", {
-          title: "素材分辨率下降",
-          kind: "warning",
-        }))
+        !(await ask(
+          l(
+            "只能读取 RAW 内嵌预览，仍要生成相框吗？",
+            "Only the embedded RAW preview is available. Generate the frame anyway?",
+          ),
+          {
+            title: l("素材分辨率下降", "Reduced Source Resolution"),
+            kind: "warning",
+          },
+        ))
       )
         return;
       if (
         frame.textOverflow &&
-        !(await ask("部分文字将缩小以适应相框，仍要生成吗？", {
-          title: "相框文字空间不足",
-          kind: "warning",
-        }))
+        !(await ask(
+          l(
+            "部分文字将缩小以适应相框，仍要生成吗？",
+            "Some text will be shrunk to fit the frame. Generate anyway?",
+          ),
+          {
+            title: l("相框文字空间不足", "Insufficient Space for Text"),
+            kind: "warning",
+          },
+        ))
       )
         return;
       controller.signal.throwIfAborted();
@@ -277,20 +326,22 @@ export const ExifFrameModal: React.FC = () => {
         setLastSaved(res);
         store.pushToast(
           res.clipboardError
-            ? "相框已保存，复制到剪贴板失败，可在右侧重试"
-            : "已保存 " +
-                fmtLabel +
-                " 相框" +
-                (res.copiedToClipboard ? "并复制" : "") +
-                "（" +
-                res.elapsedMs +
-                " ms）",
+            ? l(
+                "相框已保存，复制到剪贴板失败，可在右侧重试",
+                "Frame saved, but copying to clipboard failed. You can retry on the right.",
+              )
+            : isEn
+              ? `Saved ${fmtLabel} frame${res.copiedToClipboard ? " and copied" : ""} (${res.elapsedMs} ms)`
+              : `已保存 ${fmtLabel} 相框${res.copiedToClipboard ? "并复制" : ""}（${res.elapsedMs} ms）`,
           res.clipboardError ? "warn" : "success",
         );
       }
     } catch (err) {
       if (!controller.signal.aborted) {
-        store.pushToast(`生成失败：${String(err)}`, "error");
+        store.pushToast(
+          l(`生成失败：${String(err)}`, `Generation failed: ${String(err)}`),
+          "error",
+        );
       }
     } finally {
       saveAbortRef.current = null;
@@ -303,9 +354,15 @@ export const ExifFrameModal: React.FC = () => {
     try {
       await api.copyFilePathToClipboard(lastSaved.outputPath);
       setLastSaved({ ...lastSaved, clipboardError: null, copiedToClipboard: true });
-      store.pushToast("已复制到剪贴板，可直接 Ctrl+V 发送", "success");
+      store.pushToast(
+        l(
+          "已复制到剪贴板，可直接 Ctrl+V 发送",
+          "Copied to clipboard — press Ctrl+V to paste",
+        ),
+        "success",
+      );
     } catch (err) {
-      store.pushToast(`复制失败：${String(err)}`, "warn");
+      store.pushToast(l(`复制失败：${String(err)}`, `Copy failed: ${String(err)}`), "warn");
     }
   };
 
@@ -320,15 +377,18 @@ export const ExifFrameModal: React.FC = () => {
             </div>
             <div className="min-w-0">
               <div className="text-xs font-semibold text-zinc-100 leading-tight flex items-center gap-2">
-                <span>EXIF 参数相框</span>
+                <span>{l("EXIF 参数相框", "EXIF Frame")}</span>
                 {currentAsset && (
                   <span className="text-[11px] font-mono font-normal text-zinc-400 truncate">
-                    · {currentAsset.stem}
+                    / {currentAsset.stem}
                   </span>
                 )}
               </div>
               <div className="text-[10px] text-zinc-500">
-                实时排版预览 · 自动回写 EXIF · 绝不写入存储卡
+                {l(
+                  "实时排版预览 / 自动回写 EXIF / 绝不写入存储卡",
+                  "Live layout preview / Auto EXIF write-back / Never writes to memory card",
+                )}
               </div>
             </div>
           </div>
@@ -337,7 +397,7 @@ export const ExifFrameModal: React.FC = () => {
             type="button"
             onClick={() => store.closeExifFrame()}
             className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition shrink-0"
-            title="关闭 (Esc)"
+            title={l("关闭 (Esc)", "Close (Esc)")}
           >
             <X className="w-4 h-4" />
           </button>
@@ -349,7 +409,9 @@ export const ExifFrameModal: React.FC = () => {
           <div className="oa-dark flex-1 min-w-0 flex flex-col bg-[var(--pv-stage)] overflow-hidden">
             <div className="flex-1 min-h-0 relative flex items-center justify-center p-6 overflow-hidden darkroom-canvas">
               {!currentAsset ? (
-                <div className="text-xs text-zinc-500">未找到可用照片素材</div>
+                <div className="text-xs text-zinc-500">
+                  {l("未找到可用照片素材", "No available photo assets found")}
+                </div>
               ) : sourceError ? (
                 <div className="text-xs text-rose-300 bg-rose-950/60 border border-rose-500/30 px-4 py-3 max-w-md text-center">
                   {sourceError}
@@ -357,11 +419,16 @@ export const ExifFrameModal: React.FC = () => {
               ) : loadingSource && !sourceImg ? (
                 <div className="flex flex-col items-center gap-2.5 text-zinc-400">
                   <Loader2 className="w-6 h-6 text-amber-400 animate-spin" />
-                  <span className="text-xs">正在加载照片与无损调色预览…</span>
+                  <span className="text-xs">
+                    {l(
+                      "正在加载照片与无损调色预览…",
+                      "Loading photo and non-destructive edit preview…",
+                    )}
+                  </span>
                 </div>
               ) : (
                 <img
-                  alt="相框预览"
+                  alt={l("相框预览", "Frame preview")}
                   src={sourceImg}
                   draggable={false}
                   onPointerDown={(e) => {
@@ -384,7 +451,10 @@ export const ExifFrameModal: React.FC = () => {
                   onPointerCancel={() => {
                     captionDragRef.current = null;
                   }}
-                  title="上下拖动可微调底部署名垂直位置"
+                  title={l(
+                    "上下拖动可微调底部署名垂直位置",
+                    "Drag up or down to adjust caption vertical offset",
+                  )}
                   className="max-w-full max-h-full object-contain cursor-ns-resize select-none"
                 />
               )}
@@ -395,12 +465,12 @@ export const ExifFrameModal: React.FC = () => {
                   {frameOutput && (
                     <span className="px-2.5 py-1 bg-black/65 border border-white/[0.1] text-[10.5px] text-zinc-200 font-mono ">
                       {frameOutput.totalW} × {frameOutput.totalH} px
-                      {frame && !frame.full ? " · 嵌入预览" : ""}
+                      {frame && !frame.full ? l(" / 嵌入预览", " / Embedded Preview") : ""}
                     </span>
                   )}
                   {showOriginal && (
                     <span className="px-2.5 py-1 bg-amber-500 text-[var(--pv-accent-fg)] text-[10.5px] font-bold">
-                      对比原图 (Before)
+                      {l("对比原图 (Before)", "Original (Before)")}
                     </span>
                   )}
                 </div>
@@ -416,7 +486,7 @@ export const ExifFrameModal: React.FC = () => {
                   className="absolute bottom-3 right-3 flex items-center gap-1.5 px-3 py-1.5 bg-black/65 hover:bg-black/85 border border-white/[0.12] text-[11px] text-zinc-200 transition active:scale-95"
                 >
                   <Eye className="w-3.5 h-3.5 text-amber-400" />
-                  按住对比原图
+                  {l("按住对比原图", "Hold for Original")}
                 </button>
               )}
             </div>
@@ -425,7 +495,7 @@ export const ExifFrameModal: React.FC = () => {
             {orderedAssets.length > 1 && (
               <div className="h-[84px] shrink-0 px-3 bg-[var(--pv-panel)] border-t border-white/[0.06] flex items-center gap-2">
                 <div className="text-[10.5px] text-zinc-400 tabular-nums shrink-0 pr-1">
-                  切换照片 ({orderedAssets.length})
+                  {l(`切换照片 (${orderedAssets.length})`, `Photos (${orderedAssets.length})`)}
                 </div>
 
                 {orderedAssets.length > 6 && (
@@ -433,7 +503,7 @@ export const ExifFrameModal: React.FC = () => {
                     type="button"
                     onClick={() => stripRef.current?.scrollBy({ left: -320, behavior: "smooth" })}
                     className="p-1 bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 shrink-0 transition"
-                    title="向左滚动"
+                    title={l("向左滚动", "Scroll left")}
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
@@ -458,7 +528,7 @@ export const ExifFrameModal: React.FC = () => {
                         key={a.id}
                         type="button"
                         onClick={() => setActiveId(a.id)}
-                        title={`切换到 ${a.stem}`}
+                        title={l(`切换到 ${a.stem}`, `Switch to ${a.stem}`)}
                         className={`relative h-14 aspect-[3/2] overflow-hidden border shrink-0 transition ${
                           active
                             ? "border-amber-400 ring-1 ring-amber-400/40"
@@ -482,7 +552,7 @@ export const ExifFrameModal: React.FC = () => {
                     type="button"
                     onClick={() => stripRef.current?.scrollBy({ left: 320, behavior: "smooth" })}
                     className="p-1 bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 shrink-0 transition"
-                    title="向右滚动"
+                    title={l("向右滚动", "Scroll right")}
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
@@ -496,7 +566,9 @@ export const ExifFrameModal: React.FC = () => {
             <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
               {/* Frame Styles */}
               <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold text-zinc-400">相框风格模板</div>
+                <div className="text-[11px] font-semibold text-zinc-400">
+                  {l("相框风格模板", "Frame Style")}
+                </div>
                 <div className="space-y-1.5">
                   {FRAME_STYLES.map((st) => (
                     <button
@@ -509,8 +581,12 @@ export const ExifFrameModal: React.FC = () => {
                           : "bg-white/[0.025] border-white/[0.06] hover:border-white/[0.16]"
                       }`}
                     >
-                      <div className="font-semibold text-zinc-100">{st.label}</div>
-                      <div className="text-[10.5px] text-zinc-400 mt-0.5">{st.hint}</div>
+                      <div className="font-semibold text-zinc-100">
+                        {isEn ? st.labelEn : st.label}
+                      </div>
+                      <div className="text-[10.5px] text-zinc-400 mt-0.5">
+                        {isEn ? st.hintEn : st.hint}
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -519,13 +595,13 @@ export const ExifFrameModal: React.FC = () => {
               {/* Padding & Typography Fine-tuning */}
               <div className="bg-white/[0.025] border border-white/[0.06] p-3 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-zinc-300">边框留白</span>
+                  <span className="text-[11px] text-zinc-300">{l("边框留白", "Border Padding")}</span>
                   <div className="inline-flex bg-[var(--pv-input)] p-0.5 border border-white/[0.08]">
                     {(
                       [
-                        ["compact", "紧凑"],
-                        ["standard", "标准"],
-                        ["wide", "宽画廊"],
+                        ["compact", l("紧凑", "Compact")],
+                        ["standard", l("标准", "Standard")],
+                        ["wide", l("宽画廊", "Wide")],
                       ] as [FramePadding, string][]
                     ).map(([val, label]) => (
                       <button
@@ -546,7 +622,7 @@ export const ExifFrameModal: React.FC = () => {
 
                 <div className="space-y-2 pt-1 border-t border-white/[0.05]">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-400">边距比例</span>
+                    <span className="text-zinc-400">{l("边距比例", "Margin Scale")}</span>
                     <span className="text-zinc-300 font-mono">{Math.round(frameInset * 100)}%</span>
                   </div>
                   <input
@@ -559,7 +635,7 @@ export const ExifFrameModal: React.FC = () => {
                     className="pro-slider w-full"
                   />
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-400">文字大小</span>
+                    <span className="text-zinc-400">{l("文字大小", "Text Size")}</span>
                     <span className="text-zinc-300 font-mono">
                       {Math.round(captionScale * 100)}%
                     </span>
@@ -574,7 +650,7 @@ export const ExifFrameModal: React.FC = () => {
                     className="pro-slider w-full"
                   />
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-400">署名垂直位置</span>
+                    <span className="text-zinc-400">{l("署名垂直位置", "Caption Offset")}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -585,7 +661,7 @@ export const ExifFrameModal: React.FC = () => {
                       className="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-1"
                     >
                       <RotateCcw className="w-2.5 h-2.5" />
-                      重置排版
+                      {l("重置排版", "Reset Layout")}
                     </button>
                   </div>
                   <input
@@ -600,7 +676,10 @@ export const ExifFrameModal: React.FC = () => {
                   {frame?.warning}{""}
                   {frame?.textOverflow && (
                     <p className="text-[10.5px] text-amber-300">
-                      文字超出当前版面，可调小字号或调整署名位置。
+                      {l(
+                        "文字超出当前版面，可调小字号或调整署名位置。",
+                        "Text overflows the frame. Try reducing text size or adjusting caption offset.",
+                      )}
                     </p>
                   )}
                 </div>
@@ -613,7 +692,7 @@ export const ExifFrameModal: React.FC = () => {
                       onChange={(e) => setShowCamera(e.target.checked)}
                       className="accent-amber-500"
                     />
-                    机身型号
+                    {l("机身型号", "Camera Model")}
                   </label>
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -622,7 +701,7 @@ export const ExifFrameModal: React.FC = () => {
                       onChange={(e) => setShowLens(e.target.checked)}
                       className="accent-amber-500"
                     />
-                    镜头信息
+                    {l("镜头信息", "Lens Info")}
                   </label>
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -631,7 +710,7 @@ export const ExifFrameModal: React.FC = () => {
                       onChange={(e) => setShowParams(e.target.checked)}
                       className="accent-amber-500"
                     />
-                    曝光参数
+                    {l("曝光参数", "Exposure")}
                   </label>
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -640,19 +719,22 @@ export const ExifFrameModal: React.FC = () => {
                       onChange={(e) => setShowDate(e.target.checked)}
                       className="accent-amber-500"
                     />
-                    拍摄日期
+                    {l("拍摄日期", "Shoot Date")}
                   </label>
                 </div>
 
                 <div>
                   <label className="block text-[11px] text-zinc-400 mb-1">
-                    自定义文字 / 摄影署名（可选）
+                    {l("自定义文字 / 摄影署名（可选）", "Custom Caption / Signature (Optional)")}
                   </label>
                   <input
                     type="text"
                     value={customCaption}
                     onChange={(e) => setCustomCaption(e.target.value)}
-                    placeholder="留空则默认显示机身与镜头参数"
+                    placeholder={l(
+                      "留空则默认显示机身与镜头参数",
+                      "Leave empty to show camera & lens EXIF",
+                    )}
                     className="w-full px-2.5 py-1.5 bg-[var(--pv-input)] border border-white/[0.1] text-zinc-100 placeholder:text-zinc-600 text-[11px] focus:outline-none focus:border-amber-500/50"
                   />
                 </div>
@@ -661,7 +743,9 @@ export const ExifFrameModal: React.FC = () => {
               {/* Output Spec */}
               <div className="bg-white/[0.025] border border-white/[0.06] p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-zinc-400 shrink-0">输出格式</span>
+                  <span className="text-[11px] text-zinc-400 shrink-0">
+                    {l("输出格式", "Output Format")}
+                  </span>
                   <div className="inline-flex bg-[var(--pv-input)] p-0.5 border border-white/[0.08]">
                     {OUTPUT_FORMATS.map((fmt) => (
                       <button
@@ -681,15 +765,17 @@ export const ExifFrameModal: React.FC = () => {
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-zinc-400 shrink-0">输出尺寸</span>
+                  <span className="text-[11px] text-zinc-400 shrink-0">
+                    {l("输出尺寸", "Output Size")}
+                  </span>
                   <div className="inline-flex bg-[var(--pv-input)] p-0.5 border border-white/[0.08]">
                     {[
-                      { v: null as number | null, l: "原尺寸" },
-                      { v: 4000, l: "4000" },
-                      { v: 2560, l: "2560" },
+                      { v: null as number | null, label: l("原尺寸", "Original") },
+                      { v: 4000, label: "4000" },
+                      { v: 2560, label: "2560" },
                     ].map((opt) => (
                       <button
-                        key={opt.l}
+                        key={opt.v ?? "orig"}
                         type="button"
                         onClick={() => {
                           setCustomEdgeMode(false);
@@ -701,7 +787,7 @@ export const ExifFrameModal: React.FC = () => {
                             : "text-zinc-500 hover:text-zinc-200"
                         }`}
                       >
-                        {opt.l}
+                        {opt.label}
                       </button>
                     ))}
                     <button
@@ -716,14 +802,16 @@ export const ExifFrameModal: React.FC = () => {
                           : "text-zinc-500 hover:text-zinc-200"
                       }`}
                     >
-                      自定义
+                      {l("自定义", "Custom")}
                     </button>
                   </div>
                 </div>
 
                 {customEdgeMode && (
                   <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <span className="text-[10.5px] text-zinc-400">最大长边 (640–12000)</span>
+                    <span className="text-[10.5px] text-zinc-400">
+                      {l("最大长边 (640–12000)", "Max Long Edge (640–12000)")}
+                    </span>
                     <EditableNumber
                       value={customEdgeValue}
                       min={640}
@@ -737,15 +825,18 @@ export const ExifFrameModal: React.FC = () => {
                       }}
                       className="text-[11px] text-amber-300 font-semibold border border-white/[0.1] bg-[var(--pv-input)] px-2 py-0.5"
                       inputClassName="w-20 text-[11px] py-0.5"
-                      title="点击输入自定义长边像素（640–12000）"
-                      ariaLabel="自定义输出最大长边像素"
+                      title={l(
+                        "点击输入自定义长边像素（640–12000）",
+                        "Click to enter custom max long edge (640–12000 px)",
+                      )}
+                      ariaLabel={l("自定义输出最大长边像素", "Custom output max long edge in pixels")}
                     />
                   </div>
                 )}
 
                 {outputFormat === "jpg" ? (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-zinc-400">JPG 画质</span>
+                    <span className="text-[11px] text-zinc-400">{l("JPG 画质", "JPG Quality")}</span>
                     <div className="flex items-center gap-2">
                       <input
                         type="range"
@@ -766,16 +857,21 @@ export const ExifFrameModal: React.FC = () => {
                         onCommit={setJpegQuality}
                         className="text-[11px] text-amber-300 font-semibold min-w-[2.75rem]"
                         inputClassName="w-11 text-[11px]"
-                        title="点击直接输入 JPG 画质（60–100%）"
-                        ariaLabel="JPG 画质百分比"
+                        title={l(
+                          "点击直接输入 JPG 画质（60–100%）",
+                          "Click to enter JPG quality (60–100%)",
+                        )}
+                        ariaLabel={l("JPG 画质百分比", "JPG quality percentage")}
                       />
                     </div>
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                    <span className="text-zinc-400">编码规格</span>
+                    <span className="text-zinc-400">{l("编码规格", "Encoding")}</span>
                     <span className="text-emerald-300/90 font-medium">
-                      {outputFormat ==="png" ? "无损 · 8-bit RGB" : "无损 WebP · 体积更小"}
+                      {outputFormat === "png"
+                        ? l("无损 / 8-bit RGB", "Lossless / 8-bit RGB")
+                        : l("无损 WebP / 体积更小", "Lossless WebP / Smaller file")}
                     </span>
                   </div>
                 )}
@@ -786,7 +882,9 @@ export const ExifFrameModal: React.FC = () => {
                 <div className="bg-emerald-500/10 border border-emerald-500/35 p-3 space-y-2">
                   <div className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
                     <Check className="w-3.5 h-3.5" />
-                    {lastSaved.copiedToClipboard ?"已保存并复制到剪贴板" : "相框图片已保存到本地"}
+                    {lastSaved.copiedToClipboard
+                      ? l("已保存并复制到剪贴板", "Saved & copied to clipboard")
+                      : l("相框图片已保存到本地", "Frame saved locally")}
                   </div>
                   <div
                     className="text-[10px] text-zinc-400 truncate font-mono"
@@ -801,7 +899,7 @@ export const ExifFrameModal: React.FC = () => {
                       className="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-[11px] flex items-center justify-center gap-1 transition"
                     >
                       <FolderSearch className="w-3.5 h-3.5" />
-                      在资源管理器中定位
+                      {l("在资源管理器中定位", "Show in Explorer")}
                     </button>
                     {lastSaved.clipboardError && (
                       <button
@@ -810,7 +908,7 @@ export const ExifFrameModal: React.FC = () => {
                         title={lastSaved.clipboardError}
                         className="px-2.5 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px] transition"
                       >
-                        重试复制
+                        {l("重试复制", "Retry Copy")}
                       </button>
                     )}
                   </div>
@@ -827,13 +925,16 @@ export const ExifFrameModal: React.FC = () => {
                     checked={includeSourceMetadata}
                     onChange={(e) => setIncludeSourceMetadata(e.target.checked)}
                   />
-                  复制原始元数据（可能包含 GPS）
+                  {l("复制原始元数据（可能包含 GPS）", "Copy original metadata (may include GPS)")}
                 </label>
               )}
               <button
                 type="button"
                 onClick={() => void pickOutputDir()}
-                title={`保存目录：${effectiveOutputDir}（点击更改）`}
+                title={l(
+                  `保存目录：${effectiveOutputDir}（点击更改）`,
+                  `Output folder: ${effectiveOutputDir} (click to change)`,
+                )}
                 className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] text-left transition"
               >
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -842,7 +943,7 @@ export const ExifFrameModal: React.FC = () => {
                     {effectiveOutputDir}
                   </span>
                 </div>
-                <span className="text-[10px] text-zinc-500 shrink-0">更改</span>
+                <span className="text-[10px] text-zinc-500 shrink-0">{l("更改", "Change")}</span>
               </button>
 
               <div className="grid grid-cols-2 gap-2">
@@ -864,7 +965,7 @@ export const ExifFrameModal: React.FC = () => {
                   ) : (
                     <Download className="w-3.5 h-3.5" />
                   )}
-                  保存到本地
+                  {l("保存到本地", "Save Locally")}
                 </button>
                 <button
                   type="button"
@@ -884,7 +985,7 @@ export const ExifFrameModal: React.FC = () => {
                   ) : (
                     <ClipboardCopy className="w-3.5 h-3.5" />
                   )}
-                  保存并复制
+                  {l("保存并复制", "Save & Copy")}
                 </button>
               </div>
             </div>

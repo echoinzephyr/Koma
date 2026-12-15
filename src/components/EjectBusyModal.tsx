@@ -9,11 +9,13 @@ import {
   X,
 } from "lucide-react";
 import * as api from "../lib/api";
+import { useI18n } from "../i18n/useI18n";
 import { usePhotoStore } from "../store/usePhotoStore";
 import { EjectIcon } from "./EjectIcon";
 
 export const EjectBusyModal: React.FC = () => {
   const store = usePhotoStore();
+  const { isEn, l } = useI18n();
   const busyState = store.ejectBusyState;
   const [closingExplorer, setClosingExplorer] = useState(false);
   const [closingPid, setClosingPid] = useState<number | null>(null);
@@ -33,11 +35,23 @@ export const EjectBusyModal: React.FC = () => {
     try {
       const closed = await api.closeExplorerWindowsForDrive(result.mountPath);
       if (closed > 0) {
-        store.pushToast(`已关闭 ${closed} 个打开该盘的资源管理器窗口`, "neutral");
+        store.pushToast(
+          l(
+            `已关闭 ${closed} 个打开该盘的资源管理器窗口`,
+            `Closed ${closed} File Explorer window(s) using this drive`,
+          ),
+          "neutral",
+        );
       }
       await store.ejectDrive(result.mountPath, true);
     } catch (err) {
-      store.pushToast(`关闭资源管理器窗口失败：${String(err)}`, "error");
+      store.pushToast(
+        l(
+          `关闭资源管理器窗口失败：${String(err)}`,
+          `Failed to close File Explorer windows: ${String(err)}`,
+        ),
+        "error",
+      );
     } finally {
       setClosingExplorer(false);
     }
@@ -49,12 +63,18 @@ export const EjectBusyModal: React.FC = () => {
       const sent = await api.requestCloseBlockerProcess(pid);
       if (sent) {
         store.pushToast(
-          `已向 ${name} 发送关闭请求（如有未保存内容请先保存），随后点重试即可`,
+          l(
+            `已向 ${name} 发送关闭请求（如有未保存内容请先保存），随后点重试即可`,
+            `Sent close request to ${name} (save any unsaved work first), then click Retry`,
+          ),
           "neutral",
         );
       } else {
         store.pushToast(
-          `${name} 为后台进程无可见窗口，请手动停止后再重试`,
+          l(
+            `${name} 为后台进程无可见窗口，请手动停止后再重试`,
+            `${name} is a background process with no visible window. Stop it manually and retry.`,
+          ),
           "warn",
         );
       }
@@ -84,10 +104,14 @@ export const EjectBusyModal: React.FC = () => {
                 id="eject-busy-title"
                 className="text-sm font-semibold text-zinc-100 leading-snug"
               >
-                无法安全弹出 {driveLabel}
+                {l(`无法安全弹出 ${driveLabel}`, `Cannot Safely Eject ${driveLabel}`)}
               </h2>
               <p className="text-[11.5px] text-zinc-400 mt-0.5 leading-relaxed">
-                {result.vetoReason || "检测到该设备当前正被其他程序占用，为保护数据安全已中止卸载。"}
+                {result.vetoReason ||
+                  l(
+                    "检测到该设备当前正被其他程序占用，为保护数据安全已中止卸载。",
+                    "This device is currently in use by another program. Ejection was cancelled to protect your data.",
+                  )}
               </p>
             </div>
           </div>
@@ -95,7 +119,7 @@ export const EjectBusyModal: React.FC = () => {
             type="button"
             onClick={() => store.dismissEjectBusy()}
             className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] transition shrink-0"
-            title="关闭 (Esc)"
+            title={l("关闭 (Esc)", "Close (Esc)")}
           >
             <X className="w-4 h-4" />
           </button>
@@ -105,9 +129,9 @@ export const EjectBusyModal: React.FC = () => {
         <div className="p-5 space-y-3.5 max-h-[58vh] overflow-y-auto text-xs">
           {result.ejectedLetters.length > 1 && (
             <div className="bg-white/[0.03] border border-white/[0.07] px-3 py-2 text-[11px] text-zinc-400">
-              同一物理设备关联分区：
+              {l("同一物理设备关联分区：", "Partitions on the same physical device:")}
               <span className="text-zinc-200 font-mono ml-1">
-                {result.ejectedLetters.join(" ·")}
+                {result.ejectedLetters.join(" / ")}
               </span>
             </div>
           )}
@@ -115,7 +139,7 @@ export const EjectBusyModal: React.FC = () => {
           {result.blockers.length > 0 ? (
             <div className="space-y-2">
               <div className="text-[11px] font-medium text-zinc-400">
-                检测到以下程序正在使用该设备：
+                {l("检测到以下程序正在使用该设备：", "The following programs are using this device:")}
               </div>
               {result.blockers.map((blocker) => {
                 const isClosing = closingPid === blocker.pid;
@@ -142,11 +166,17 @@ export const EjectBusyModal: React.FC = () => {
                         <div className="min-w-0">
                           <div className="font-semibold text-zinc-100 truncate">
                             {blocker.isExplorer
-                              ? `文件资源管理器${
-                                  blocker.explorerWindowCount > 0
-                                    ? `（${blocker.explorerWindowCount} 个窗口）`
-                                    : ""
-                                }`
+                              ? isEn
+                                ? `File Explorer${
+                                    blocker.explorerWindowCount > 0
+                                      ? ` (${blocker.explorerWindowCount} window${blocker.explorerWindowCount === 1 ? "" : "s"})`
+                                      : ""
+                                  }`
+                                : `文件资源管理器${
+                                    blocker.explorerWindowCount > 0
+                                      ? `（${blocker.explorerWindowCount} 个窗口）`
+                                      : ""
+                                  }`
                               : blocker.processName}
                           </div>
                           {blocker.pid > 0 && (
@@ -169,7 +199,7 @@ export const EjectBusyModal: React.FC = () => {
                           ) : (
                             <EjectIcon className="w-3 h-3" />
                           )}
-                          关闭窗口并重试
+                          {l("关闭窗口并重试", "Close Windows & Retry")}
                         </button>
                       ) : blocker.canCloseGently ? (
                         <button
@@ -182,16 +212,19 @@ export const EjectBusyModal: React.FC = () => {
                             )
                           }
                           className="px-2.5 py-1 bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 text-[11px] font-medium flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition"
-                          title="发送正常关闭请求（WM_CLOSE），保留未保存提示，不强制结束进程"
+                          title={l(
+                            "发送正常关闭请求（WM_CLOSE），保留未保存提示，不强制结束进程",
+                            "Send a graceful close request (WM_CLOSE) without force-terminating the process",
+                          )}
                         >
                           {isClosing && (
                             <Loader2 className="w-3 h-3 animate-spin" />
                           )}
-                          请求关闭
+                          {l("请求关闭", "Request Close")}
                         </button>
                       ) : (
                         <span className="text-[10.5px] text-zinc-500 shrink-0">
-                          请手动关闭
+                          {l("请手动关闭", "Close manually")}
                         </span>
                       )}
                     </div>
@@ -218,17 +251,26 @@ export const EjectBusyModal: React.FC = () => {
               <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <div className="space-y-1 text-[11.5px] text-zinc-300 leading-relaxed">
                 <div className="font-medium text-zinc-100">
-                  未在当前用户桌面应用中发现直接文件句柄
+                  {l(
+                    "未在当前用户桌面应用中发现直接文件句柄",
+                    "No direct file handles found in user desktop apps",
+                  )}
                 </div>
                 <p className="text-zinc-400">
-                  占用可能来自管理员权限窗口、杀毒软件实时扫描、或 Windows 搜索索引服务。请关闭相关程序或等待几秒让系统完成后台写入后重试。
+                  {l(
+                    "占用可能来自管理员权限窗口、杀毒软件实时扫描、或 Windows 搜索索引服务。请关闭相关程序或等待几秒让系统完成后台写入后重试。",
+                    "The lock may come from an administrator window, antivirus real-time scanning, or Windows Search indexing. Close related programs or wait a few seconds for background writes to finish, then retry.",
+                  )}
                 </p>
               </div>
             </div>
           )}
 
           <p className="text-[10.5px] text-zinc-500 leading-relaxed">
-            为避免存储卡或移动硬盘数据损坏，Koma 不会跳过系统锁卷强制卸载；关闭上述占用后点击「重试安全弹出」即可。
+            {l(
+              "为避免存储卡或移动硬盘数据损坏，Koma 不会跳过系统锁卷强制卸载；关闭上述占用后点击「重试安全弹出」即可。",
+              "To prevent data corruption on memory cards or external drives, Koma never forces a locked volume off. Close the apps above and click Retry Safe Eject.",
+            )}
           </p>
         </div>
 
@@ -239,7 +281,7 @@ export const EjectBusyModal: React.FC = () => {
             onClick={() => store.dismissEjectBusy()}
             className="px-3.5 py-1.5 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 text-xs transition"
           >
-            稍后再试
+            {l("稍后再试", "Try Later")}
           </button>
           {hasExplorerWindows && (
             <button
@@ -249,7 +291,7 @@ export const EjectBusyModal: React.FC = () => {
               className="px-3.5 py-1.5 bg-white/[0.09] hover:bg-white/[0.16] text-zinc-100 text-xs font-medium flex items-center gap-1.5 disabled:opacity-50 transition"
             >
               {closingExplorer && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              关闭文件夹窗口并重试
+              {l("关闭文件夹窗口并重试", "Close Folder Windows & Retry")}
             </button>
           )}
           <button
@@ -263,7 +305,7 @@ export const EjectBusyModal: React.FC = () => {
             ) : (
               <RefreshCw className="w-3.5 h-3.5" />
             )}
-            重试安全弹出
+            {l("重试安全弹出", "Retry Safe Eject")}
           </button>
         </div>
       </div>

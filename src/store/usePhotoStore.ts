@@ -1,7 +1,13 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { normalizeUiLanguage, translate } from "../i18n";
 import { applyAccentPaletteToDocument } from "../lib/accentTheme";
+import {
+  applySurfaceToneToDocument,
+  detectBrowserPrefersDark,
+  isLightSurfaceTone,
+} from "../lib/surfaceTheme";
 import * as api from "../lib/api";
 import { DriveDiscovery } from "./driveDiscovery";
 import { previewPhoto, selectedAssets, type QuickChanges } from "../lib/gallerySelection";
@@ -28,6 +34,7 @@ import {
   type CacheStats,
   type ColorLabel,
   type DateBucket,
+  type DownloadedUpdateInfo,
   type DriveInfo,
   type EditRecipe,
   type EjectDriveResult,
@@ -41,6 +48,10 @@ import {
   type TransferFormat,
   type UiFont,
   type UiLanguage,
+  type UpdateAssetInfo,
+  type UpdateCheckResult,
+  type UpdateDownloadProgress,
+  type UpdateEnvironment,
   type ViewMode,
 } from "../types/media";
 
@@ -69,9 +80,14 @@ function applyAccentTheme(
   applyAccentPaletteToDocument(theme, customHex, systemHex);
 }
 
-function applySurfaceTone(tone: SurfaceTone) {
-  if (typeof document !== "undefined") {
-    document.documentElement.dataset.surface = tone;
+function applySurfaceTone(tone: SurfaceTone, systemPrefersDark: boolean) {
+  const resolved = applySurfaceToneToDocument(tone, systemPrefersDark);
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+    const winTheme =
+      tone === "system" ? null : isLightSurfaceTone(resolved) ? "light" : "dark";
+    void getCurrentWindow()
+      .setTheme(winTheme)
+      .catch(() => {});
   }
 }
 
@@ -83,7 +99,9 @@ function applyUiFont(font: UiFont) {
 
 function applyUiLanguage(lang?: UiLanguage | string) {
   if (typeof document !== "undefined") {
-    document.documentElement.lang = normalizeUiLanguage(lang);
+    const normalized = normalizeUiLanguage(lang);
+    document.documentElement.lang = normalized;
+    document.title = normalized === "en" ? "Koma — Optical Archive" : "Koma 拾帧";
   }
 }
 
@@ -182,7 +200,16 @@ interface PhotoStoreState {
   copiedRecipe: EditRecipe | null;
   settings: AppSettings;
   systemAccentColor: string | null;
+  systemPrefersDark: boolean;
   cacheStats: CacheStats | null;
+  updateEnv: UpdateEnvironment | null;
+  updateCheck: UpdateCheckResult | null;
+  checkingUpdate: boolean;
+  updateError: string | null;
+  lastUpdateCheckedAt: number | null;
+  updateDownloadProgress: UpdateDownloadProgress | null;
+  downloadingUpdate: boolean;
+  downloadedUpdate: DownloadedUpdateInfo | null;
   toasts: ToastItem[];
 
   // Actions
@@ -297,6 +324,13 @@ interface PhotoStoreState {
   openSelectionInExternalEditor: (idsOverride?: string[]) => Promise<void>;
   updateSettings: (partial: Partial<AppSettings>) => Promise<void>;
   refreshSystemAccentColor: () => Promise<string | null>;
+  setSystemPrefersDark: (prefersDark: boolean) => void;
+  refreshSystemTheme: () => Promise<boolean>;
+  loadUpdateEnvironment: () => Promise<void>;
+  checkForUpdates: (silent?: boolean) => Promise<UpdateCheckResult | null>;
+  downloadUpdate: (asset: UpdateAssetInfo) => Promise<DownloadedUpdateInfo | null>;
+  cancelUpdateDownload: () => Promise<void>;
+  installUpdate: () => Promise<void>;
   importSettingsFromFile: (path: string) => Promise<void>;
   refreshCacheStats: () => Promise<void>;
   clearCache: () => Promise<void>;
@@ -397,14 +431,25 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   copiedRecipe: null,
   settings: { ...DEFAULT_APP_SETTINGS },
   systemAccentColor: null,
+  systemPrefersDark: detectBrowserPrefersDark(),
   cacheStats: null,
+  updateEnv: null,
+  updateCheck: null,
+  checkingUpdate: false,
+  updateError: null,
+  lastUpdateCheckedAt: null,
+  updateDownloadProgress: null,
+  downloadingUpdate: false,
+  downloadedUpdate: null,
   toasts: [],
 
   init: async () => {
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
       const settings = get().settings;
+      const prefersDark = detectBrowserPrefersDark();
+      set({ systemPrefersDark: prefersDark });
       applyAccentTheme(settings.accentTheme, settings.customAccentColor, null);
-      applySurfaceTone(settings.surfaceTone);
+      applySurfaceTone(settings.surfaceTone, prefersDark);
       applyUiFont(settings.uiFont);
       applyUiLanguage(settings.uiLanguage);
       applyMotionPreference(settings.enableAnimations);
@@ -413,10 +458,13 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     try {
       void get().refreshDrives();
       void get().refreshAlbums();
-      const [rawSettings, sysAccent] = await Promise.all([
+      const [rawSettings, sysAccent, sysDark] = await Promise.all([
         api.getAppSettings(),
         api.getSystemAccentColor().catch(() => null),
+        api.getSystemPrefersDark().catch(() => null),
       ]);
+      const prefersDark =
+        typeof sysDark === "boolean" ? sysDark : detectBrowserPrefersDark();
       void api.getCacheStats().then((cacheStats) => set({ cacheStats })).catch(() => {});
       void api
         .getFrameOutputDir()
@@ -424,13 +472,14 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         .catch(() => {});
       const settings: AppSettings = { ...DEFAULT_APP_SETTINGS, ...rawSettings };
       applyAccentTheme(settings.accentTheme, settings.customAccentColor, sysAccent);
-      applySurfaceTone(settings.surfaceTone);
+      applySurfaceTone(settings.surfaceTone, prefersDark);
       applyUiFont(settings.uiFont);
       applyUiLanguage(settings.uiLanguage);
       applyMotionPreference(settings.enableAnimations);
       set({
         settings,
         systemAccentColor: sysAccent,
+        systemPrefersDark: prefersDark,
         gridCols: Math.max(3, Math.min(9, settings.defaultGridCols || 5)),
         sortMode: settings.defaultSortMode || "timeDesc",
         transferFormat: settings.defaultTransferFormat || "jpgPreferred",
@@ -1988,7 +2037,10 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       }
     }
     if (partial.surfaceTone !== undefined) {
-      applySurfaceTone(partial.surfaceTone);
+      applySurfaceTone(partial.surfaceTone, get().systemPrefersDark);
+      if (partial.surfaceTone === "system") {
+        void get().refreshSystemTheme();
+      }
     }
     if (partial.uiFont !== undefined) {
       applyUiFont(partial.uiFont);
@@ -2047,7 +2099,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         applyAccentTheme(prev.accentTheme, prev.customAccentColor, sysHex);
       }
       if (partial.surfaceTone !== undefined) {
-        applySurfaceTone(prev.surfaceTone);
+        applySurfaceTone(prev.surfaceTone, get().systemPrefersDark);
       }
       if (partial.uiFont !== undefined) {
         applyUiFont(prev.uiFont);
@@ -2073,13 +2125,208 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     }
   },
 
+  setSystemPrefersDark: (prefersDark) => {
+    set({ systemPrefersDark: prefersDark });
+    const { settings } = get();
+    if (settings.surfaceTone === "system") {
+      applySurfaceTone("system", prefersDark);
+    }
+  },
+
+  refreshSystemTheme: async () => {
+    let prefersDark = detectBrowserPrefersDark();
+    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+      try {
+        const osDark = await api.getSystemPrefersDark();
+        if (typeof osDark === "boolean") {
+          prefersDark = osDark;
+        }
+      } catch {
+        // fallback to matchMedia result
+      }
+    }
+    set({ systemPrefersDark: prefersDark });
+    const { settings } = get();
+    if (settings.surfaceTone === "system") {
+      applySurfaceTone("system", prefersDark);
+    }
+    return prefersDark;
+  },
+
+  loadUpdateEnvironment: async () => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      set({
+        updateEnv: {
+          currentVersion: "0.1.0",
+          installMode: "installed",
+          updatesDir: "",
+          repoUrl: "https://github.com/echoinzephyr/Koma/releases",
+        },
+      });
+      return;
+    }
+    try {
+      const env = await api.getUpdateEnvironment();
+      set({ updateEnv: env });
+    } catch {
+      // ignore
+    }
+  },
+
+  checkForUpdates: async (silent = false) => {
+    if (get().checkingUpdate) return get().updateCheck;
+    const isEn = normalizeUiLanguage(get().settings.uiLanguage) === "en";
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      const mock: UpdateCheckResult = {
+        currentVersion: "0.1.0",
+        installMode: "installed",
+        hasUpdate: false,
+        latestVersion: "0.1.0",
+        releaseName: "v0.1.0",
+        publishedAt: "",
+        prerelease: false,
+        releaseNotes: "",
+        htmlUrl: "https://github.com/echoinzephyr/Koma/releases",
+        recommendedAsset: null,
+        allAssets: [],
+      };
+      set({
+        updateCheck: mock,
+        updateError: null,
+        lastUpdateCheckedAt: Date.now(),
+      });
+      return mock;
+    }
+    set({ checkingUpdate: true, updateError: null });
+    try {
+      const { includePrereleaseUpdates, updateMirrorUrl } = get().settings;
+      const result = await api.checkForUpdates(
+        includePrereleaseUpdates,
+        updateMirrorUrl,
+      );
+      set({
+        updateCheck: result,
+        updateEnv: {
+          currentVersion: result.currentVersion,
+          installMode: result.installMode,
+          updatesDir: get().updateEnv?.updatesDir ?? "",
+          repoUrl: "https://github.com/echoinzephyr/Koma/releases",
+        },
+        lastUpdateCheckedAt: Date.now(),
+        updateError: null,
+      });
+      if (!silent) {
+        if (result.hasUpdate) {
+          get().pushToast(
+            isEn
+              ? `New version available: v${result.latestVersion}`
+              : `发现新版本 v${result.latestVersion}`,
+            "success",
+          );
+        } else {
+          get().pushToast(
+            isEn ? "You are already on the latest version" : "当前已是最新版本",
+            "neutral",
+          );
+        }
+      }
+      return result;
+    } catch (err) {
+      const msg = String(err);
+      set({ updateError: msg });
+      if (!silent) {
+        get().pushToast(
+          isEn ? `Update check failed: ${msg}` : `检查更新失败: ${msg}`,
+          "error",
+        );
+      }
+      return null;
+    } finally {
+      set({ checkingUpdate: false });
+    }
+  },
+
+  downloadUpdate: async (asset) => {
+    if (get().downloadingUpdate) return null;
+    const isEn = normalizeUiLanguage(get().settings.uiLanguage) === "en";
+    set({
+      downloadingUpdate: true,
+      updateError: null,
+      downloadedUpdate: null,
+      updateDownloadProgress: {
+        fileName: asset.name,
+        downloadedBytes: 0,
+        totalBytes: asset.sizeBytes,
+        speedBps: 0,
+        phase: "downloading",
+      },
+    });
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = await api.onUpdateDownloadProgress((progress) => {
+        set({ updateDownloadProgress: progress });
+      });
+      const info = await api.downloadUpdateAsset({
+        downloadUrl: asset.downloadUrl,
+        fileName: asset.name,
+        expectedSha256: asset.expectedSha256,
+        mirrorUrl: get().settings.updateMirrorUrl,
+      });
+      set({ downloadedUpdate: info, updateError: null });
+      get().pushToast(
+        isEn
+          ? `Downloaded ${info.fileName}${info.verified ? " (SHA-256 verified)" : ""}`
+          : `更新包已下载完成${info.verified ? "（SHA-256 校验通过）" : ""}`,
+        "success",
+      );
+      return info;
+    } catch (err) {
+      const msg = String(err);
+      if (msg.includes("已取消")) {
+        set({ updateDownloadProgress: null });
+      } else {
+        set({ updateError: msg, updateDownloadProgress: null });
+        get().pushToast(
+          isEn ? `Download failed: ${msg}` : `下载更新失败: ${msg}`,
+          "error",
+        );
+      }
+      return null;
+    } finally {
+      unlisten?.();
+      set({ downloadingUpdate: false });
+    }
+  },
+
+  cancelUpdateDownload: async () => {
+    try {
+      await api.cancelUpdateDownload();
+    } catch {
+      // ignore
+    }
+  },
+
+  installUpdate: async () => {
+    const dl = get().downloadedUpdate;
+    if (!dl) return;
+    const isEn = normalizeUiLanguage(get().settings.uiLanguage) === "en";
+    try {
+      await api.installDownloadedUpdate(dl.filePath);
+    } catch (err) {
+      get().pushToast(
+        isEn ? `Install launch failed: ${String(err)}` : `启动更新失败: ${String(err)}`,
+        "error",
+      );
+    }
+  },
+
   importSettingsFromFile: async (path) => {
     try {
       const imported = await api.importSettingsFromFile(path);
       const merged: AppSettings = { ...DEFAULT_APP_SETTINGS, ...imported };
       const sysHex = get().systemAccentColor;
       applyAccentTheme(merged.accentTheme, merged.customAccentColor, sysHex);
-      applySurfaceTone(merged.surfaceTone);
+      applySurfaceTone(merged.surfaceTone, get().systemPrefersDark);
       applyUiFont(merged.uiFont);
       applyMotionPreference(merged.enableAnimations);
       set({
@@ -2094,6 +2341,9 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       });
       if (merged.accentTheme === "system") {
         void get().refreshSystemAccentColor();
+      }
+      if (merged.surfaceTone === "system") {
+        void get().refreshSystemTheme();
       }
       void get().refreshCacheStats();
       void get().refreshFrameOutputDir();
@@ -2194,7 +2444,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         merged.customAccentColor,
         get().systemAccentColor,
       );
-      applySurfaceTone(merged.surfaceTone);
+      applySurfaceTone(merged.surfaceTone, get().systemPrefersDark);
       applyUiFont(merged.uiFont);
       applyMotionPreference(merged.enableAnimations);
       set({

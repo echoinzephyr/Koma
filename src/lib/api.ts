@@ -15,6 +15,7 @@ import type {
   CacheCategory,
   CacheStats,
   DetectedEditor,
+  DownloadedUpdateInfo,
   DriveInfo,
   EditRecipe,
   EjectDriveResult,
@@ -34,6 +35,9 @@ import type {
   StudioDraft,
   TransferFormat,
   TrashAssetsResult,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateEnvironment,
 } from "../types/media";
 
 export function getStartupPath(): Promise<StartupTarget | null> {
@@ -187,6 +191,57 @@ export async function resetAppSettings(): Promise<AppSettings> {
 
 export async function getSystemAccentColor(): Promise<string | null> {
   return invoke<string | null>("get_system_accent_color");
+}
+
+export async function getSystemPrefersDark(): Promise<boolean | null> {
+  return invoke<boolean | null>("get_system_prefers_dark");
+}
+
+export async function getUpdateEnvironment(): Promise<UpdateEnvironment> {
+  return invoke<UpdateEnvironment>("get_update_environment");
+}
+
+export async function checkForUpdates(
+  includePrerelease: boolean,
+  mirrorUrl?: string,
+): Promise<UpdateCheckResult> {
+  return invoke<UpdateCheckResult>("check_for_updates", {
+    includePrerelease,
+    mirrorUrl: mirrorUrl && mirrorUrl.trim().length > 0 ? mirrorUrl.trim() : null,
+  });
+}
+
+export async function downloadUpdateAsset(params: {
+  downloadUrl: string;
+  fileName: string;
+  expectedSha256?: string | null;
+  mirrorUrl?: string;
+}): Promise<DownloadedUpdateInfo> {
+  return invoke<DownloadedUpdateInfo>("download_update_asset", {
+    downloadUrl: params.downloadUrl,
+    fileName: params.fileName,
+    expectedSha256: params.expectedSha256 ?? null,
+    mirrorUrl:
+      params.mirrorUrl && params.mirrorUrl.trim().length > 0
+        ? params.mirrorUrl.trim()
+        : null,
+  });
+}
+
+export async function cancelUpdateDownload(): Promise<void> {
+  return invoke<void>("cancel_update_download");
+}
+
+export async function installDownloadedUpdate(filePath: string): Promise<void> {
+  return invoke<void>("install_downloaded_update", { filePath });
+}
+
+export function onUpdateDownloadProgress(
+  handler: (progress: UpdateDownloadProgress) => void,
+): Promise<UnlistenFn> {
+  return listen<UpdateDownloadProgress>("update-download-progress", ({ payload }) => {
+    handler(payload);
+  });
 }
 
 export async function exportSettingsToFile(path: string): Promise<string> {

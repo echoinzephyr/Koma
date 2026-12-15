@@ -123,6 +123,10 @@ impl AppPaths {
         self.data_root.join("albums")
     }
 
+    pub fn updates_dir(&self) -> PathBuf {
+        self.data_root.join("updates")
+    }
+
     /// Resolves where EXIF framed photos should be saved on local storage.
     /// Priority: explicit override -> settings.frame_output_dir -> default_export_dir/Koma相框 -> <data_root>/frames
     pub fn resolve_frame_output_dir(

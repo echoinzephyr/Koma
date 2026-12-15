@@ -20,53 +20,70 @@ import { assetCounts, usePhotoStore } from "../store/usePhotoStore";
 import type { FlagFilter, FormatFilter, SortMode } from "../types/media";
 import { PickMark } from "./Archive";
 import { DateCalendarPopover } from "./DateCalendarPopover";
+import { useI18n } from "../i18n/useI18n";
 
 const SORT_OPTIONS: {
   id: SortMode;
-  short: string;
-  label: string;
+  shortZh: string;
+  shortEn: string;
+  labelZh: string;
+  labelEn: string;
   desc: boolean;
 }[] = [
   {
     id: "timeDesc",
-    short: "时间 · 倒序",
-    label: "拍摄时间（最新在前）",
+    shortZh: "时间",
+    shortEn: "Date",
+    labelZh: "拍摄时间（最新在前）",
+    labelEn: "Capture Time (Newest First)",
     desc: true,
   },
   {
     id: "timeAsc",
-    short: "时间 · 正序",
-    label: "拍摄时间（最早在前）",
+    shortZh: "时间",
+    shortEn: "Date",
+    labelZh: "拍摄时间（最早在前）",
+    labelEn: "Capture Time (Oldest First)",
     desc: false,
   },
   {
     id: "nameDesc",
-    short: "文件名 · 倒序",
-    label: "文件名（Z → A）",
+    shortZh: "文件名",
+    shortEn: "Name",
+    labelZh: "文件名（Z → A）",
+    labelEn: "Filename (Z → A)",
     desc: true,
   },
   {
     id: "nameAsc",
-    short: "文件名 · 正序",
-    label: "文件名（A → Z）",
+    shortZh: "文件名",
+    shortEn: "Name",
+    labelZh: "文件名（A → Z）",
+    labelEn: "Filename (A → Z)",
     desc: false,
   },
   {
     id: "ratingDesc",
-    short: "星级 · 降序",
-    label: "星级（高 → 低）",
+    shortZh: "星级",
+    shortEn: "Rating",
+    labelZh: "星级（高 → 低）",
+    labelEn: "Rating (High → Low)",
     desc: true,
   },
   {
     id: "sizeDesc",
-    short: "体积 · 降序",
-    label: "文件大小（大 → 小）",
+    shortZh: "体积",
+    shortEn: "Size",
+    labelZh: "文件大小（大 → 小）",
+    labelEn: "File Size (Largest First)",
     desc: true,
   },
   {
     id: "sizeAsc",
-    short: "体积 · 升序",
-    label: "文件大小（小 → 大）",
+    shortZh: "体积",
+    shortEn: "Size",
+    labelZh: "文件大小（小 → 大）",
+    labelEn: "File Size (Smallest First)",
     desc: false,
   },
 ];
@@ -91,6 +108,7 @@ function flipSortDirection(mode: SortMode): SortMode {
 }
 
 export const FilterStrip: React.FC = () => {
+  const { isEn, l } = useI18n();
   const store = usePhotoStore(
     useShallow((s) => ({
       assets: s.assets,
@@ -202,14 +220,14 @@ export const FilterStrip: React.FC = () => {
     label: string;
     count?: number;
   }[] = [
-    { id: "all", label: "全部" },
+    { id: "all", label: l("全部", "All") },
     ...(pairedCount > 0 || store.formatFilter === "paired"
       ? [{ id: "paired" as const, label: "RAW+JPG", count: pairedCount }]
       : []),
     { id: "raw", label: "RAW" },
     { id: "jpg", label: "JPG" },
     ...(videoCount > 0 || store.formatFilter === "video"
-      ? [{ id: "video" as const, label: "视频", count: videoCount }]
+      ? [{ id: "video" as const, label: l("视频", "Video"), count: videoCount }]
       : []),
   ];
 
@@ -218,15 +236,15 @@ export const FilterStrip: React.FC = () => {
     label: string;
     count?: number;
   }[] = [
-    { id: "all", label: "全部" },
-    { id: "picked", label: "入选", count: pickedCount },
-    { id: "unflagged", label: "待选" },
-    { id: "hideRejected", label: "隐藏淘汰" },
+    { id: "all", label: l("全部", "All") },
+    { id: "picked", label: l("入选", "Picked"), count: pickedCount },
+    { id: "unflagged", label: l("待选", "Unflagged") },
+    { id: "hideRejected", label: l("隐藏淘汰", "Hide Rejected") },
     ...(rejectedCount > 0 || store.flagFilter === "rejected"
       ? [
           {
             id: "rejected" as const,
-            label: "淘汰",
+            label: l("淘汰", "Rejected"),
             count: rejectedCount,
           },
         ]
@@ -241,42 +259,42 @@ export const FilterStrip: React.FC = () => {
       formatChips.find((c) => c.id === store.formatFilter)?.label,
     !["picked", "all"].includes(store.flagFilter) &&
       flagChips.find((c) => c.id === store.flagFilter)?.label,
-    store.minRating > 0 && "≥ " + store.minRating + " 星",
+    store.minRating > 0 && l("≥ " + store.minRating + " 星", "≥ " + store.minRating + "★"),
     store.lensFilter,
-    store.editedOnly && "已调色",
-    store.colorLabelFilter !== "all" && "色标",
-    store.searchQuery.trim() && "搜索",
+    store.editedOnly && l("已调色", "Edited"),
+    store.colorLabelFilter !== "all" && l("色标", "Color"),
+    store.searchQuery.trim() && l("搜索", "Search"),
   ].filter(Boolean);
   const filtered = conditions.length > 0;
   const picked = store.flagFilter === "picked";
   const contain = store.settings.thumbFit === "contain";
-  const dateLabel = store.selectedDate ?? "日期";
+  const dateLabel = store.selectedDate ?? l("日期", "Date");
   return (
-    <div className="oa-filters" role="group" aria-label="画廊工具">
+    <div className="oa-filters" role="group" aria-label={l("画廊工具", "Gallery tools")}>
       <div className="oa-tools">
         <div className="oa-anchor">
           <button
             {...control("filter")}
             className="oa-tool"
             data-active={filtered}
-            title={conditions.join(" · ") || "按格式、标记、星级或镜头筛选"}
+            title={conditions.join(" / ") || l("按格式、标记、星级或镜头筛选", "Filter by format, flag, rating, or lens")}
           >
             <SlidersHorizontal size={15} />
-            筛选
+            {l("筛选", "Filter")}
             {filtered && <b>{conditions.length}</b>}
             <ChevronDown size={12} />
           </button>
           {panel === "filter" &&
             popover(
               "filter",
-              "筛选照片",
+              l("筛选照片", "Filter photos"),
               <>
                 <header>
-                  <strong>筛选照片</strong>
-                  <button onClick={store.resetFilters}>重置全部</button>
+                  <strong>{l("筛选照片", "Filter Photos")}</strong>
+                  <button onClick={store.resetFilters}>{l("重置全部", "Reset All")}</button>
                 </header>
                 <fieldset>
-                  <legend>文件格式</legend>
+                  <legend>{l("文件格式", "Format")}</legend>
                   <div className="oa-choices">
                     {formatChips.map((c) => (
                       <button
@@ -291,7 +309,7 @@ export const FilterStrip: React.FC = () => {
                   </div>
                 </fieldset>
                 <fieldset>
-                  <legend>选片标记</legend>
+                  <legend>{l("选片标记", "Flag")}</legend>
                   <div className="oa-choices">
                     {flagChips.map((c) => (
                       <button
@@ -306,13 +324,13 @@ export const FilterStrip: React.FC = () => {
                   </div>
                 </fieldset>
                 <fieldset>
-                  <legend>最低星级</legend>
+                  <legend>{l("最低星级", "Minimum Rating")}</legend>
                   <div className="oa-stars">
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button
                         key={star}
-                        title={"筛选 ≥ " + star + " 星"}
-                        aria-label={star + " 星及以上"}
+                        title={l("筛选 ≥ " + star + " 星", "Filter ≥ " + star + (star === 1 ? " star" : " stars"))}
+                        aria-label={l(star + " 星及以上", star + (star === 1 ? " star and up" : " stars and up"))}
                         aria-pressed={star === store.minRating}
                         onClick={() =>
                           store.setMinRating(
@@ -329,23 +347,28 @@ export const FilterStrip: React.FC = () => {
                       </button>
                     ))}
                     <span>
-                      {store.minRating ? store.minRating + " 星及以上" : "不限"}
+                      {store.minRating
+                        ? l(
+                            store.minRating + " 星及以上",
+                            store.minRating + (store.minRating === 1 ? " star+" : " stars+"),
+                          )
+                        : l("不限", "Any")}
                     </span>
                   </div>
                 </fieldset>
                 {(lenses.length > 0 || store.lensFilter) && (
                   <label className="oa-lenses">
-                    镜头
+                    {l("镜头", "Lens")}
                     <select
                       value={store.lensFilter ?? ""}
                       onChange={(e) =>
                         store.setLensFilter(e.target.value || null)
                       }
                     >
-                      <option value="">全部镜头</option>
-                      {lenses.map((l) => (
-                        <option key={l.name} value={l.name}>
-                          {l.name} ({l.count})
+                      <option value="">{l("全部镜头", "All Lenses")}</option>
+                      {lenses.map((lens) => (
+                        <option key={lens.name} value={lens.name}>
+                          {lens.name} ({lens.count})
                         </option>
                       ))}
                     </select>
@@ -358,7 +381,7 @@ export const FilterStrip: React.FC = () => {
                       checked={store.editedOnly}
                       onChange={(e) => store.setEditedOnly(e.target.checked)}
                     />
-                    仅看已调色照片 ({editedCount})
+                    {l(`仅看已调色照片 (${editedCount})`, `Edited photos only (${editedCount})`)}
                   </label>
                 )}
               </>,
@@ -368,10 +391,10 @@ export const FilterStrip: React.FC = () => {
           className="oa-tool"
           aria-pressed={picked}
           onClick={() => store.setFlagFilter(picked ? "all" : "picked")}
-          title="只看入选照片"
+          title={l("只看入选照片", "Show picked photos only")}
         >
           <PickMark />
-          入选{!!pickedCount && <small>{pickedCount}</small>}
+          {l("入选", "Picked")}{!!pickedCount && <small>{pickedCount}</small>}
         </button>
         {(store.dateBuckets.length > 1 || store.selectedDate) && (
           <div className="oa-anchor">
@@ -379,7 +402,10 @@ export const FilterStrip: React.FC = () => {
               {...control("date")}
               className="oa-tool"
               data-active={!!store.selectedDate}
-              title={"按日期筛选 · " + store.dateBuckets.length + " 天"}
+              title={l(
+                "按日期筛选 / " + store.dateBuckets.length + " 天",
+                `Filter by date / ${store.dateBuckets.length} ${store.dateBuckets.length === 1 ? "day" : "days"}`,
+              )}
             >
               <Calendar size={14} />
               {dateLabel}
@@ -387,7 +413,7 @@ export const FilterStrip: React.FC = () => {
             {panel === "date" &&
               popover(
                 "date",
-                "按日期筛选",
+                l("按日期筛选", "Filter by date"),
                 <DateCalendarPopover
                   buckets={store.dateBuckets}
                   totalCount={store.assets.length}
@@ -401,7 +427,7 @@ export const FilterStrip: React.FC = () => {
         {(filtered || store.selectedDate || picked) && (
           <button
             className="oa-tool"
-            title="重置全部筛选"
+            title={l("重置全部筛选", "Reset all filters")}
             onClick={store.resetFilters}
           >
             <X size={14} />
@@ -413,44 +439,47 @@ export const FilterStrip: React.FC = () => {
           <button
             className="oa-tool"
             aria-pressed={store.burstStacking}
-            title="把 1.5 秒内的连续快门折叠为一叠，点击叠角标可展开或直接对比"
-            aria-label="折叠连拍"
+            title={l(
+              "把 1.5 秒内的连续快门折叠为一叠，点击叠角标可展开或直接对比",
+              "Stack continuous bursts within 1.5s; click the badge to expand or compare",
+            )}
+            aria-label={l("折叠连拍", "Stack bursts")}
             onClick={store.toggleBurstStacking}
           >
             <Layers size={15} />
-            <span>{store.burstStacking ? "已折叠连拍" : "折叠连拍"}</span>
+            <span>{store.burstStacking ? l("已折叠连拍", "Bursts Stacked") : l("折叠连拍", "Stack Bursts")}</span>
           </button>
         )}
         <button
           className="oa-tool"
           aria-pressed={store.multiSelectMode}
-          title="开启后点击照片即可累加或取消选择"
-          aria-label="多选"
+          title={l("开启后点击照片即可累加或取消选择", "Click photos to add or toggle selection")}
+          aria-label={l("多选", "Multi-select")}
           onClick={() => store.setMultiSelectMode(!store.multiSelectMode)}
         >
           <CheckSquare size={15} />
-          <span>{store.multiSelectMode ? "多选中" : "多选"}</span>
+          <span>{store.multiSelectMode ? l("多选中", "Selecting") : l("多选", "Multi-select")}</span>
         </button>
       </div>
       {filtered && (
-        <span className="oa-filter-summary" title={conditions.join(" · ")}>
-          {conditions.join(" · ")}
+        <span className="oa-filter-summary" title={conditions.join(" / ")}>
+          {conditions.join(" / ")}
         </span>
       )}
       <div
         className="oa-transfer"
         role="group"
-        aria-label="复制与拖出格式"
-        title="Ctrl+C 复制与拖出照片时使用的文件格式"
+        aria-label={l("复制与拖出格式", "Copy and drag-out format")}
+        title={l("Ctrl+C 复制与拖出照片时使用的文件格式", "File format used for Ctrl+C copy and drag-out")}
       >
         <Copy size={14} aria-hidden="true" />
-        <span>复制 / 拖出</span>
+        <span>{l("复制 / 拖出", "Copy / Drag")}</span>
         <div className="oa-choices">
           {(
             [
               ["jpgPreferred", "JPG"],
               ["rawAndJpg", "RAW+JPG"],
-              ["rawOnly", "仅 RAW"],
+              ["rawOnly", l("仅 RAW", "RAW Only")],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -468,15 +497,15 @@ export const FilterStrip: React.FC = () => {
           <button
             {...control("sort")}
             className="oa-tool"
-            title="选择排序依据与正序/倒序"
+            title={l("选择排序依据与正序/倒序", "Choose sort field and order")}
           >
-            {currentSort.short.split(" · ")[0]}
+            {isEn ? currentSort.shortEn : currentSort.shortZh}
             <ChevronDown size={12} />
           </button>
           {panel === "sort" &&
             popover(
               "sort",
-              "排序方式",
+              l("排序方式", "Sort by"),
               SORT_OPTIONS.map((o) => (
                 <button
                   key={o.id}
@@ -486,7 +515,7 @@ export const FilterStrip: React.FC = () => {
                     setPanel(null);
                   }}
                 >
-                  {o.label}
+                  {isEn ? o.labelEn : o.labelZh}
                   {store.sortMode === o.id && <Check size={14} />}
                 </button>
               )),
@@ -497,10 +526,10 @@ export const FilterStrip: React.FC = () => {
           onClick={() => store.setSortMode(flipSortDirection(store.sortMode))}
           title={
             store.sortMode === "ratingDesc"
-              ? "切回时间倒序"
+              ? l("切回时间倒序", "Switch back to newest first")
               : currentSort.desc
-                ? "当前为倒序，点击切换为正序"
-                : "当前为正序，点击切换为倒序"
+                ? l("当前为倒序，点击切换为正序", "Descending — click for ascending")
+                : l("当前为正序，点击切换为倒序", "Ascending — click for descending")
           }
         >
           {currentSort.desc ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
@@ -508,25 +537,26 @@ export const FilterStrip: React.FC = () => {
         <div className="oa-anchor">
           <button
             {...control("layout")}
-            title="画廊布局与选片行为"
+            title={l("画廊布局与选片行为", "Gallery layout and culling behavior")}
             className="oa-tool"
           >
             <Grid3X3 size={14} />
-            {store.gridCols} 列<ChevronDown size={12} />
+            {l(`${store.gridCols} 列`, `${store.gridCols} cols`)}
+            <ChevronDown size={12} />
           </button>
           {panel === "layout" &&
             popover(
               "layout",
-              "画廊布局",
+              l("画廊布局", "Gallery layout"),
               <>
                 <header>
-                  <strong>画廊布局</strong>
+                  <strong>{l("画廊布局", "Gallery Layout")}</strong>
                 </header>
                 <div>
-                  <span>每行列数</span>
+                  <span>{l("每行列数", "Columns")}</span>
                   <div className="oa-choices">
                     <button
-                      aria-label="减少列数"
+                      aria-label={l("减少列数", "Fewer columns")}
                       onClick={() => store.setGridCols(store.gridCols - 1)}
                       disabled={store.gridCols <= 3}
                     >
@@ -534,7 +564,7 @@ export const FilterStrip: React.FC = () => {
                     </button>
                     <b>{store.gridCols}</b>
                     <button
-                      aria-label="增加列数"
+                      aria-label={l("增加列数", "More columns")}
                       onClick={() => store.setGridCols(store.gridCols + 1)}
                       disabled={store.gridCols >= 9}
                     >
@@ -543,25 +573,25 @@ export const FilterStrip: React.FC = () => {
                   </div>
                 </div>
                 <div>
-                  <span>缩略图</span>
+                  <span>{l("缩略图", "Thumbnails")}</span>
                   <div className="oa-choices">
                     <button
                       aria-pressed={contain}
-                      title="保留照片完整比例"
+                      title={l("保留照片完整比例", "Preserve full photo aspect ratio")}
                       onClick={() =>
                         void store.updateSettings({ thumbFit: "contain" })
                       }
                     >
-                      完整
+                      {l("完整", "Fit")}
                     </button>
                     <button
                       aria-pressed={!contain}
-                      title="裁切为 3:2 铺满"
+                      title={l("裁切为 3:2 铺满", "Crop to fill 3:2 frame")}
                       onClick={() =>
                         void store.updateSettings({ thumbFit: "cover" })
                       }
                     >
-                      铺满
+                      {l("铺满", "Fill")}
                     </button>
                   </div>
                 </div>
@@ -575,7 +605,7 @@ export const FilterStrip: React.FC = () => {
                       })
                     }
                   />
-                  标记后自动切到下一张
+                  {l("标记后自动切到下一张", "Auto-advance after flagging")}
                 </label>
               </>,
             )}

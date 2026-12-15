@@ -422,7 +422,7 @@ pub struct AppSettings {
     pub default_sort_mode: String,       // "timeDesc" | "timeAsc" | "nameDesc" | "nameAsc" | "ratingDesc" | "sizeDesc" | "sizeAsc"
     pub accent_theme: String,            // "signal" | "amber" | "lime" | "sony" | "cyan" | "cobalt" | "rose" | "violet" | "silver" | "system" | "custom"
     pub custom_accent_color: String,     // "#RRGGBB"
-    pub surface_tone: String,            // "paper" | "graphite" | "studio" | "midnight" | "oled" | "light"
+    pub surface_tone: String,            // "system" | "paper" | "graphite" | "studio" | "midnight" | "oled" | "light"
     pub ui_language: String,             // "zh-CN" | "en"
     pub ui_font: String,                 // "noto" | "harmony" | "wenkai" | "system"
     pub ui_zoom: f64,                    // 0.9 | 1.0 | 1.1 | 1.15 | 1.25
@@ -474,6 +474,18 @@ pub struct AppSettings {
     pub volume_profile_overrides: std::collections::HashMap<String, String>,
     pub cache_limit_mb: u64,
     pub recent_folders: Vec<String>,
+
+    // 6. Updates
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
+    #[serde(default)]
+    pub include_prerelease_updates: bool,
+    #[serde(default)]
+    pub update_mirror_url: String,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for AppSettings {
@@ -530,6 +542,10 @@ impl Default for AppSettings {
             volume_profile_overrides: std::collections::HashMap::new(),
             cache_limit_mb: 2048,
             recent_folders: Vec::new(),
+
+            auto_check_updates: true,
+            include_prerelease_updates: false,
+            update_mirror_url: String::new(),
         }
     }
 }
