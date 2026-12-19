@@ -478,6 +478,16 @@ export const TitleBar: React.FC = () => {
             ["grid", Grid3X3, l("画廊", "Gallery"), l("画廊网格 (G)", "Gallery Grid (G)")],
             ["loupe", Maximize2, l("大图", "Loupe"), l("大图查对焦 (Space)", "Loupe View (Space)")],
             ["compare", Columns2, l("对比", "Compare"), l("连拍并排对比 (C)", "Side-by-Side Compare (C)")],
+            ...(store.settings.showPhotobookTab !== false || store.activeAlbum
+              ? ([
+                  [
+                    "photobook",
+                    BookOpen,
+                    l("相簿", "Book"),
+                    l("摄影相簿阅读与编排 (Shift+B)", "Photobook Reader & Editor (Shift+B)"),
+                  ],
+                ] as const)
+              : []),
           ] as const).map(([mode, Icon, label, title]) => (
             <button
               key={mode}

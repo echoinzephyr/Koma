@@ -61,6 +61,10 @@ export function useShortcuts(): void {
           st.closeCreativeStudio();
           return;
         }
+        if (st.viewMode === "photobook") {
+          // Let PhotobookView handle Escape first (fullscreen / popovers / hardcover close)
+          return;
+        }
         if (st.viewMode !== "grid") {
           e.preventDefault();
           st.setViewMode("grid");
@@ -169,6 +173,22 @@ export function useShortcuts(): void {
       }
 
       if (st.assets.length === 0) return;
+
+      // Shift+B toggles Photobook view from any workspace view
+      if (e.shiftKey && !e.altKey && code === "KeyB") {
+        e.preventDefault();
+        st.setViewMode(st.viewMode === "photobook" ? "grid" : "photobook");
+        return;
+      }
+
+      // When inside Photobook view, let PhotobookView own navigation, 1/2/3 binding keys, and F fullscreen
+      if (st.viewMode === "photobook") {
+        if (!e.shiftKey && !e.altKey && code === "KeyG") {
+          e.preventDefault();
+          st.setViewMode("grid");
+        }
+        return;
+      }
 
       if (target?.matches('input[type="range"]') && code.startsWith("Arrow")) return;
 

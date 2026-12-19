@@ -1,7 +1,7 @@
 //! Zero-copy virtual photo albums (影集) backed by SQLite + dedicated cover thumbnails.
 //! Never copies RAW/JPG originals; auto-relinks offline SD-card photos via export_history.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -10,7 +10,7 @@ use chrono::Utc;
 use serde::Serialize;
 
 use crate::cache::{encode_jpeg, ImageCache, ImageTier};
-use crate::db::{AlbumRecord, Database};
+use crate::db::{AlbumItemMeta, AlbumRecord, Database};
 use crate::hif_video::ffmpeg_available;
 use crate::io_scheduler::{Priority, Request as IoRequest};
 use crate::models::{AssetKind, DateBucket, MediaAsset, ScanResult, ScanStats};
@@ -30,6 +30,11 @@ pub struct AlbumSummary {
     pub cover_fingerprint: Option<String>,
     pub has_cover: bool,
     pub sort_order: i64,
+    pub book_style: String,
+    pub cover_layout: u8,
+    pub paper_tone: String,
+    pub cloth_color: Option<String>,
+    pub chapters_json: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -39,6 +44,7 @@ pub struct AlbumSummary {
 pub struct OpenAlbumResult {
     pub album: AlbumSummary,
     pub scan: ScanResult,
+    pub item_metas: HashMap<String, AlbumItemMeta>,
     pub online_count: usize,
     pub offline_count: usize,
     pub relinked_count: usize,
@@ -80,6 +86,11 @@ pub fn record_to_summary(paths: &AppPaths, rec: AlbumRecord) -> AlbumSummary {
         cover_fingerprint: rec.cover_fingerprint,
         has_cover,
         sort_order: rec.sort_order,
+        book_style: rec.book_style,
+        cover_layout: rec.cover_layout.clamp(1, 4) as u8,
+        paper_tone: rec.paper_tone,
+        cloth_color: rec.cloth_color,
+        chapters_json: rec.chapters_json,
         created_at: rec.created_at,
         updated_at: rec.updated_at,
     }
@@ -346,9 +357,12 @@ pub fn resolve_album_scan(
         ffmpeg_available: ffmpeg_available(),
     };
 
+    let item_metas = db.load_album_item_metas(album_id)?;
+
     Ok(OpenAlbumResult {
         album: record_to_summary(paths, rec),
         scan,
+        item_metas,
         online_count,
         offline_count,
         relinked_count,

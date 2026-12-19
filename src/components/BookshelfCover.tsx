@@ -168,6 +168,18 @@ function bookOrigin(m: ShelfMetrics, weight: number): { dx: number; dy: number }
   };
 }
 
+/**
+ * Smooth monotonic horizontal parting for volumes to the left of the active
+ * pulled book so left neighbors keep uniform spine pitch and are never trapped
+ * or clipped underneath the lifted volume's lower edge.
+ */
+function leftParting(dist: number, m: ShelfMetrics): number {
+  if (dist >= 0) return 0;
+  const t = clamp(-dist / 1.5, 0, 1);
+  const smooth = t * t * (3 - 2 * t);
+  return -m.pullDistance * DEPTH_X * smooth;
+}
+
 function mod(n: number, len: number): number {
   if (len <= 0) return 0;
   return ((n % len) + len) % len;
@@ -198,7 +210,9 @@ export const BookshelfCover: React.FC<{
     return en ? SAMPLE_BOOKS_EN : SAMPLE_BOOKS_ZH;
   }, [store.albums, en]);
 
-  const repeatFill = books.length >= 2;
+  const displayMode = store.settings.bookshelfDisplayMode ?? "real";
+  const infiniteLoop = displayMode === "infinite" && books.length >= 2;
+  const canNavigate = books.length >= 2;
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({
@@ -264,7 +278,11 @@ export const BookshelfCover: React.FC<{
 
   const animateTo = useCallback(
     (nextTarget: number) => {
-      const clamped = repeatFill ? nextTarget : 0;
+      const clamped = !canNavigate
+        ? 0
+        : infiniteLoop
+          ? nextTarget
+          : clamp(nextTarget, 0, books.length - 1);
       targetRef.current = clamped;
       if (reducedMotion || compact) {
         stopAnimation();
@@ -297,20 +315,32 @@ export const BookshelfCover: React.FC<{
       };
       rafRef.current = requestAnimationFrame(tick);
     },
-    [repeatFill, reducedMotion, compact, stopAnimation],
+    [canNavigate, infiniteLoop, books.length, reducedMotion, compact, stopAnimation],
   );
 
   useEffect(() => () => stopAnimation(), [stopAnimation]);
 
-  // Reset cleanly if album count drops to 1
+  // Keep focus within real bounds when switching display mode or album count changes
   useEffect(() => {
-    if (!repeatFill && focusRef.current !== 0) {
-      stopAnimation();
-      focusRef.current = 0;
-      targetRef.current = 0;
-      setFocus(0);
+    if (!canNavigate) {
+      if (focusRef.current !== 0) {
+        stopAnimation();
+        focusRef.current = 0;
+        targetRef.current = 0;
+        setFocus(0);
+      }
+      return;
     }
-  }, [repeatFill, stopAnimation]);
+    if (!infiniteLoop) {
+      const wrapped = mod(Math.round(focusRef.current), books.length);
+      if (focusRef.current < 0 || focusRef.current > books.length - 1) {
+        stopAnimation();
+        focusRef.current = wrapped;
+        targetRef.current = wrapped;
+        setFocus(wrapped);
+      }
+    }
+  }, [canNavigate, infiniteLoop, books.length, stopAnimation]);
 
   const activeLane = Math.round(focus);
   const activeIndex = mod(activeLane, books.length);
@@ -323,11 +353,15 @@ export const BookshelfCover: React.FC<{
 
   const step = useCallback(
     (delta: number) => {
-      if (!repeatFill) return;
+      if (!canNavigate) return;
       const base = targetRef.current != null ? Math.round(targetRef.current) : Math.round(focusRef.current);
-      animateTo(base + delta);
+      if (infiniteLoop) {
+        animateTo(base + delta);
+      } else {
+        animateTo(mod(base + delta, books.length));
+      }
     },
-    [repeatFill, animateTo],
+    [canNavigate, infiniteLoop, books.length, animateTo],
   );
 
   const handleOpenActive = useCallback(() => {
@@ -359,7 +393,7 @@ export const BookshelfCover: React.FC<{
 
   // Direct horizontal pointer drag scrubbing across the wave
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (compact || !repeatFill || e.button !== 0) return;
+    if (compact || !canNavigate || e.button !== 0) return;
     stopAnimation();
     targetRef.current = null;
     suppressClickRef.current = false;
@@ -394,7 +428,10 @@ export const BookshelfCover: React.FC<{
     state.lastX = e.clientX;
     state.lastTime = now;
 
-    const next = state.startFocus - dxTotal / pixelsPerLane;
+    const rawNext = state.startFocus - dxTotal / pixelsPerLane;
+    const next = infiniteLoop
+      ? rawNext
+      : clamp(rawNext, -0.35, books.length - 1 + 0.35);
     focusRef.current = next;
     setFocus(next);
   };
@@ -411,7 +448,10 @@ export const BookshelfCover: React.FC<{
       }
       // Subtle momentum snap to nearest integer book lane
       const projected = focusRef.current + clamp(state.velocity * 0.14, -2.2, 2.2);
-      animateTo(Math.round(projected));
+      const snapped = infiniteLoop
+        ? Math.round(projected)
+        : clamp(Math.round(projected), 0, books.length - 1);
+      animateTo(snapped);
       window.setTimeout(() => {
         suppressClickRef.current = false;
       }, 40);
@@ -419,7 +459,7 @@ export const BookshelfCover: React.FC<{
   };
 
   const handleWheel = (e: React.WheelEvent) => {
-    if (compact || !repeatFill) return;
+    if (compact || !canNavigate) return;
     const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     if (Math.abs(raw) < 2) return;
     const now = performance.now();
@@ -450,13 +490,15 @@ export const BookshelfCover: React.FC<{
     setEditing(false);
   };
 
-  // Compute exact visible lane window so books tile edge-to-edge cleanly
+  // Compute exact visible lane window: either only real books ("real") or edge-to-edge loop ("infinite")
   const visibleLanes = useMemo(() => {
     if (books.length === 0) return [];
-    if (!repeatFill) return [0];
+    if (!infiniteLoop) {
+      return books.map((_, idx) => idx);
+    }
     const center = Math.floor(focus);
     const minDelta =
-      -Math.ceil((metrics.startX + metrics.footprint + 24) / metrics.pitch) - 1;
+      -Math.ceil((metrics.startX + metrics.footprint + metrics.pullDistance * DEPTH_X + 24) / metrics.pitch) - 1;
     const maxDelta =
       Math.ceil(
         (stageSize.w - metrics.startX + metrics.pullDistance * DEPTH_X + 24) /
@@ -467,7 +509,7 @@ export const BookshelfCover: React.FC<{
       lanes.push(lane);
     }
     return lanes;
-  }, [books.length, repeatFill, focus, metrics, stageSize.w]);
+  }, [books, infiniteLoop, focus, metrics, stageSize.w]);
 
   // Precompute shared top-cap & floor-shadow geometry for current metrics
   const capGeom = useMemo(() => {
@@ -608,7 +650,7 @@ export const BookshelfCover: React.FC<{
           </defs>
           {visibleLanes.map((lane) => {
             const dist = lane - focus;
-            const slotX = metrics.startX + dist * metrics.pitch;
+            const slotX = metrics.startX + dist * metrics.pitch + leftParting(dist, metrics);
             const slotY = metrics.offsetY + railY(dist, metrics.scale);
             const floorY = slotY + metrics.baseY + metrics.height;
             return (
@@ -627,7 +669,7 @@ export const BookshelfCover: React.FC<{
           const dist = lane - focus;
           const weight = waveWeight(dist);
           const origin = bookOrigin(metrics, weight);
-          const slotX = metrics.startX + dist * metrics.pitch;
+          const slotX = metrics.startX + dist * metrics.pitch + leftParting(dist, metrics);
           const slotY = metrics.offsetY + railY(dist, metrics.scale);
 
           const bookIdx = mod(lane, books.length);

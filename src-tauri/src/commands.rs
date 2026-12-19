@@ -1755,6 +1755,164 @@ pub fn remove_assets_from_album(
 }
 
 #[tauri::command]
+pub fn save_album_photobook_prefs(
+    album_id: String,
+    book_style: Option<String>,
+    cover_layout: Option<u8>,
+    paper_tone: Option<String>,
+    cloth_color: Option<String>,
+    clear_cloth_color: Option<bool>,
+    chapters_json: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<crate::albums::AlbumSummary, String> {
+    let cloth_opt = if clear_cloth_color.unwrap_or(false) {
+        Some(None)
+    } else {
+        cloth_color.as_deref().map(Some)
+    };
+    let chapters_opt = chapters_json.as_deref().map(|s| {
+        if s.trim().is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    });
+    let rec = state.db.update_album_book_prefs(
+        &album_id,
+        book_style.as_deref(),
+        cover_layout.map(i64::from),
+        paper_tone.as_deref(),
+        cloth_opt,
+        chapters_opt,
+    )?;
+    Ok(crate::albums::record_to_summary(&state.paths, rec))
+}
+
+#[tauri::command]
+pub fn reorder_album_items(
+    album_id: String,
+    fingerprints: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.db.reorder_album_items(&album_id, &fingerprints)
+}
+
+#[tauri::command]
+pub fn update_album_item_meta(
+    album_id: String,
+    fingerprint: String,
+    caption: Option<String>,
+    clear_caption: Option<bool>,
+    focal_x: Option<f64>,
+    focal_y: Option<f64>,
+    clear_focal: Option<bool>,
+    fit_mode: Option<String>,
+    clear_fit_mode: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<crate::db::AlbumItemMeta, String> {
+    let caption_opt = if clear_caption.unwrap_or(false) {
+        Some(None)
+    } else {
+        caption.as_deref().map(Some)
+    };
+    let focal_x_opt = if clear_focal.unwrap_or(false) {
+        Some(None)
+    } else {
+        focal_x.map(Some)
+    };
+    let focal_y_opt = if clear_focal.unwrap_or(false) {
+        Some(None)
+    } else {
+        focal_y.map(Some)
+    };
+    let fit_opt = if clear_fit_mode.unwrap_or(false) {
+        Some(None)
+    } else {
+        fit_mode.as_deref().map(Some)
+    };
+    state.db.update_album_item_meta(
+        &album_id,
+        &fingerprint,
+        caption_opt,
+        focal_x_opt,
+        focal_y_opt,
+        fit_opt,
+    )
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotobookExportFileEntry {
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+}
+
+fn sanitize_export_filename(name: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
+        || trimmed.contains(':')
+    {
+        return Err(format!("非法导出文件名: {name}"));
+    }
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+pub async fn save_photobook_export_file(
+    target_path: String,
+    bytes: Vec<u8>,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let dst = PathBuf::from(&target_path);
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("无法创建导出目录 {}: {e}", parent.display()))?;
+        }
+        let tmp = dst.with_extension("koma_tmp");
+        std::fs::write(&tmp, &bytes).map_err(|e| format!("写入导出文件失败: {e}"))?;
+        if let Err(err) = std::fs::rename(&tmp, &dst) {
+            let _ = std::fs::remove_file(&dst);
+            std::fs::rename(&tmp, &dst).map_err(|_| format!("保存导出文件失败: {err}"))?;
+        }
+        Ok(dst.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| format!("导出任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn save_photobook_export_batch(
+    target_dir: String,
+    files: Vec<PhotobookExportFileEntry>,
+) -> Result<Vec<String>, String> {
+    tokio::task::spawn_blocking(move || {
+        let dir = PathBuf::from(&target_dir);
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("无法创建导出目录 {}: {e}", dir.display()))?;
+        let mut saved = Vec::with_capacity(files.len());
+        for entry in files {
+            let clean = sanitize_export_filename(&entry.file_name)?;
+            let dst = dir.join(&clean);
+            let tmp = dir.join(format!("{clean}.koma_tmp"));
+            std::fs::write(&tmp, &entry.bytes)
+                .map_err(|e| format!("写入 {} 失败: {e}", dst.display()))?;
+            if let Err(err) = std::fs::rename(&tmp, &dst) {
+                let _ = std::fs::remove_file(&dst);
+                std::fs::rename(&tmp, &dst)
+                    .map_err(|_| format!("保存 {} 失败: {err}", dst.display()))?;
+            }
+            saved.push(dst.to_string_lossy().to_string());
+        }
+        Ok(saved)
+    })
+    .await
+    .map_err(|e| format!("批量导出任务失败: {e}"))?
+}
+
+#[tauri::command]
 pub async fn open_album(
     album_id: String,
     protocol: State<'_, Arc<crate::protocol::ProtocolScheduler>>,

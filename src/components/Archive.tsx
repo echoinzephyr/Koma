@@ -1,10 +1,25 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { BookOpen, Layers, LayoutGrid, Palette, PanelsTopLeft } from "lucide-react";
 import { usePhotoStore } from "../store/usePhotoStore";
-import type { AppSettings, WelcomeCoverStyle } from "../types/media";
+import type {
+  AlbumOpenView,
+  AppSettings,
+  BookshelfDisplayMode,
+  PhotobookPaperTone,
+  PhotobookStyle,
+  WelcomeCoverStyle,
+} from "../types/media";
 import { SWALLOW_PATH } from "./BrandIcon";
 import { BookshelfCover } from "./BookshelfCover";
+import { WelcomePhotobookCover } from "./photobook/HardcoverLayout";
+import {
+  SegmentGroup,
+  SettingRow,
+  SettingsSection,
+  ToggleSwitch,
+} from "./settings/SettingsPrimitives";
 
 export function KomaWordmark() {
   return (
@@ -93,6 +108,7 @@ const COVER_STYLES: readonly {
   { id: "ribbon", zh: "精装书签", en: "Ribbon" },
   { id: "margin", zh: "书边装帧", en: "Margin" },
   { id: "bookshelf", zh: "立体书架", en: "Bookshelf" },
+  { id: "photobook", zh: "精装影集", en: "Photobook" },
 ];
 const sources: Record<string, string> = {
   "0135": new URL("../../preview/photos/0135.webp", import.meta.url).href,
@@ -292,6 +308,9 @@ export function CoverPlate({ drag }: { drag: boolean }) {
   if (style === "bookshelf") {
     return <BookshelfCover drag={drag} />;
   }
+  if (style === "photobook") {
+    return <WelcomePhotobookCover drag={drag} />;
+  }
   const entry = plates[Number(value)];
   return (
     <figure className={"oa-plate" + (drag ? " dropping" : "")}>
@@ -351,6 +370,17 @@ export function ArchiveSettings() {
   );
   const coverStyle: WelcomeCoverStyle =
     usePhotoStore((s) => s.settings.welcomeCoverStyle) || "original";
+  const bookshelfMode: BookshelfDisplayMode =
+    usePhotoStore((s) => s.settings.bookshelfDisplayMode) || "real";
+  const albumOpenView: AlbumOpenView =
+    usePhotoStore((s) => s.settings.albumOpenView) || "photobook";
+  const showPhotobookTab = usePhotoStore(
+    (s) => s.settings.showPhotobookTab !== false,
+  );
+  const photobookDefaultStyle: PhotobookStyle =
+    usePhotoStore((s) => s.settings.photobookDefaultStyle) || "spread";
+  const photobookPaperTone: PhotobookPaperTone =
+    usePhotoStore((s) => s.settings.photobookPaperTone) || "warm";
   const update = usePhotoStore((s) => s.updateSettings);
   const [busy, setBusy] = useState(false);
   const entry = plates[Number(value)];
@@ -427,6 +457,8 @@ export function ArchiveSettings() {
         </div>
         {coverStyle === "bookshelf" ? (
           <BookshelfCover compact />
+        ) : coverStyle === "photobook" ? (
+          <WelcomePhotobookCover compact />
         ) : (
           <CoverArtwork
             value={value}
@@ -485,6 +517,112 @@ export function ArchiveSettings() {
         <button disabled={busy} onClick={() => void change(-1)}>
           {en ? "Reset cover" : "恢复默认封面"}
         </button>
+      </div>
+
+      <div className="mt-5">
+        <SettingsSection
+          title={en ? "Bookshelf & Photobook" : "书架与摄影相簿"}
+          subtitle={
+            en
+              ? "Choose how albums open, how the 3D bookshelf tiles, and default photobook bindings"
+              : "自由定制立体书架陈列方式、影集打开视图以及相簿默认装帧与纸张"
+          }
+          icon={BookOpen}
+        >
+          <SettingRow
+            icon={Layers}
+            title={en ? "3D Bookshelf Display" : "立体书架陈列方式"}
+            desc={
+              en
+                ? "Show only your actual volumes centered on the shelf, or tile them as an endless wave"
+                : "仅居中展示真实册数（推荐），或按无限波浪循环铺满书架"
+            }
+          >
+            <SegmentGroup<BookshelfDisplayMode>
+              value={bookshelfMode}
+              onChange={(v) => void update({ bookshelfDisplayMode: v })}
+              options={[
+                { value: "real", label: en ? "Actual Count" : "真实册数" },
+                { value: "infinite", label: en ? "Endless Wave" : "无限循环" },
+              ]}
+            />
+          </SettingRow>
+
+          <SettingRow
+            icon={BookOpen}
+            title={en ? "Default View When Opening Album" : "打开影集默认进入"}
+            desc={
+              en
+                ? "Open saved albums directly as an interactive photobook or in the gallery grid"
+                : "从立体书架或顶栏打开已保存影集时，默认展开为相簿阅读或画廊网格"
+            }
+          >
+            <SegmentGroup<AlbumOpenView>
+              value={albumOpenView}
+              onChange={(v) => void update({ albumOpenView: v })}
+              options={[
+                { value: "photobook", label: en ? "Photobook" : "相簿阅读" },
+                { value: "gallery", label: en ? "Gallery Grid" : "画廊网格" },
+              ]}
+            />
+          </SettingRow>
+
+          <SettingRow
+            icon={PanelsTopLeft}
+            title={en ? "Show Photobook Tab in Top Bar" : "顶栏显示「相簿」视图标签"}
+            desc={
+              en
+                ? "Keep Photobook alongside Gallery, Loupe, and Compare so picks in any folder can be previewed as a book"
+                : "在顶部导航栏常驻「相簿」标签，普通目录里的入选片也可随时摊开成册并保存"
+            }
+          >
+            <ToggleSwitch
+              checked={showPhotobookTab}
+              onChange={(checked) => void update({ showPhotobookTab: checked })}
+            />
+          </SettingRow>
+
+          <SettingRow
+            icon={LayoutGrid}
+            title={en ? "Default Photobook Binding" : "相簿默认装帧"}
+            desc={
+              en
+                ? "Initial binding style when opening a photobook (switch anytime with keys 1, 2, 3)"
+                : "进入相簿时的默认装帧样式，阅读时可随时按数字键 1 / 2 / 3 切换"
+            }
+          >
+            <SegmentGroup<PhotobookStyle>
+              value={photobookDefaultStyle}
+              onChange={(v) => void update({ photobookDefaultStyle: v })}
+              options={[
+                { value: "spread", label: en ? "Open Spread" : "摊开摄影集" },
+                { value: "hardcover", label: en ? "Hardcover" : "精装收藏" },
+                { value: "annual", label: en ? "Annual" : "摄影年鉴" },
+              ]}
+            />
+          </SettingRow>
+
+          <SettingRow
+            icon={Palette}
+            title={en ? "Default Photobook Paper" : "相簿默认纸张质感"}
+            desc={
+              en
+                ? "Paper tone of book spreads independent of the darkroom desk background"
+                : "画册内页纸张色调，可独立于暗房桌面底色自由选择"
+            }
+          >
+            <SegmentGroup<PhotobookPaperTone>
+              value={photobookPaperTone}
+              onChange={(v) => void update({ photobookPaperTone: v })}
+              options={[
+                { value: "warm", label: en ? "Warm" : "暖宣纸" },
+                { value: "bright", label: en ? "White" : "纯白" },
+                { value: "dark", label: en ? "Dark" : "暗黑" },
+                { value: "follow", label: en ? "Follow Theme" : "跟随界面" },
+              ]}
+            />
+          </SettingRow>
+        </SettingsSection>
       </div>
     </section>
   );

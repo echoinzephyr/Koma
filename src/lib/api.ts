@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
+  AlbumItemMeta,
   AlbumSummary,
   AppSettings,
   AssetHashResult,
@@ -390,6 +391,98 @@ export async function removeAssetsFromAlbum(
 
 export async function openAlbum(albumId: string): Promise<OpenAlbumResult> {
   return invoke<OpenAlbumResult>("open_album", { albumId });
+}
+
+export async function saveAlbumPhotobookPrefs(
+  albumId: string,
+  patch: {
+    bookStyle?: string;
+    coverLayout?: number;
+    paperTone?: string;
+    clothColor?: string | null;
+    clearClothColor?: boolean;
+    chaptersJson?: string;
+  },
+): Promise<AlbumSummary> {
+  return invoke<AlbumSummary>("save_album_photobook_prefs", {
+    albumId,
+    bookStyle: patch.bookStyle ?? null,
+    coverLayout: patch.coverLayout ?? null,
+    paperTone: patch.paperTone ?? null,
+    clothColor: patch.clothColor ?? null,
+    clearClothColor: patch.clearClothColor ?? false,
+    chaptersJson: patch.chaptersJson ?? null,
+  });
+}
+
+export async function reorderAlbumItems(
+  albumId: string,
+  fingerprints: string[],
+): Promise<void> {
+  return invoke("reorder_album_items", { albumId, fingerprints });
+}
+
+export async function updateAlbumItemMeta(
+  albumId: string,
+  fingerprint: string,
+  patch: {
+    caption?: string | null;
+    clearCaption?: boolean;
+    focalX?: number | null;
+    focalY?: number | null;
+    clearFocal?: boolean;
+    fitMode?: string | null;
+    clearFitMode?: boolean;
+  },
+): Promise<AlbumItemMeta> {
+  return invoke<AlbumItemMeta>("update_album_item_meta", {
+    albumId,
+    fingerprint,
+    caption: patch.caption ?? null,
+    clearCaption: patch.clearCaption ?? false,
+    focalX: patch.focalX ?? null,
+    focalY: patch.focalY ?? null,
+    clearFocal: patch.clearFocal ?? false,
+    fitMode: patch.fitMode ?? null,
+    clearFitMode: patch.clearFitMode ?? false,
+  });
+}
+
+export async function pickPhotobookSaveFileDialog(
+  title: string,
+  defaultPath: string,
+  filterName: string,
+  extensions: string[],
+): Promise<string | null> {
+  const selected = await save({
+    title,
+    defaultPath,
+    filters: [{ name: filterName, extensions }],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function savePhotobookExportFile(
+  targetPath: string,
+  bytes: Uint8Array,
+): Promise<string> {
+  return invoke<string>("save_photobook_export_file", {
+    targetPath,
+    bytes: Array.from(bytes),
+  });
+}
+
+export async function savePhotobookExportBatch(
+  targetDir: string,
+  files: { fileName: string; bytes: Uint8Array }[],
+): Promise<string[]> {
+  return invoke<string[]>("save_photobook_export_batch", {
+    targetDir,
+    files: files.map((f) => ({
+      fileName: f.fileName,
+      bytes: Array.from(f.bytes),
+    })),
+  });
 }
 
 export async function computeAssetHashes(

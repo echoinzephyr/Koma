@@ -120,11 +120,11 @@ export const SEARCH_INDEX: {
   {
     tab: "appearance",
     page: "cover",
-    title: "欢迎页封面与位置",
-    titleEn: "Welcome Cover & Layout",
-    desc: "内置照片、本地封面、装帧样式与左右布局",
-    descEn: "Built-in plates, custom cover, framing styles, and bookshelf mode",
-    keywords: "封面 欢迎页 图片 照片 导入 换图 布局 左右 书架 cover welcome bookshelf",
+    title: "欢迎页封面、立体书架与相簿偏好",
+    titleEn: "Welcome Cover, Bookshelf & Photobook",
+    desc: "内置封面、立体书架陈列、精装影集与相簿默认装帧/纸张",
+    descEn: "Welcome covers, bookshelf display mode, and photobook defaults",
+    keywords: "封面 欢迎页 图片 照片 导入 换图 布局 左右 书架 相簿 影集 装帧 纸张 精装 摊开 年鉴 cover welcome bookshelf photobook album spread hardcover annual",
     icon: Film,
   },
   {

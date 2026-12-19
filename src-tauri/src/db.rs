@@ -3,6 +3,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use chrono::Utc;
+use serde::{Deserialize, Serialize};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use crate::camera_studio::{CameraModelSpec, CameraPhotoOverride, StudioDraft};
@@ -39,11 +40,25 @@ pub struct AlbumRecord {
     pub cover_cache_file: Option<String>,
     pub sort_order: i64,
     pub item_count: usize,
+    pub book_style: String,
+    pub cover_layout: i64,
+    pub paper_tone: String,
+    pub cloth_color: Option<String>,
+    pub chapters_json: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
 
-const SCHEMA_VERSION: i64 = 4;
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumItemMeta {
+    pub caption: Option<String>,
+    pub focal_x: Option<f64>,
+    pub focal_y: Option<f64>,
+    pub fit_mode: Option<String>,
+}
+
+const SCHEMA_VERSION: i64 = 5;
 const SCAN_METADATA_RETENTION_SECS: i64 = 30 * 24 * 60 * 60;
 
 impl Database {
@@ -129,6 +144,11 @@ impl Database {
                 cover_fingerprint TEXT,
                 cover_cache_file TEXT,
                 sort_order INTEGER NOT NULL DEFAULT 0,
+                book_style TEXT NOT NULL DEFAULT 'spread',
+                cover_layout INTEGER NOT NULL DEFAULT 1,
+                paper_tone TEXT NOT NULL DEFAULT 'warm',
+                cloth_color TEXT,
+                chapters_json TEXT,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             );
@@ -139,6 +159,10 @@ impl Database {
                 asset_json TEXT NOT NULL,
                 position INTEGER NOT NULL,
                 added_at INTEGER NOT NULL,
+                caption TEXT,
+                focal_x REAL,
+                focal_y REAL,
+                fit_mode TEXT,
                 PRIMARY KEY (album_id, fingerprint),
                 FOREIGN KEY (album_id) REFERENCES albums(id) ON DELETE CASCADE
             );
@@ -158,6 +182,27 @@ impl Database {
                 "ALTER TABLE asset_state ADD COLUMN color_label TEXT NOT NULL DEFAULT 'none'",
                 [],
             );
+        }
+        if current_version < 5 {
+            // Migrate v4 databases that lack photobook metadata columns on `albums` / `album_items`
+            let _ = conn.execute(
+                "ALTER TABLE albums ADD COLUMN book_style TEXT NOT NULL DEFAULT 'spread'",
+                [],
+            );
+            let _ = conn.execute(
+                "ALTER TABLE albums ADD COLUMN cover_layout INTEGER NOT NULL DEFAULT 1",
+                [],
+            );
+            let _ = conn.execute(
+                "ALTER TABLE albums ADD COLUMN paper_tone TEXT NOT NULL DEFAULT 'warm'",
+                [],
+            );
+            let _ = conn.execute("ALTER TABLE albums ADD COLUMN cloth_color TEXT", []);
+            let _ = conn.execute("ALTER TABLE albums ADD COLUMN chapters_json TEXT", []);
+            let _ = conn.execute("ALTER TABLE album_items ADD COLUMN caption TEXT", []);
+            let _ = conn.execute("ALTER TABLE album_items ADD COLUMN focal_x REAL", []);
+            let _ = conn.execute("ALTER TABLE album_items ADD COLUMN focal_y REAL", []);
+            let _ = conn.execute("ALTER TABLE album_items ADD COLUMN fit_mode TEXT", []);
         }
         if current_version < SCHEMA_VERSION {
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)
@@ -635,7 +680,8 @@ impl Database {
             .prepare(
                 "SELECT a.id, a.title, a.subtitle, a.serial_code, a.cover_fingerprint,
                         a.cover_cache_file, a.sort_order, a.created_at, a.updated_at,
-                        COUNT(i.fingerprint) AS item_count
+                        COUNT(i.fingerprint) AS item_count,
+                        a.book_style, a.cover_layout, a.paper_tone, a.cloth_color, a.chapters_json
                  FROM albums a
                  LEFT JOIN album_items i ON i.album_id = a.id
                  GROUP BY a.id
@@ -655,6 +701,11 @@ impl Database {
                     created_at: row.get(7)?,
                     updated_at: row.get(8)?,
                     item_count: row.get::<_, i64>(9)?.max(0) as usize,
+                    book_style: row.get::<_, Option<String>>(10)?.unwrap_or_else(|| "spread".into()),
+                    cover_layout: row.get::<_, Option<i64>>(11)?.unwrap_or(1),
+                    paper_tone: row.get::<_, Option<String>>(12)?.unwrap_or_else(|| "warm".into()),
+                    cloth_color: row.get(13)?,
+                    chapters_json: row.get(14)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -666,7 +717,8 @@ impl Database {
         conn.query_row(
             "SELECT a.id, a.title, a.subtitle, a.serial_code, a.cover_fingerprint,
                     a.cover_cache_file, a.sort_order, a.created_at, a.updated_at,
-                    COUNT(i.fingerprint) AS item_count
+                    COUNT(i.fingerprint) AS item_count,
+                    a.book_style, a.cover_layout, a.paper_tone, a.cloth_color, a.chapters_json
              FROM albums a
              LEFT JOIN album_items i ON i.album_id = a.id
              WHERE a.id = ?1
@@ -684,6 +736,11 @@ impl Database {
                     created_at: row.get(7)?,
                     updated_at: row.get(8)?,
                     item_count: row.get::<_, i64>(9)?.max(0) as usize,
+                    book_style: row.get::<_, Option<String>>(10)?.unwrap_or_else(|| "spread".into()),
+                    cover_layout: row.get::<_, Option<i64>>(11)?.unwrap_or(1),
+                    paper_tone: row.get::<_, Option<String>>(12)?.unwrap_or_else(|| "warm".into()),
+                    cloth_color: row.get(13)?,
+                    chapters_json: row.get(14)?,
                 })
             },
         )
@@ -766,6 +823,11 @@ impl Database {
             cover_cache_file: cover_cache_file.map(str::to_string),
             sort_order: next_order,
             item_count: inserted,
+            book_style: "spread".to_string(),
+            cover_layout: 1,
+            paper_tone: "warm".to_string(),
+            cloth_color: None,
+            chapters_json: None,
             created_at: now,
             updated_at: now,
         })
@@ -972,6 +1034,209 @@ impl Database {
         Ok(out)
     }
 
+    pub fn update_album_book_prefs(
+        &self,
+        album_id: &str,
+        book_style: Option<&str>,
+        cover_layout: Option<i64>,
+        paper_tone: Option<&str>,
+        cloth_color: Option<Option<&str>>,
+        chapters_json: Option<Option<&str>>,
+    ) -> Result<AlbumRecord, String> {
+        let now = Utc::now().timestamp_millis();
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let existing = conn
+                .query_row(
+                    "SELECT book_style, cover_layout, paper_tone, cloth_color, chapters_json FROM albums WHERE id = ?1",
+                    [album_id],
+                    |row| {
+                        Ok((
+                            row.get::<_, Option<String>>(0)?.unwrap_or_else(|| "spread".into()),
+                            row.get::<_, Option<i64>>(1)?.unwrap_or(1),
+                            row.get::<_, Option<String>>(2)?.unwrap_or_else(|| "warm".into()),
+                            row.get::<_, Option<String>>(3)?,
+                            row.get::<_, Option<String>>(4)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("影集不存在: {album_id}"))?;
+
+            let next_style = book_style.unwrap_or(&existing.0);
+            let next_layout = cover_layout.unwrap_or(existing.1).clamp(1, 4);
+            let next_paper = paper_tone.unwrap_or(&existing.2);
+            let next_cloth = match cloth_color {
+                Some(v) => v.map(str::to_string),
+                None => existing.3,
+            };
+            let next_chapters = match chapters_json {
+                Some(v) => v.map(str::to_string),
+                None => existing.4,
+            };
+
+            conn.execute(
+                "UPDATE albums
+                 SET book_style = ?2, cover_layout = ?3, paper_tone = ?4, cloth_color = ?5, chapters_json = ?6, updated_at = ?7
+                 WHERE id = ?1",
+                params![
+                    album_id,
+                    next_style,
+                    next_layout,
+                    next_paper,
+                    next_cloth,
+                    next_chapters,
+                    now,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        self.get_album_record(album_id)?
+            .ok_or_else(|| format!("影集不存在: {album_id}"))
+    }
+
+    pub fn reorder_album_items(
+        &self,
+        album_id: &str,
+        fingerprints: &[String],
+    ) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        {
+            let mut stmt = tx
+                .prepare(
+                    "UPDATE album_items SET position = ?3
+                     WHERE album_id = ?1 AND fingerprint = ?2",
+                )
+                .map_err(|e| e.to_string())?;
+            for (idx, fp) in fingerprints.iter().enumerate() {
+                stmt.execute(params![album_id, fp, idx as i64])
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        let now = Utc::now().timestamp_millis();
+        tx.execute(
+            "UPDATE albums SET updated_at = ?2 WHERE id = ?1",
+            params![album_id, now],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn load_album_item_metas(
+        &self,
+        album_id: &str,
+    ) -> Result<HashMap<String, AlbumItemMeta>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT fingerprint, caption, focal_x, focal_y, fit_mode
+                 FROM album_items
+                 WHERE album_id = ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([album_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    AlbumItemMeta {
+                        caption: row.get(1)?,
+                        focal_x: row.get(2)?,
+                        focal_y: row.get(3)?,
+                        fit_mode: row.get(4)?,
+                    },
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = HashMap::new();
+        for row in rows {
+            let (fp, meta) = row.map_err(|e| e.to_string())?;
+            if meta.caption.is_some()
+                || meta.focal_x.is_some()
+                || meta.focal_y.is_some()
+                || meta.fit_mode.is_some()
+            {
+                out.insert(fp, meta);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn update_album_item_meta(
+        &self,
+        album_id: &str,
+        fingerprint: &str,
+        caption: Option<Option<&str>>,
+        focal_x: Option<Option<f64>>,
+        focal_y: Option<Option<f64>>,
+        fit_mode: Option<Option<&str>>,
+    ) -> Result<AlbumItemMeta, String> {
+        let now = Utc::now().timestamp_millis();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let existing = conn
+            .query_row(
+                "SELECT caption, focal_x, focal_y, fit_mode
+                 FROM album_items
+                 WHERE album_id = ?1 AND fingerprint = ?2",
+                params![album_id, fingerprint],
+                |row| {
+                    Ok(AlbumItemMeta {
+                        caption: row.get(0)?,
+                        focal_x: row.get(1)?,
+                        focal_y: row.get(2)?,
+                        fit_mode: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("影集条目不存在: {album_id}/{fingerprint}"))?;
+
+        let next = AlbumItemMeta {
+            caption: match caption {
+                Some(v) => v.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
+                None => existing.caption,
+            },
+            focal_x: match focal_x {
+                Some(v) => v.map(|x| x.clamp(0.0, 100.0)),
+                None => existing.focal_x,
+            },
+            focal_y: match focal_y {
+                Some(v) => v.map(|y| y.clamp(0.0, 100.0)),
+                None => existing.focal_y,
+            },
+            fit_mode: match fit_mode {
+                Some(v) => v.map(str::to_string),
+                None => existing.fit_mode,
+            },
+        };
+
+        conn.execute(
+            "UPDATE album_items
+             SET caption = ?3, focal_x = ?4, focal_y = ?5, fit_mode = ?6
+             WHERE album_id = ?1 AND fingerprint = ?2",
+            params![
+                album_id,
+                fingerprint,
+                next.caption,
+                next.focal_x,
+                next.focal_y,
+                next.fit_mode,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE albums SET updated_at = ?2 WHERE id = ?1",
+            params![album_id, now],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(next)
+    }
+
     pub fn lookup_latest_exported_paths(
         &self,
         fingerprints: &[String],
@@ -1136,5 +1401,116 @@ mod tests {
             .query_row("SELECT COUNT(1) FROM scan_metadata", [], |row| row.get(0))
             .unwrap();
         assert_eq!(remaining, 1);
+    }
+
+    #[test]
+    fn migrates_v4_albums_and_persists_photobook_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("legacy_v4.sqlite");
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "
+                PRAGMA user_version = 4;
+                CREATE TABLE albums (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    subtitle TEXT NOT NULL DEFAULT '',
+                    serial_code TEXT NOT NULL DEFAULT '',
+                    cover_fingerprint TEXT,
+                    cover_cache_file TEXT,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                CREATE TABLE album_items (
+                    album_id TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL,
+                    asset_json TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    added_at INTEGER NOT NULL,
+                    PRIMARY KEY (album_id, fingerprint)
+                );
+                INSERT INTO albums (id, title, subtitle, serial_code, sort_order, created_at, updated_at)
+                VALUES ('alb_v4', '旧影集', '2026', 'KM-0001', 0, 100, 100);
+                ",
+            )
+            .unwrap();
+        }
+
+        let db = Database::open(&db_path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 5);
+        let rec = db.get_album_record("alb_v4").unwrap().unwrap();
+        assert_eq!(rec.book_style, "spread");
+        assert_eq!(rec.cover_layout, 1);
+        assert_eq!(rec.paper_tone, "warm");
+
+        let updated = db
+            .update_album_book_prefs(
+                "alb_v4",
+                Some("hardcover"),
+                Some(4),
+                Some("dark"),
+                Some(Some("#52453b")),
+                Some(Some(r#"{"1":"海岸"}"#)),
+            )
+            .unwrap();
+        assert_eq!(updated.book_style, "hardcover");
+        assert_eq!(updated.cover_layout, 4);
+        assert_eq!(updated.paper_tone, "dark");
+        assert_eq!(updated.cloth_color.as_deref(), Some("#52453b"));
+        assert_eq!(updated.chapters_json.as_deref(), Some(r#"{"1":"海岸"}"#));
+
+        // Reorder & item meta persistence
+        let a1 = MediaAsset {
+            id: "1".into(),
+            fingerprint: "fp_a".into(),
+            stem: "DSC0001".into(),
+            folder: "D:/".into(),
+            kind: crate::models::AssetKind::JpgOnly,
+            raw_path: None,
+            jpg_path: Some("D:/DSC0001.JPG".into()),
+            hif_path: None,
+            video_path: None,
+            sidecar_xml: None,
+            raw_size_bytes: 0,
+            jpg_size_bytes: 100,
+            total_size_bytes: 100,
+            captured_at: "2026-07-05T18:00:00".into(),
+            date_group: "2026-07-05".into(),
+            exif: crate::models::ExifSummary::default(),
+            flag: PickFlag::Picked,
+            rating: 0,
+            color_label: ColorLabel::None,
+            edit_recipe: None,
+            exported_before: false,
+            offline: false,
+        };
+        let mut a2 = a1.clone();
+        a2.id = "2".into();
+        a2.fingerprint = "fp_b".into();
+        a2.stem = "DSC0002".into();
+
+        db.add_album_items("alb_v4", &[a1, a2]).unwrap();
+        db.reorder_album_items("alb_v4", &["fp_b".into(), "fp_a".into()])
+            .unwrap();
+        let items = db.load_album_items("alb_v4").unwrap();
+        assert_eq!(items[0].fingerprint, "fp_b");
+        assert_eq!(items[1].fingerprint, "fp_a");
+
+        db.update_album_item_meta(
+            "alb_v4",
+            "fp_b",
+            Some(Some("江之电")),
+            Some(Some(35.0)),
+            Some(Some(42.0)),
+            Some(Some("contain")),
+        )
+        .unwrap();
+        let metas = db.load_album_item_metas("alb_v4").unwrap();
+        let meta = metas.get("fp_b").unwrap();
+        assert_eq!(meta.caption.as_deref(), Some("江之电"));
+        assert_eq!(meta.focal_x, Some(35.0));
+        assert_eq!(meta.fit_mode.as_deref(), Some("contain"));
     }
 }

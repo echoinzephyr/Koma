@@ -12,6 +12,7 @@ import { ExportModal } from "./components/ExportModal";
 import { FilterStrip } from "./components/FilterStrip";
 import { LoupeView } from "./components/LoupeView";
 import { GalleryWorkspace } from "./components/GalleryWorkspace";
+import { PhotobookView } from "./components/photobook/PhotobookView";
 import { RightInspector } from "./components/RightInspector";
 import { SettingsModal } from "./components/SettingsModal";
 import { ShortcutsModal } from "./components/ShortcutsModal";
@@ -242,6 +243,8 @@ export default function App() {
               <GalleryWorkspace />
             ) : store.viewMode === "loupe" ? (
               <LoupeView cropMode={cropMode} onHistogram={setHistogram} />
+            ) : store.viewMode === "photobook" ? (
+              <PhotobookView />
             ) : (
               <CompareView />
             )}
@@ -273,7 +276,7 @@ export default function App() {
           )}
         </main>
 
-        {hasFolder && store.viewMode !== "grid" && (
+        {hasFolder && (store.viewMode === "loupe" || store.viewMode === "compare") && (
           <RightInspector
             histogram={histogram}
             cropMode={cropMode}

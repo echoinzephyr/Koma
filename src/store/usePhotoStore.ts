@@ -28,6 +28,7 @@ import {
   isPathOnMount,
   isRecipeIdentity,
   type AccentTheme,
+  type AlbumItemMeta,
   type AlbumSummary,
   type AppSettings,
   type CacheCategory,
@@ -142,6 +143,7 @@ interface PhotoStoreState {
   scanStats: ScanStats | null;
   albums: AlbumSummary[];
   activeAlbum: AlbumSummary | null;
+  activeAlbumItemMetas: Record<string, AlbumItemMeta>;
   albumPickerOpen: boolean;
   albumPickerAssetIds: string[];
 
@@ -224,7 +226,28 @@ interface PhotoStoreState {
   closeFolder: () => void;
   browseAndOpenFolder: () => Promise<void>;
   refreshAlbums: () => Promise<void>;
-  openAlbum: (albumId: string) => Promise<void>;
+  openAlbum: (albumId: string, preferredView?: ViewMode) => Promise<void>;
+  saveActiveAlbumPhotobookPrefs: (patch: {
+    bookStyle?: string;
+    coverLayout?: number;
+    paperTone?: string;
+    clothColor?: string | null;
+    clearClothColor?: boolean;
+    chaptersJson?: string;
+  }) => Promise<AlbumSummary | null>;
+  reorderActiveAlbumItems: (fingerprints: string[]) => Promise<void>;
+  updateActiveAlbumItemMeta: (
+    fingerprint: string,
+    patch: {
+      caption?: string | null;
+      clearCaption?: boolean;
+      focalX?: number | null;
+      focalY?: number | null;
+      clearFocal?: boolean;
+      fitMode?: string | null;
+      clearFitMode?: boolean;
+    },
+  ) => Promise<void>;
   openAlbumPicker: (assetIds?: string[]) => void;
   closeAlbumPicker: () => void;
   createAlbumFromAssets: (
@@ -378,6 +401,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   scanStats: null,
   albums: [],
   activeAlbum: null,
+  activeAlbumItemMetas: {},
   albumPickerOpen: false,
   albumPickerAssetIds: [],
 
@@ -693,6 +717,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           cameraBrand: res.cameraBrand ?? null,
           cameraBadge: res.cameraBadge ?? null,
           activeAlbum: null,
+          activeAlbumItemMetas: {},
           settings,
         });
       } else
@@ -703,6 +728,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
           cameraBrand: res.cameraBrand ?? null,
           cameraBadge: res.cameraBadge ?? null,
           activeAlbum: null,
+          activeAlbumItemMetas: {},
           ffmpegAvailable: res.ffmpegAvailable,
           assets: res.assets,
           dateBuckets: res.dateBuckets,
@@ -770,6 +796,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       cameraBrand: null,
       cameraBadge: null,
       activeAlbum: null,
+      activeAlbumItemMetas: {},
       assets: [],
       dateBuckets: [],
       scanStats: null,
@@ -808,7 +835,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     }
   },
 
-  openAlbum: async (albumId: string) => {
+  openAlbum: async (albumId: string, preferredView?: ViewMode) => {
     driveDiscovery.sourceChosen();
     const sequence = ++scanSequence;
     set({ scanning: true });
@@ -816,6 +843,9 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       const res = await api.openAlbum(albumId);
       if (sequence !== scanSequence) return;
       const settings = get().settings;
+      const targetView: ViewMode =
+        preferredView ??
+        (settings.albumOpenView === "gallery" ? "grid" : "photobook");
       const nextStateBase = {
         ...get(),
         scanning: false,
@@ -824,6 +854,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         cameraBrand: null,
         cameraBadge: null,
         activeAlbum: res.album,
+        activeAlbumItemMetas: res.itemMetas ?? {},
         ffmpegAvailable: res.scan.ffmpegAvailable,
         assets: res.scan.assets,
         dateBuckets: res.scan.dateBuckets,
@@ -843,7 +874,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         activeAssetId: null,
         selectedIds: [],
         compareIds: sortedTop.slice(0, 2).map((a) => a.id),
-        viewMode: "grid",
+        viewMode: targetView,
         galleryPanel: "bar",
       });
 
@@ -871,6 +902,61 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       if (sequence !== scanSequence) return;
       set({ scanning: false });
       get().pushToast(`打开影集失败: ${String(err)}`, "error");
+    }
+  },
+
+  saveActiveAlbumPhotobookPrefs: async (patch) => {
+    const alb = get().activeAlbum;
+    if (!alb) return null;
+    try {
+      const updated = await api.saveAlbumPhotobookPrefs(alb.id, patch);
+      set((s) => ({
+        activeAlbum: s.activeAlbum?.id === alb.id ? updated : s.activeAlbum,
+        albums: s.albums.map((a) => (a.id === alb.id ? updated : a)),
+      }));
+      return updated;
+    } catch (err) {
+      get().pushToast(`保存相簿设置失败: ${String(err)}`, "error");
+      return null;
+    }
+  },
+
+  reorderActiveAlbumItems: async (fingerprints) => {
+    const alb = get().activeAlbum;
+    if (!alb) return;
+    const byFp = new Map(get().assets.map((a) => [a.fingerprint, a]));
+    const reordered: MediaAsset[] = [];
+    for (const fp of fingerprints) {
+      const found = byFp.get(fp);
+      if (found) {
+        reordered.push(found);
+        byFp.delete(fp);
+      }
+    }
+    for (const leftover of byFp.values()) {
+      reordered.push(leftover);
+    }
+    set({ assets: reordered });
+    try {
+      await api.reorderAlbumItems(alb.id, fingerprints);
+    } catch (err) {
+      get().pushToast(`保存排序失败: ${String(err)}`, "error");
+    }
+  },
+
+  updateActiveAlbumItemMeta: async (fingerprint, patch) => {
+    const alb = get().activeAlbum;
+    if (!alb) return;
+    try {
+      const updated = await api.updateAlbumItemMeta(alb.id, fingerprint, patch);
+      set((s) => ({
+        activeAlbumItemMetas: {
+          ...s.activeAlbumItemMetas,
+          [fingerprint]: updated,
+        },
+      }));
+    } catch (err) {
+      get().pushToast(`保存图片注记失败: ${String(err)}`, "error");
     }
   },
 

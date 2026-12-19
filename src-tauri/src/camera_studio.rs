@@ -1679,7 +1679,7 @@ pub(crate) mod tests {
             old_db.pragma_update(None, "user_version", 2).unwrap();
         }
         let db = Database::open(&db_path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 4);
+        assert_eq!(db.schema_version().unwrap(), 5);
         assert!(db.list_custom_cameras().unwrap().is_empty());
         assert!(db.list_camera_overrides().unwrap().is_empty());
         assert!(db.list_studio_drafts().unwrap().is_empty());

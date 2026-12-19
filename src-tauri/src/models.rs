@@ -429,7 +429,13 @@ pub struct AppSettings {
     pub enable_animations: bool,
     pub startup_behavior: String,        // "welcome" | "lastFolder" | "autoSonyCard"
     pub welcome_cover_side: String,      // "right" | "left"
-    pub welcome_cover_style: String,     // "original" | "bunko" | "cinema" | "ribbon" | "margin" | "bookshelf"
+    pub welcome_cover_style: String,     // "original" | "bunko" | "cinema" | "ribbon" | "margin" | "bookshelf" | "photobook"
+    pub bookshelf_display_mode: String,  // "real" | "infinite"
+    pub album_open_view: String,         // "photobook" | "gallery"
+    #[serde(default = "default_true")]
+    pub show_photobook_tab: bool,
+    pub photobook_default_style: String, // "spread" | "hardcover" | "annual"
+    pub photobook_paper_tone: String,    // "warm" | "bright" | "dark" | "follow"
 
     // 2. Culling & Controls
     pub auto_advance_on_flag: bool,
@@ -507,6 +513,11 @@ impl Default for AppSettings {
             startup_behavior: "welcome".to_string(),
             welcome_cover_side: "right".to_string(),
             welcome_cover_style: "original".to_string(),
+            bookshelf_display_mode: "real".to_string(),
+            album_open_view: "photobook".to_string(),
+            show_photobook_tab: true,
+            photobook_default_style: "spread".to_string(),
+            photobook_paper_tone: "warm".to_string(),
 
             auto_advance_on_flag: true,
             auto_advance_on_rate: false,

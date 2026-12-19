@@ -385,7 +385,20 @@ export type WelcomeCoverStyle =
   | "cinema"
   | "ribbon"
   | "margin"
-  | "bookshelf";
+  | "bookshelf"
+  | "photobook";
+
+export type BookshelfDisplayMode = "real" | "infinite";
+export type AlbumOpenView = "photobook" | "gallery";
+export type PhotobookStyle = "spread" | "hardcover" | "annual";
+export type PhotobookPaperTone = "warm" | "bright" | "dark" | "follow";
+
+export interface AlbumItemMeta {
+  caption?: string | null;
+  focalX?: number | null;
+  focalY?: number | null;
+  fitMode?: "cover" | "contain" | string | null;
+}
 
 export interface AlbumSummary {
   id: string;
@@ -396,6 +409,11 @@ export interface AlbumSummary {
   coverFingerprint?: string | null;
   hasCover: boolean;
   sortOrder: number;
+  bookStyle?: PhotobookStyle | string;
+  coverLayout?: 1 | 2 | 4 | number;
+  paperTone?: PhotobookPaperTone | string;
+  clothColor?: string | null;
+  chaptersJson?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -403,6 +421,7 @@ export interface AlbumSummary {
 export interface OpenAlbumResult {
   album: AlbumSummary;
   scan: ScanResult;
+  itemMetas: Record<string, AlbumItemMeta>;
   onlineCount: number;
   offlineCount: number;
   relinkedCount: number;
@@ -429,6 +448,11 @@ export interface AppSettings {
   startupBehavior: StartupBehavior;
   welcomeCoverSide?: "right" | "left";
   welcomeCoverStyle?: WelcomeCoverStyle;
+  bookshelfDisplayMode?: BookshelfDisplayMode;
+  albumOpenView?: AlbumOpenView;
+  showPhotobookTab?: boolean;
+  photobookDefaultStyle?: PhotobookStyle;
+  photobookPaperTone?: PhotobookPaperTone;
 
   // 2. Culling & Controls
   autoAdvanceOnFlag: boolean;
@@ -491,6 +515,11 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   startupBehavior: "welcome",
   welcomeCoverSide: "right",
   welcomeCoverStyle: "original",
+  bookshelfDisplayMode: "real",
+  albumOpenView: "photobook",
+  showPhotobookTab: true,
+  photobookDefaultStyle: "spread",
+  photobookPaperTone: "warm",
 
   autoAdvanceOnFlag: true,
   autoAdvanceOnRate: false,
@@ -624,7 +653,7 @@ export interface FfmpegStatus {
   versionLine: string;
 }
 
-export type ViewMode = "grid" | "loupe" | "compare";
+export type ViewMode = "grid" | "loupe" | "compare" | "photobook";
 export type FormatFilter = "all" | "paired" | "raw" | "jpg" | "video";
 export type ExifFrameFormat = "jpg" | "png" | "webp";
 
