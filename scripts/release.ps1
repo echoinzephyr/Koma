@@ -31,7 +31,7 @@ node node_modules/@tauri-apps/cli/tauri.js bundle --bundles nsis --config "$root
 if ($LASTEXITCODE) { throw 'User update build failed' }
 Copy-Item "$bin/bundle/nsis/$setup" (Join-Path $Output $user)
 Copy-Item (Join-Path $Output $setup) "$bin/bundle/nsis/$setup" -Force
-if (!(Select-String "$bin/nsis/x64/installer.nsi" -SimpleMatch '!define INSTALLMODE "currentUser"')) { throw 'Unexpected installer scope' }
+if (!(Select-String -LiteralPath "$bin/nsis/x64/installer.nsi" -SimpleMatch -Pattern '!define INSTALLMODE "currentUser"')) { throw 'Unexpected installer scope' }
 
 Copy-Item "$bin/koma.exe", "$bin/koma-mcp.exe", LICENSE, "public/CAMERA-ASSET-CREDITS.txt", "THIRD-PARTY-STUDIO.txt", README.md, README.zh-CN.md $stage
 New-Item -ItemType Directory -Force "$stage/docs", "$stage/src-tauri/icons" | Out-Null
