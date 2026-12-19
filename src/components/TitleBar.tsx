@@ -116,7 +116,9 @@ export const TitleBar: React.FC = () => {
     : store.rootPath
       ? store.rootPath.split(/[\\/]/).filter(Boolean).pop() || store.rootPath
       : l("选择存储卡 / 目录", "Select Card / Folder");
-  const hasAvailableUpdate = Boolean(store.updateCheck?.hasUpdate);
+  const installFailed = Boolean(store.updateEnv?.lastInstall?.error);
+  const ready = store.downloadedUpdate;
+  const hasAvailableUpdate = Boolean(store.updateCheck?.hasUpdate || ready || installFailed);
 
   return (
     <header
@@ -649,7 +651,9 @@ export const TitleBar: React.FC = () => {
         <button
           onClick={() => store.setSettingsModalOpen(true)}
           title={
-            hasAvailableUpdate
+            installFailed ? l("更新未完成，点击设置查看", "Update failed. Open settings for details.")
+              : ready ? l(`更新 v${ready.version} 已就绪`, `Update v${ready.version} ready`)
+              : hasAvailableUpdate
               ? l(
                   `设置与缓存（发现新版本 v${store.updateCheck?.latestVersion}）`,
                   `Settings (Update available: v${store.updateCheck?.latestVersion})`,
@@ -662,7 +666,7 @@ export const TitleBar: React.FC = () => {
           {hasAvailableUpdate && (
             <span
               aria-hidden="true"
-              className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--pv-accent)]"
+              className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${installFailed ? "bg-rose-400" : ready ? "bg-emerald-400" : "bg-[var(--pv-accent)]"}`}
             />
           )}
         </button>

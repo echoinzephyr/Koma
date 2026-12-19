@@ -636,7 +636,7 @@ export const SettingsModal: React.FC = () => {
             {NAV_ITEMS.map((item, i) => {
               const active = !searchQuery.trim() && activeTab === item.id;
               const showUpdateDot =
-                item.id === "update" && Boolean(store.updateCheck?.hasUpdate);
+                item.id === "update" && Boolean(store.updateCheck?.hasUpdate || store.downloadedUpdate || store.updateEnv?.lastInstall?.error);
               return (
                 <button
                   key={item.id}
@@ -662,7 +662,7 @@ export const SettingsModal: React.FC = () => {
                   {showUpdateDot && (
                     <span
                       aria-hidden="true"
-                      className="w-2 h-2 rounded-full bg-[var(--pv-accent)] shrink-0"
+                      className={`w-2 h-2 rounded-full shrink-0 ${store.updateEnv?.lastInstall?.error ? "bg-rose-400" : store.downloadedUpdate ? "bg-emerald-400" : "bg-[var(--pv-accent)]"}`}
                     />
                   )}
                 </button>

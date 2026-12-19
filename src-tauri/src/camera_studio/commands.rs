@@ -31,6 +31,12 @@ pub struct Version {
     revision: u64,
 }
 impl Service {
+    pub(crate) fn exporting(&self) -> bool {
+        self.job.lock().map_or(true, |job| {
+            job.as_ref().is_some_and(|job| job.status.lock().map_or(true, |s| !s.done))
+        })
+    }
+
     fn with<T>(
         &self,
         v: &Version,

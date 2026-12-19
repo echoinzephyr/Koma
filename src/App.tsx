@@ -38,19 +38,19 @@ export default function App() {
     void store.init();
   }, []);
 
-  // Silent background update check 5s after startup when enabled
   useEffect(() => {
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      const st = usePhotoStore.getState();
-      if (st.settings.autoCheckUpdates) {
-        void st.checkForUpdates(true);
-      }
-    }, 5000);
-    return () => window.clearTimeout(timer);
-  }, []);
+    if (!("__TAURI_INTERNALS__" in window) || !store.updatesInitialized) return;
+    const check = () => {
+      const current = usePhotoStore.getState();
+      if (current.settings.autoCheckUpdates) void current.checkForUpdates(true);
+    };
+    const timer = window.setTimeout(check, 5000);
+    const interval = window.setInterval(check, 12 * 60 * 60 * 1000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
+    };
+  }, [store.updatesInitialized]);
 
   // Automatically rescan active local folder when external files are added, deleted, or renamed
   useEffect(() => {

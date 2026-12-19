@@ -58,6 +58,7 @@ import {
 
 type GalleryPanel = "bar" | "float" | "row" | "edit" | "side";
 
+import { shouldDownload } from "../lib/updatePolicy";
 export { selectFilteredAssets } from "./filterAssets";
 
 let scanSequence = 0;
@@ -204,6 +205,8 @@ interface PhotoStoreState {
   systemAccentColor: string | null;
   systemPrefersDark: boolean;
   cacheStats: CacheStats | null;
+  updatesInitialized: boolean;
+  deferUpdate: () => Promise<void>;
   updateEnv: UpdateEnvironment | null;
   updateCheck: UpdateCheckResult | null;
   checkingUpdate: boolean;
@@ -351,7 +354,7 @@ interface PhotoStoreState {
   refreshSystemTheme: () => Promise<boolean>;
   loadUpdateEnvironment: () => Promise<void>;
   checkForUpdates: (silent?: boolean) => Promise<UpdateCheckResult | null>;
-  downloadUpdate: (asset: UpdateAssetInfo) => Promise<DownloadedUpdateInfo | null>;
+  downloadUpdate: (asset: UpdateAssetInfo, automatic?: boolean) => Promise<DownloadedUpdateInfo | null>;
   cancelUpdateDownload: () => Promise<void>;
   installUpdate: () => Promise<void>;
   importSettingsFromFile: (path: string) => Promise<void>;
@@ -457,6 +460,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
   systemAccentColor: null,
   systemPrefersDark: detectBrowserPrefersDark(),
   cacheStats: null,
+  updatesInitialized: false,
   updateEnv: null,
   updateCheck: null,
   checkingUpdate: false,
@@ -514,6 +518,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       });
 
       startupSettingsLoaded = true;
+      void get().loadUpdateEnvironment().finally(() => set({ updatesInitialized: true }));
       // Highest priority: folder or single photo passed via CLI / OS "Open With"
       const cliTarget = await api.getStartupPath().catch(() => null);
       if (cliTarget?.folderPath) {
@@ -2166,6 +2171,10 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     try {
       const saved = await api.saveAppSettings(next);
       set({ settings: { ...DEFAULT_APP_SETTINGS, ...saved } });
+      if (partial.includePrereleaseUpdates !== undefined) {
+        set({ updateCheck: null });
+        await get().loadUpdateEnvironment();
+      }
       if (
         partial.customCacheDir !== undefined ||
         partial.cacheLimitMb !== undefined
@@ -2245,6 +2254,10 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         updateEnv: {
           currentVersion: "0.1.0",
           installMode: "installed",
+          kind: "unknown",
+          issue: null,
+          pending: null,
+          lastInstall: null,
           updatesDir: "",
           repoUrl: "https://github.com/echoinzephyr/Koma/releases",
         },
@@ -2253,14 +2266,14 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     }
     try {
       const env = await api.getUpdateEnvironment();
-      set({ updateEnv: env });
+      set({ updateEnv: env, downloadedUpdate: env.pending, updateError: env.issue });
     } catch {
       // ignore
     }
   },
 
   checkForUpdates: async (silent = false) => {
-    if (get().checkingUpdate) return get().updateCheck;
+    if (get().checkingUpdate || get().downloadingUpdate) return get().updateCheck;
     const isEn = normalizeUiLanguage(get().settings.uiLanguage) === "en";
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
       const mock: UpdateCheckResult = {
@@ -2274,7 +2287,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         releaseNotes: "",
         htmlUrl: "https://github.com/echoinzephyr/Koma/releases",
         recommendedAsset: null,
-        allAssets: [],
+        issue: null,
       };
       set({
         updateCheck: mock,
@@ -2285,22 +2298,12 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     }
     set({ checkingUpdate: true, updateError: null });
     try {
-      const { includePrereleaseUpdates, updateMirrorUrl } = get().settings;
-      const result = await api.checkForUpdates(
-        includePrereleaseUpdates,
-        updateMirrorUrl,
-      );
-      set({
-        updateCheck: result,
-        updateEnv: {
-          currentVersion: result.currentVersion,
-          installMode: result.installMode,
-          updatesDir: get().updateEnv?.updatesDir ?? "",
-          repoUrl: "https://github.com/echoinzephyr/Koma/releases",
-        },
-        lastUpdateCheckedAt: Date.now(),
-        updateError: null,
-      });
+      const result = await api.checkForUpdates();
+      if (result.prerelease && !get().settings.includePrereleaseUpdates) return null;
+      set({ updateCheck: result, lastUpdateCheckedAt: Date.now(), updateError: result.issue });
+      if (silent && shouldDownload(get().settings, result, get().downloadedUpdate)) {
+        await get().downloadUpdate(result.recommendedAsset!, true);
+      }
       if (!silent) {
         if (result.hasUpdate) {
           get().pushToast(
@@ -2332,13 +2335,13 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     }
   },
 
-  downloadUpdate: async (asset) => {
-    if (get().downloadingUpdate) return null;
+  downloadUpdate: async (asset, automatic = false) => {
+    const version = get().updateCheck?.latestVersion;
+    if (get().downloadingUpdate || !version) return null;
     const isEn = normalizeUiLanguage(get().settings.uiLanguage) === "en";
     set({
       downloadingUpdate: true,
       updateError: null,
-      downloadedUpdate: null,
       updateDownloadProgress: {
         fileName: asset.name,
         downloadedBytes: 0,
@@ -2352,17 +2355,11 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
       unlisten = await api.onUpdateDownloadProgress((progress) => {
         set({ updateDownloadProgress: progress });
       });
-      const info = await api.downloadUpdateAsset({
-        downloadUrl: asset.downloadUrl,
-        fileName: asset.name,
-        expectedSha256: asset.expectedSha256,
-        mirrorUrl: get().settings.updateMirrorUrl,
-      });
-      set({ downloadedUpdate: info, updateError: null });
-      get().pushToast(
-        isEn
-          ? `Downloaded ${info.fileName}${info.verified ? " (SHA-256 verified)" : ""}`
-          : `更新包已下载完成${info.verified ? "（SHA-256 校验通过）" : ""}`,
+      const info = await api.downloadUpdateAsset(version, automatic);
+      const env = get().updateEnv;
+      set({ downloadedUpdate: info, updateError: null, updateEnv: env && { ...env, lastInstall: null, pending: info } });
+      if (!automatic) get().pushToast(
+        isEn ? "Update downloaded and verified" : "更新包已下载，签名和完整性校验通过",
         "success",
       );
       return info;
@@ -2372,7 +2369,7 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
         set({ updateDownloadProgress: null });
       } else {
         set({ updateError: msg, updateDownloadProgress: null });
-        get().pushToast(
+        if (!automatic) get().pushToast(
           isEn ? `Download failed: ${msg}` : `下载更新失败: ${msg}`,
           "error",
         );
@@ -2392,12 +2389,25 @@ export const usePhotoStore = create<PhotoStoreState>((set, get) => ({
     }
   },
 
+  deferUpdate: async () => {
+    try {
+      await api.deferUpdate();
+      const pending = get().downloadedUpdate;
+      if (pending) set({ downloadedUpdate: { ...pending, deferred: true } });
+    } catch (err) {
+      set({ updateError: String(err) });
+    }
+  },
+
   installUpdate: async () => {
     const dl = get().downloadedUpdate;
     if (!dl) return;
     const isEn = normalizeUiLanguage(get().settings.uiLanguage) === "en";
     try {
-      await api.installDownloadedUpdate(dl.filePath);
+      if (api.hasActiveWrites() || recipeTimers.size || get().downloadingUpdate) {
+        throw new Error(isEn ? "Wait for pending changes to finish saving" : "请等待文件写入或下载完成");
+      }
+      await api.installDownloadedUpdate();
     } catch (err) {
       get().pushToast(
         isEn ? `Install launch failed: ${String(err)}` : `启动更新失败: ${String(err)}`,

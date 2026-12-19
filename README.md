@@ -83,7 +83,9 @@ Under **Settings → Appearance**, choose **System** to follow Windows between p
 
 Release builds use the `data` folder next to the executable when writable and fall back to `%LOCALAPPDATA%\Koma`. Set `KOMA_DATA_DIR` to choose a different location. The data folder holds the database, albums, profiles and caches.
 
-Koma checks GitHub Releases at startup by default. In **Settings → Software Update**, you can disable startup checks, include prereleases or check manually. Downloads are checked against `SHA256SUMS.txt` when the release includes a matching entry.
+Koma checks GitHub Releases about five seconds after launch and every 12 hours. Background downloads resume after interruption. Koma verifies the signed release manifest and checks package size and SHA-256. Optional mirrors only serve package downloads.
+
+Portable and per-user EXE installations update on normal exit. Machine-wide EXE and MSI installations wait for your approval. In **Settings → Software Update**, restart now, postpone a version, opt into prereleases or disable automatic downloads and installation. Turning off automatic checks disables both automatic actions. Use Releases for unrecognized installations. Choose the standard installer or portable ZIP for a first install. The `*-user-update.exe` package is for in-app updates.
 
 </details>
 

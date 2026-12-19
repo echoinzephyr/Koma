@@ -1,4 +1,4 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke as tauriInvoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
@@ -40,6 +40,19 @@ import type {
   UpdateDownloadProgress,
   UpdateEnvironment,
 } from "../types/media";
+
+let activeWrites = 0;
+export const hasActiveWrites = () => activeWrites > 0;
+
+async function invoke<T>(command: string, args?: InvokeArgs): Promise<T> {
+  const writing = /^(save_|set_|update_|trash_|batch_|start_batch_|export_|reorder_|add_|remove_|create_|delete_|rename_|import_)/.test(command);
+  if (writing) activeWrites++;
+  try {
+    return await tauriInvoke<T>(command, args);
+  } finally {
+    if (writing) activeWrites--;
+  }
+}
 
 export function getStartupPath(): Promise<StartupTarget | null> {
   return invoke<StartupTarget | null>("get_startup_path");
@@ -202,39 +215,24 @@ export async function getUpdateEnvironment(): Promise<UpdateEnvironment> {
   return invoke<UpdateEnvironment>("get_update_environment");
 }
 
-export async function checkForUpdates(
-  includePrerelease: boolean,
-  mirrorUrl?: string,
-): Promise<UpdateCheckResult> {
-  return invoke<UpdateCheckResult>("check_for_updates", {
-    includePrerelease,
-    mirrorUrl: mirrorUrl && mirrorUrl.trim().length > 0 ? mirrorUrl.trim() : null,
-  });
+export async function checkForUpdates(): Promise<UpdateCheckResult> {
+  return invoke("check_for_updates");
 }
 
-export async function downloadUpdateAsset(params: {
-  downloadUrl: string;
-  fileName: string;
-  expectedSha256?: string | null;
-  mirrorUrl?: string;
-}): Promise<DownloadedUpdateInfo> {
-  return invoke<DownloadedUpdateInfo>("download_update_asset", {
-    downloadUrl: params.downloadUrl,
-    fileName: params.fileName,
-    expectedSha256: params.expectedSha256 ?? null,
-    mirrorUrl:
-      params.mirrorUrl && params.mirrorUrl.trim().length > 0
-        ? params.mirrorUrl.trim()
-        : null,
-  });
+export function downloadUpdateAsset(version: string, automatic: boolean): Promise<DownloadedUpdateInfo> {
+  return invoke("download_update_asset", { version, automatic });
+}
+
+export function deferUpdate(): Promise<void> {
+  return invoke("defer_update");
 }
 
 export async function cancelUpdateDownload(): Promise<void> {
   return invoke<void>("cancel_update_download");
 }
 
-export async function installDownloadedUpdate(filePath: string): Promise<void> {
-  return invoke<void>("install_downloaded_update", { filePath });
+export async function installDownloadedUpdate(): Promise<void> {
+  return invoke<void>("install_downloaded_update");
 }
 
 export function onUpdateDownloadProgress(

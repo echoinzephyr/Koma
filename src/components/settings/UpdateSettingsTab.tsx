@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { willInstallOnExit } from "../../lib/updatePolicy";
 import * as api from "../../lib/api";
 import { useI18n } from "../../i18n/useI18n";
 import { usePhotoStore } from "../../store/usePhotoStore";
@@ -43,7 +44,9 @@ export const UpdateSettingsTab: React.FC = () => {
   const env = store.updateEnv;
   const check = store.updateCheck;
   const dlProgress = store.updateDownloadProgress;
-  const downloaded = store.downloadedUpdate;
+  const pending = store.downloadedUpdate;
+  const downloaded = check?.recommendedAsset && check.latestVersion !== pending?.version ? null : pending;
+  const automatic = downloaded && willInstallOnExit(s, downloaded);
 
   const currentVersion = check?.currentVersion ?? env?.currentVersion ?? "0.1.0";
   const installMode = check?.installMode ?? env?.installMode ?? "installed";
@@ -71,6 +74,8 @@ export const UpdateSettingsTab: React.FC = () => {
 
   const assetKindLabel = (kind: UpdateAssetInfo["kind"]) => {
     switch (kind) {
+      case "nsisUser":
+        return l("当前用户更新包", "Per-user update");
       case "nsis":
         return l("Windows 安装程序 (.exe)", "Windows Setup (.exe)");
       case "msi":
@@ -119,7 +124,7 @@ export const UpdateSettingsTab: React.FC = () => {
                   {l(`新版本 v${check.latestVersion}`, `Update v${check.latestVersion}`)}
                 </span>
               )}
-              {check && !check.hasUpdate && !store.updateError && (
+              {check && !downloaded && !check.hasUpdate && !store.updateError && (
                 <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   {l("已是最新版本", "Up to date")}
@@ -139,13 +144,14 @@ export const UpdateSettingsTab: React.FC = () => {
               <>
                 <button
                   type="button"
+                  disabled={store.downloadingUpdate}
                   onClick={() => void store.installUpdate()}
                   className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-[var(--pv-accent-fg)] font-semibold flex items-center gap-1.5 transition"
                 >
                   <Rocket className="w-3.5 h-3.5" />
-                  {downloaded.kind === "portable"
-                    ? l("解压并重启更新", "Extract & Restart")
-                    : l("立即安装并重启", "Install & Restart")}
+                  {downloaded.silent
+                    ? l("立即重启更新", "Restart to Update")
+                    : l("安装更新", "Install Update")}
                 </button>
                 <button
                   type="button"
@@ -242,17 +248,31 @@ export const UpdateSettingsTab: React.FC = () => {
           </div>
         )}
 
+        {env?.lastInstall?.error && (
+          <p className="text-rose-300 text-xs break-all">
+            {l("上次安装未完成，可重试或前往 Releases 手动安装。", "Installation failed. Retry or install from Releases. ")}
+            {env.lastInstall.error}
+          </p>
+        )}
         {/* Ready / Verified Notice */}
         {downloaded && (
           <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-3 flex-wrap text-[11px]">
             <div className="flex items-center gap-2 text-emerald-300 min-w-0">
               <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span className="truncate font-mono">{downloaded.fileName}</span>
-              <span className="text-zinc-400 shrink-0">
-                {downloaded.verified
-                  ? l("SHA-256 校验通过", "SHA-256 verified")
-                  : formatBytes(downloaded.sizeBytes)}
-              </span>
+              <div className="space-y-1">
+                <div>{l(`v${downloaded.version} 已就绪 · 签名和 SHA-256 已验证`, `v${downloaded.version} ready · Signature and SHA-256 verified`)}</div>
+                <p className="text-zinc-400">
+                  {!downloaded.silent
+                    ? l("安装需要管理员授权，退出时不会自动安装。", "Administrator approval required. No installation on exit.")
+                    : automatic ? l("正常退出后自动安装，下次打开即可使用新版。", "Installs on exit, ready for your next launch.")
+                    : l("已暂停退出安装，点击立即重启更新即可安装。", "Automatic installation paused. Restart to Update when ready.")}
+                </p>
+              </div>
+              {automatic && (
+                <button type="button" className="shrink-0 px-2 py-1 text-zinc-300 hover:text-white bg-white/[0.06]" onClick={() => void store.deferUpdate()}>
+                  {l("暂缓本次更新", "Postpone this version")}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -291,23 +311,6 @@ export const UpdateSettingsTab: React.FC = () => {
             </div>
           )}
 
-          {check.allAssets.length > 1 && (
-            <div className="flex items-center gap-2 flex-wrap pt-1">
-              {check.allAssets.map((asset) => (
-                <button
-                  key={asset.name}
-                  type="button"
-                  disabled={store.downloadingUpdate}
-                  onClick={() => void store.downloadUpdate(asset)}
-                  className="px-2.5 py-1 bg-white/[0.05] hover:bg-white/[0.11] disabled:opacity-45 border border-white/[0.08] text-[11px] text-zinc-300 inline-flex items-center gap-1.5 transition"
-                >
-                  <ArrowDownToLine className="w-3 h-3 text-amber-400" />
-                  <span className="font-mono">{asset.name}</span>
-                  <span className="text-zinc-500">{formatBytes(asset.sizeBytes)}</span>
-                </button>
-              ))}
-            </div>
-          )}
         </SettingsSection>
       )}
 
@@ -324,8 +327,8 @@ export const UpdateSettingsTab: React.FC = () => {
           icon={RefreshCw}
           title={l("启动时静默检查更新", "Check for updates silently on startup")}
           desc={l(
-            "应用启动 5 秒后在后台检测一次新版本，有更新时仅在设置图标亮起提示点，不弹窗打扰",
-            "Checks once in the background 5 seconds after launch and shows a subtle indicator dot without popups",
+            "启动约 5 秒后检查，此后每 12 小时检查一次。关闭后也会停止自动下载和退出安装。",
+            "Check after 5 seconds and every 12 hours. Turning this off also disables automatic downloads and installation.",
           )}
         >
           <ToggleSwitch
@@ -334,6 +337,20 @@ export const UpdateSettingsTab: React.FC = () => {
           />
         </SettingRow>
 
+        <SettingRow
+          icon={ArrowDownToLine}
+          title={l("后台自动下载", "Download updates in the background")}
+          desc={l("自动检查发现更新后，下载并验证适用的更新包。", "Download and verify matching releases after automatic checks.")}
+        >
+          <ToggleSwitch checked={s.autoDownloadUpdates} onChange={(v) => void store.updateSettings({ autoDownloadUpdates: v })} />
+        </SettingRow>
+        <SettingRow
+          icon={Rocket}
+          title={l("退出时自动安装", "Install on exit")}
+          desc={l("仅在开启自动检查时生效。需要管理员授权的更新始终由你手动确认。", "Requires automatic checks. Updates needing administrator access always wait for your approval.")}
+        >
+          <ToggleSwitch checked={s.autoInstallOnExit} onChange={(v) => void store.updateSettings({ autoInstallOnExit: v })} />
+        </SettingRow>
         <SettingRow
           icon={Sparkles}
           title={l("接收预发布版本（Beta / RC）", "Include pre-release builds (Beta / RC)")}

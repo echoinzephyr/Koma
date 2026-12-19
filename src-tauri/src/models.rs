@@ -484,6 +484,10 @@ pub struct AppSettings {
     // 6. Updates
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
+    #[serde(default = "default_true")]
+    pub auto_download_updates: bool,
+    #[serde(default = "default_true")]
+    pub auto_install_on_exit: bool,
     #[serde(default)]
     pub include_prerelease_updates: bool,
     #[serde(default)]
@@ -555,6 +559,8 @@ impl Default for AppSettings {
             recent_folders: Vec::new(),
 
             auto_check_updates: true,
+            auto_download_updates: true,
+            auto_install_on_exit: true,
             include_prerelease_updates: false,
             update_mirror_url: String::new(),
         }

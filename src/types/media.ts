@@ -494,6 +494,8 @@ export interface AppSettings {
   recentFolders: string[];
   // 6. Software Updates
   autoCheckUpdates: boolean;
+  autoDownloadUpdates: boolean;
+  autoInstallOnExit: boolean;
   includePrereleaseUpdates: boolean;
   updateMirrorUrl: string;
 }
@@ -556,6 +558,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   cacheLimitMb: 2048,
   recentFolders: [],
   autoCheckUpdates: true,
+  autoDownloadUpdates: true,
+  autoInstallOnExit: true,
   includePrereleaseUpdates: false,
   updateMirrorUrl: "",
 };
@@ -934,19 +938,22 @@ export function kindBadge(
 }
 
 export type InstallMode = "installed" | "portable";
-export type UpdateAssetKind = "nsis" | "msi" | "portable" | "other";
+export type UpdateAssetKind = "nsis" | "nsisUser" | "msi" | "portable" | "unknown";
 
 export interface UpdateAssetInfo {
   name: string;
   sizeBytes: number;
-  downloadUrl: string;
-  expectedSha256?: string | null;
+  sha256: string;
   kind: UpdateAssetKind;
 }
 
 export interface UpdateEnvironment {
   currentVersion: string;
   installMode: InstallMode;
+  kind: UpdateAssetKind;
+  pending: DownloadedUpdateInfo | null;
+  lastInstall: { version: string; error: string | null } | null;
+  issue: string | null;
   updatesDir: string;
   repoUrl: string;
 }
@@ -962,7 +969,7 @@ export interface UpdateCheckResult {
   releaseNotes: string;
   htmlUrl: string;
   recommendedAsset?: UpdateAssetInfo | null;
-  allAssets: UpdateAssetInfo[];
+  issue: string | null;
 }
 
 export interface UpdateDownloadProgress {
@@ -976,8 +983,9 @@ export interface UpdateDownloadProgress {
 export interface DownloadedUpdateInfo {
   fileName: string;
   filePath: string;
-  sizeBytes: number;
-  sha256: string;
-  verified: boolean;
+  version: string;
+  deferred: boolean;
+  silent: boolean;
+  prerelease: boolean;
   kind: UpdateAssetKind;
 }

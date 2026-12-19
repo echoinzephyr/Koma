@@ -49,6 +49,10 @@ pub fn run() {
     let paths = Arc::new(
         AppPaths::resolve().expect("Failed to resolve portable Koma data directories"),
     );
+    if updater::startup(&paths.updates_dir()) {
+        return;
+    }
+    let _update_guard = updater::instance_guard(&paths.updates_dir());
     let db = Arc::new(Database::open(&paths.db_path).expect("Failed to open Koma SQLite DB"));
     let _ = profiles::init_profiles(paths.profiles_dir());
 
@@ -126,6 +130,8 @@ pub fn run() {
                     .data_directory(webview2_dir.clone());
 
             let win = builder.build()?;
+            let updates = app.state::<AppState>().paths.updates_dir();
+            std::thread::spawn(move || updater::confirm(&updates));
             #[cfg(windows)]
             win.on_window_event(|event| {
                 if matches!(
@@ -200,6 +206,7 @@ pub fn run() {
             updater::check_for_updates,
             updater::download_update_asset,
             updater::cancel_update_download,
+            updater::defer_update,
             updater::install_downloaded_update,
             commands::export_settings_to_file,
             commands::import_settings_from_file,
@@ -246,6 +253,11 @@ pub fn run() {
             commands::studio_delete_draft,
             mcp::desktop::set_mcp_gallery_selection,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Koma");
+        .build(tauri::generate_context!())
+        .expect("error while building Koma")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                updater::on_exit(app);
+            }
+        });
 }
